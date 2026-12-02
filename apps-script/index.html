@@ -450,6 +450,12 @@ b,strong{font-weight:700}
 .sumtop .big{font-weight:800;letter-spacing:-.02em}
 .sumtop .big small{color:#DBEAFE}
 .sumgrid{border-top-color:rgba(255,255,255,.22)}
+.herobtns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:16px}
+.herobtn{min-height:48px;border-radius:999px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px;font-weight:700;padding:0 12px}
+.herobtn.inc{background:linear-gradient(180deg,#FFFFFF 0%,#EFF6FF 100%);color:#1D4ED8;box-shadow:inset 0 -1px 0 rgba(29,78,216,.12),0 4px 10px rgba(15,23,42,.18)}
+.herobtn.exp{border:1.5px solid rgba(255,255,255,.55);background:rgba(255,255,255,.10);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+.herobtn:active{filter:brightness(.95)}
+.herobtn:focus-visible{outline:3px solid #FDE68A;outline-offset:2px}
 /* account tiles */
 .achip{background:#fff;color:var(--txt);border:1px solid #E2E8F0;box-shadow:inset 5px 0 0 var(--ac,transparent),var(--shadow-card)}
 .achip .av{font-weight:700}
@@ -1416,7 +1422,8 @@ function vHome() {
   <div class="pad">${accountSortField()}</div>
   <div class="grid">${chips}<button class="achip add" data-act="addacc">Add account ${ic('plus', 26)}</button></div>
   <div class="sumcard"><div class="sumtop">${selTop}</div>
-   <div class="sumgrid"><div><span class="lbl">All non-excluded</span><b>${fmt(T.all)}</b></div><div><span class="lbl">Total owed</span><b class="${T.owed > 0 ? 'neg' : ''}">${fmt(T.owed)}</b></div><div><span class="lbl">Net after owed</span><b class="${T.net < 0 ? 'neg' : ''}">${fmt(T.net)}</b></div></div></div>
+   <div class="sumgrid"><div><span class="lbl">All non-excluded</span><b>${fmt(T.all)}</b></div><div><span class="lbl">Total owed</span><b class="${T.owed > 0 ? 'neg' : ''}">${fmt(T.owed)}</b></div><div><span class="lbl">Net after owed</span><b class="${T.net < 0 ? 'neg' : ''}">${fmt(T.net)}</b></div></div>
+   <div class="herobtns"><button type="button" class="herobtn inc" data-act="addincome">${ic('plus', 20)}Income</button><button type="button" class="herobtn exp" data-act="addexpense">${ic('plus', 20)}Expense</button></div></div>
   <div style="text-align:center;padding:14px 0 6px;min-height:46px">${sel ? `<button class="link" data-act="clearsel">Clear selection (show all)</button>` : ''}</div>
   <div class="row pad" style="padding-bottom:8px"><button class="pillbtn" data-act="accdetail">Account Detail</button><button class="pillbtn" data-act="recfor">${ic('list', 22, '')}Records</button></div>
   <div class="chips" style="margin-top:12px">
@@ -1443,6 +1450,8 @@ ACT.accdetail = () => { if (!UI.selAcc) return toast('Select an account first');
 ACT.recfor = () => { UI.rec.acc = UI.selAcc ? [UI.selAcc] : []; UI.rec.fopen = !!UI.selAcc; go('records'); };
 ACT.add = () => openRecord({ type: 'expense' });
 ACT.addtransfer = () => openRecord({ type: 'transfer' });
+ACT.addincome = () => openRecord({ type: 'income', accountId: UI.selAcc || undefined });
+ACT.addexpense = () => openRecord({ type: 'expense', accountId: UI.selAcc || undefined });
 ACT.addacc = () => accountSheet();
 
 function filteredRecords() {
