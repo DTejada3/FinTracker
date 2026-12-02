@@ -19,7 +19,7 @@ The app looks for **Financial Tracker Account** and **Finance Tracker Ledger** a
 ## Set up the legacy Apps Script web app
 
 1. Open the target spreadsheet and choose **Extensions → Apps Script**. Paste [Code.gs](apps-script/Code.gs) into the script file. Create an HTML file named `index` and paste [index.html](apps-script/index.html) into it. If the project already has an HTML file that serves the tracker, update that file.
-2. In **Project Settings → Script Properties**, add `API_KEY` with a new, long random value. Set the project time zone to match your spreadsheet. The bundled [manifest](apps-script/appsscript.json) uses `America/Chicago`.
+2. In **Project Settings → Script Properties**, add `API_KEY` with a new, long random value. Set the project time zone to match your spreadsheet. The bundled [manifest](apps-script/appsscript.json) uses `Asia/Manila`.
 3. Select `setup` in the Apps Script editor, click **Run**, and authorize the requested Google permissions. Setup registers the bound spreadsheet and creates the tracker tabs. Use a dedicated spreadsheet for a new installation.
 4. Choose **Deploy → New deployment → Web app**. Set **Execute as** to **Me** and select **Only myself** for personal use. For an existing deployment, edit it under **Deploy → Manage deployments** and select **New version** to keep its URL.
 5. Open the deployed URL ending in `/exec` and enter the access key. Create a test transaction and reload to confirm it syncs.
