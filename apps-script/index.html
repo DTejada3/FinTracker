@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#1a1a1c">
+<meta name="theme-color" content="#F1F5F9">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Finance Tracker">
@@ -416,6 +419,111 @@ hr.sp{border:0;border-top:1px solid #2a2a2e;margin:8px 0}
   .rec-top{padding-block:2px}
   .rec-amt{padding-block:4px}
 }
+
+/* ===== Royal Cobalt & Satin theme =====
+   Light-gray canvas, dark slate text, glossy royal blue, gold, emerald and coral.
+   Gloss comes from plain gradients and shadows only (no blur filters). */
+:root{--bg:#F1F5F9;--card:#FFFFFF;--card2:#F8FAFC;--chip:#FFFFFF;--line:#E2E8F0;--txt:#1E293B;--mut:#475569;--teal:#2563EB;--blue:#1D4ED8;--blue2:#2563EB;--green:#047857;--red:#BE123C;--orange:#B45309;--gold:#F59E0B;--r:20px;--hdr:#F1F5F9;
+  --gloss-blue:linear-gradient(180deg,rgba(255,255,255,.20) 0%,rgba(255,255,255,0) 55%),linear-gradient(135deg,#2563EB 0%,#1D4ED8 100%);
+  --gloss-gold:linear-gradient(180deg,rgba(255,255,255,.55) 0%,rgba(255,255,255,.10) 50%,rgba(255,255,255,0) 51%),linear-gradient(90deg,#FBBF24 0%,#F59E0B 100%);
+  --shadow-card:0 1px 2px rgba(15,23,42,.06),0 6px 16px -8px rgba(15,23,42,.14);
+  --shadow-blue:inset 0 1px 0 rgba(255,255,255,.35),0 6px 14px -4px rgba(29,78,216,.45)}
+html,body{background:#E2E8F0;font-family:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;letter-spacing:0;-webkit-font-smoothing:antialiased}
+b,strong{font-weight:700}
+.hdr{border-bottom:1px solid #E2E8F0}
+.hdr h1{font-weight:800;letter-spacing:-.01em}
+.hbtn:active{background:rgba(15,23,42,.06)}
+.badge{background:#E11D48;color:#fff}
+.hlogo,.dhead .logo{background:var(--gloss-blue);color:var(--gold);box-shadow:var(--shadow-blue)}
+.sec h2,.card h3,.sh-h h3{font-weight:700;color:var(--txt)}
+.card,.sumcard,.kpi,.tile,.rcard{border:1px solid #E2E8F0;box-shadow:var(--shadow-card)}
+.btn{border-color:#CBD5E1;font-weight:600}
+.btn:active,.pillbtn:active{background:rgba(37,99,235,.08)}
+.btn.pri{background:var(--gloss-blue);border-color:#1D4ED8;color:#fff;box-shadow:var(--shadow-blue)}
+.btn.danger{border-color:#FECDD3;color:var(--red)}
+.pillbtn{border:1px solid #E2E8F0;background:#fff;color:var(--txt);font-weight:600;box-shadow:var(--shadow-card)}
+.link{color:var(--blue)}
+/* hero: glossy royal-blue balance card */
+.sumcard{background:linear-gradient(160deg,rgba(255,255,255,.26) 0%,rgba(255,255,255,.08) 38%,rgba(255,255,255,0) 52%,rgba(255,255,255,.10) 100%),linear-gradient(135deg,#2563EB 0%,#1D4ED8 100%);border:0;border-radius:24px;padding:20px 18px;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.40),inset 0 -1px 0 rgba(15,23,42,.20),0 14px 28px -10px rgba(29,78,216,.55),0 2px 6px rgba(15,23,42,.10)}
+.sumcard .lbl,.sumcard .mut{color:#DBEAFE}
+.sumcard .neg{color:#FECACA}
+.sumtop .big{font-weight:800;letter-spacing:-.02em}
+.sumtop .big small{color:#DBEAFE}
+.sumgrid{border-top-color:rgba(255,255,255,.22)}
+/* account tiles */
+.achip{background:#fff;color:var(--txt);border:1px solid #E2E8F0;box-shadow:inset 5px 0 0 var(--ac,transparent),var(--shadow-card)}
+.achip .av{font-weight:700}
+.achip .av small{color:var(--mut)}
+.achip.cc .av{color:var(--red)}
+.achip.sel{background:var(--gloss-blue);color:#fff;border-color:#1D4ED8;box-shadow:inset 5px 0 0 var(--ac,transparent),var(--shadow-blue)}
+.achip.sel .av small{color:#DBEAFE}
+.achip.add{background:transparent;border:1.5px dashed #93C5FD;box-shadow:none;color:var(--blue)}
+.chip{background:#fff;border:1px solid #E2E8F0;box-shadow:var(--shadow-card);font-weight:600}
+.fab{background:var(--gloss-blue);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 22px -6px rgba(29,78,216,.6)}
+.banner{background:#EFF6FF;border-color:#BFDBFE;color:var(--txt)}
+.dot{background:#64748B;text-shadow:0 1px 2px rgba(15,23,42,.55)}
+.amt{font-weight:700}
+.seg{background:#E2E8F0}
+.seg button.on{background:var(--gloss-blue);box-shadow:var(--shadow-blue)}
+.tile.on{background:#EFF6FF;border-color:var(--blue2)}
+/* progress bars: glossy gold */
+.bar,.pbar{background:#E2E8F0;box-shadow:inset 0 1px 2px rgba(15,23,42,.12)}
+.pbar{height:12px;border-radius:999px}
+.pbar i{background:var(--gloss-gold);border-radius:999px;box-shadow:inset 0 -1px 0 rgba(146,64,14,.25)}
+.subrow{color:var(--mut);border-bottom-color:#E2E8F0}
+.searchbar{background:#fff;border:1px solid #E2E8F0;box-shadow:var(--shadow-card)}
+.fld>span i{color:var(--red)}
+input[type=email]{width:100%;border:1.5px solid #CBD5E1;border-radius:12px;padding:12px 13px;font-size:17px;outline:0;min-height:48px}
+input[type=text],input[type=number],input[type=date],input[type=url],input[type=password],input[type=email],select,textarea,.inp,.mssel{background:#fff;border-color:#CBD5E1;color:var(--txt)}
+input:focus,select:focus,textarea:focus{border-color:var(--blue2);box-shadow:0 0 0 3px rgba(37,99,235,.18)}
+select option{background:#fff}
+input[readonly]{background:#EFF6FF}
+.report-exclusion{border-color:#CBD5E1}
+.report-badge{background:#DBEAFE;color:#1E3A8A}
+.sug,#sugbox{background:#fff;border-color:#E2E8F0;box-shadow:0 10px 30px rgba(15,23,42,.18)}
+.si{border-bottom-color:#F1F5F9}
+.si:active{background:#EFF6FF}
+.sug.qty .si{background:#F1F5F9}
+.imgprev button{color:#fff}
+.filebtn{border-color:#94A3B8}
+/* sheets, record entry, drawer */
+.layer{background:rgba(15,23,42,.45)}
+.layer.full{background:rgba(15,23,42,.6)}
+.sheet{background:#fff;box-shadow:0 -10px 30px rgba(15,23,42,.18)}
+.t-expense{--tc:#2563EB;--tc2:#1D4ED8}.t-income{--tc:#047857;--tc2:#065F46}.t-transfer{--tc:#7C3AED;--tc2:#6D28D9}
+.rec-top{color:#fff}
+.rec-body{background:#fff;color:var(--txt)}
+#toast{background:#1E293B;-webkit-backdrop-filter:none;backdrop-filter:none;border-color:#334155}
+#drawer .bg{background:rgba(15,23,42,.45)}
+#drawer aside{background:#fff;border-right-color:#E2E8F0}
+.ditem{color:var(--txt)}
+.ditem.sub{color:var(--mut)}
+.ditem.on{background:#EFF6FF}
+.catrow.drag,.item.drow.drag,.arow.drag{background:#DBEAFE;box-shadow:0 6px 18px rgba(15,23,42,.18)}
+/* bottom tab bar */
+#nav{background:#fff;border-top:1px solid #E2E8F0;box-shadow:0 -4px 16px -8px rgba(15,23,42,.14)}
+.ntile{background:transparent;color:#64748B;font-weight:600}
+.ntile .ic{color:inherit}
+.ntile.on{background:linear-gradient(180deg,#DBEAFE 0%,#BFDBFE 100%);color:#1D4ED8;font-weight:700;box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}
+.ntile .badge{border-color:#fff}
+.sw2.on{border-color:#1E293B;box-shadow:0 0 0 2px #fff inset}
+.rimg{background:#E2E8F0}
+.tip{border-color:#E2E8F0}
+.tip.save{border-color:#A7F3D0}.tip.warn{border-color:#FDE68A}.tip.alert{border-color:#FECDD3}
+.tipic{background:#DBEAFE;color:var(--blue)}
+.tip.save .tipic{background:#D1FAE5;color:var(--green)}.tip.warn .tipic{background:#FEF3C7;color:var(--orange)}.tip.alert .tipic{background:#FFE4E6;color:var(--red)}
+hr.sp{border-top-color:#E2E8F0}
+.subchip{background:#F1F5F9}
+.subchip.add{border-color:#93C5FD}
+.tag{background:#DBEAFE;color:#1E40AF}
+.tag.red{background:#FFE4E6;color:#9F1239}.tag.or{background:#FEF3C7;color:#92400E}
+.due-over{border-color:#FECDD3}.due-now{border-color:#FDE68A}
+#busy{background:rgba(15,23,42,.55)}
+.mspanel{background:#fff;border-color:#E2E8F0}
+.msfoot{background:#fff}
+.expbanner{background:#FFFBEB;border-color:#FCD34D;color:var(--txt)}
+.expbanner h4{color:#92400E}
+.exprow{border-top-color:#FDE68A}
 
 </style>
 </head>
@@ -1261,7 +1369,7 @@ function expBanner() {
      <div class="row"><button class="btn" data-act="expdone" data-id="${esc(r.id)}" data-s="consumed">Consumed</button><button class="btn" data-act="expdone" data-id="${esc(r.id)}" data-s="disposed">Disposed</button><button class="btn pri" data-act="expusing" data-id="${esc(r.id)}">Still using</button></div></div>`;
   }).join('');
   const more = list.length > 3 ? `<div style="text-align:center;padding:2px 0 8px"><button class="link" style="font-size:15px" data-act="expmore">${UI.expAll ? 'Show fewer' : `Show all ${list.length}`}</button></div>` : '';
-  return `<div class="expbanner"><h4>${ic('clock', 22)}${list.length === 1 ? '1 item is' : list.length + ' items are'} expiring soon</h4><small style="color:#e8cfa3">What happened to ${list.length === 1 ? 'it' : 'each one'}?</small>${rows}${more}</div>`;
+  return `<div class="expbanner"><h4>${ic('clock', 22)}${list.length === 1 ? '1 item is' : list.length + ' items are'} expiring soon</h4><small style="color:#78350F">What happened to ${list.length === 1 ? 'it' : 'each one'}?</small>${rows}${more}</div>`;
 }
 ACT.expmore = () => { UI.expAll = !UI.expAll; render(); };
 ACT.expdone = t => {
@@ -1814,7 +1922,7 @@ function recDetail(id) {
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
   add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', esc(r.note));
   const body = `${r.image ? `<img src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;margin-bottom:12px" alt="">` : ''}
-   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:20px;font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:30px;color:${tcol === 'inherit' ? '#fff' : tcol}">${fmt(num(r.amount))}</b></div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
+   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:20px;font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:30px;color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(num(r.amount))}</b></div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
   const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" id="rd-save-report"${canSetReportExclusion() ? '' : ' disabled'}>Save</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
   const saveReport = $('#rd-save-report', d);
@@ -2257,30 +2365,30 @@ const empty = m => `<div class="empty">${m}</div>`;
 const kpi = (l, v, cls = '') => `<div class="kpi"><span class="lbl">${l}</span><b class="${cls}">${v}</b></div>`;
 
 let _gid = 0;
-function lineChart(pts, xf, color = '#5aabf5') {
+function lineChart(pts, xf, color = '#2563EB') {
   const W = 640, H = 230, pl = 54, pr = 14, pt = 14, pb = 30, id = 'lg' + (++_gid);
   let mn = Math.min(...pts.map(p => p.v)), mx = Math.max(...pts.map(p => p.v)); if (mn === mx) { mn -= 1; mx += 1; }
   const pd = (mx - mn) * .08; mn -= pd; mx += pd;
   const X = i => pl + (pts.length === 1 ? (W - pl - pr) / 2 : i * (W - pl - pr) / (pts.length - 1)), Y = v => pt + (mx - v) / (mx - mn) * (H - pt - pb);
   const d = pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
-  let grid = ''; for (let k = 0; k < 4; k++) { const v = mn + (mx - mn) * k / 3, y = Y(v); grid += `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" stroke="#2c2c32"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="#8d8d96">${fmtC(v)}</text>`; }
-  const zero = (mn < 0 && mx > 0) ? `<line x1="${pl}" x2="${W - pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#ef6b6b" stroke-dasharray="4 4" opacity=".7"/>` : '';
+  let grid = ''; for (let k = 0; k < 4; k++) { const v = mn + (mx - mn) * k / 3, y = Y(v); grid += `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" stroke="#E2E8F0"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="#64748B">${fmtC(v)}</text>`; }
+  const zero = (mn < 0 && mx > 0) ? `<line x1="${pl}" x2="${W - pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#E11D48" stroke-dasharray="4 4" opacity=".7"/>` : '';
   const idx = pts.length > 2 ? [0, Math.floor((pts.length - 1) / 2), pts.length - 1] : pts.map((_, i) => i);
-  const xl = idx.map((i, k) => `<text x="${X(i)}" y="${H - 8}" text-anchor="${k === 0 && idx.length > 1 ? 'start' : k === idx.length - 1 && idx.length > 1 ? 'end' : 'middle'}" font-size="12" fill="#8d8d96">${esc(xf(pts[i].l))}</text>`).join('');
+  const xl = idx.map((i, k) => `<text x="${X(i)}" y="${H - 8}" text-anchor="${k === 0 && idx.length > 1 ? 'start' : k === idx.length - 1 && idx.length > 1 ? 'end' : 'middle'}" font-size="12" fill="#64748B">${esc(xf(pts[i].l))}</text>`).join('');
   return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>${grid}${zero}
    <path d="${d} L${X(pts.length - 1)} ${H - pb} L${X(0)} ${H - pb} Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>${pts.length < 40 ? pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="3.5" fill="${color}"/>`).join('') : ''}${xl}</svg>`;
 }
 function barChart(gr) {
   const n = gr.length, W = Math.max(640, n * 46 + 60), H = 240, pl = 50, pt = 14, pb = 30, mx = Math.max(1, ...gr.map(x => Math.max(x.a, x.b))) * 1.08;
   const gw = (W - pl - 8) / n, bw = Math.min(18, gw * .36), Y = v => pt + (1 - v / mx) * (H - pt - pb);
-  let grid = ''; for (let k = 0; k <= 3; k++) { const v = mx * k / 3, y = Y(v); grid += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="#2c2c32"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="#8d8d96">${fmtC(v)}</text>`; }
-  const bars = gr.map((x, i) => { const cx = pl + gw * i + gw / 2; return `<rect x="${cx - bw - 1}" y="${Y(x.a)}" width="${bw}" height="${Math.max(0, H - pb - Y(x.a))}" rx="3" fill="#46c38b"/><rect x="${cx + 1}" y="${Y(x.b)}" width="${bw}" height="${Math.max(0, H - pb - Y(x.b))}" rx="3" fill="#ef6b6b"/><text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="12" fill="#8d8d96">${esc(x.l)}</text>`; }).join('');
+  let grid = ''; for (let k = 0; k <= 3; k++) { const v = mx * k / 3, y = Y(v); grid += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" stroke="#E2E8F0"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="#64748B">${fmtC(v)}</text>`; }
+  const bars = gr.map((x, i) => { const cx = pl + gw * i + gw / 2; return `<rect x="${cx - bw - 1}" y="${Y(x.a)}" width="${bw}" height="${Math.max(0, H - pb - Y(x.a))}" rx="3" fill="#059669"/><rect x="${cx + 1}" y="${Y(x.b)}" width="${bw}" height="${Math.max(0, H - pb - Y(x.b))}" rx="3" fill="#E11D48"/><text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="12" fill="#64748B">${esc(x.l)}</text>`; }).join('');
   return `<div class="chartbox"><svg viewBox="0 0 ${W} ${H}" style="width:${n > 12 ? W + 'px' : '100%'};display:block">${grid}${bars}</svg></div>`;
 }
 function donut(sl, total) {
   const R = 70, C = 2 * Math.PI * R; let off = 0;
   const segs = sl.map(s => { const len = s.v / total * C, el = `<circle r="${R}" cx="100" cy="100" fill="none" stroke="${s.c}" stroke-width="30" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`; off += len; return el; }).join('');
-  return `<svg viewBox="0 0 200 200" style="width:240px;max-width:72%;display:block;margin:4px auto 10px">${segs}<text x="100" y="96" text-anchor="middle" font-size="12" fill="#8d8d96">Total</text><text x="100" y="118" text-anchor="middle" font-size="20" font-weight="600" fill="#fff">${CUR}${fmtC(total)}</text></svg>`;
+  return `<svg viewBox="0 0 200 200" style="width:240px;max-width:72%;display:block;margin:4px auto 10px">${segs}<text x="100" y="96" text-anchor="middle" font-size="12" fill="#64748B">Total</text><text x="100" y="118" text-anchor="middle" font-size="20" font-weight="700" fill="#1E293B">${CUR}${fmtC(total)}</text></svg>`;
 }
 const barRows = (rows, total, colorFn) => rows.map(([name, v, n], i) => `<div style="padding:8px 0"><div class="row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(name)}${n ? ` <small>×${n}</small>` : ''}</span><b style="flex:none;text-align:right">${fmt(v)}</b></div><div class="bar"><i style="width:${total ? v / total * 100 : 0}%;background:${colorFn ? colorFn(i) : 'var(--teal)'}"></i></div></div>`).join('');
 function groupSum(recs, keyFn) { const m = new Map(); recs.forEach(r => { const k = keyFn(r), e = m.get(k) || [k, 0, 0]; e[1] += num(r.amount); e[2]++; m.set(k, e); }); return [...m.values()].sort((a, b) => b[1] - a[1]); }
@@ -2338,8 +2446,8 @@ function sOutlook() {
   }
   return `<div class="pad"><div class="seg">${[30, 60, 90].map(n => `<button class="${H === n ? 'on' : ''}" data-act="outh" data-n="${n}">Next ${n} days</button>`).join('')}</div></div>
   <div class="kpis" style="margin-top:12px">${kpi('Today', fmt(T.net))}${kpi(`In ${H} days`, fmt(bal), bal < 0 ? 'neg' : '')}${kpi('Lowest point', fmt(lo), lo < 0 ? 'neg' : '')}${kpi('Planned out', fmt(outS))}${kpi('Planned in', fmt(inS), 'pos')}</div>
-  ${lo < 0 ? `<div class="banner" style="background:#3a1c1f;border-color:#7a3a3a">Heads up: your projected balance drops below zero around <b>${fmtD(loD)}</b>.</div>` : ''}
-  <div class="card"><h3>Projected net balance</h3><small>Today’s balance plus planned payments, planned income and debts that fall due.</small><div style="margin-top:8px">${lineChart(pts, fmtDS, '#35c2d1')}</div></div>
+  ${lo < 0 ? `<div class="banner" style="background:#FFF1F2;border-color:#FECDD3">Heads up: your projected balance drops below zero around <b>${fmtD(loD)}</b>.</div>` : ''}
+  <div class="card"><h3>Projected net balance</h3><small>Today’s balance plus planned payments, planned income and debts that fall due.</small><div style="margin-top:8px">${lineChart(pts, fmtDS, '#0E7490')}</div></div>
   <div class="card"><h3>Upcoming</h3>${ev.length ? ev.map(e => `<div class="item"><div class="dot" style="background:${e.amt < 0 ? '#3d6fb0' : '#2f8f64'}">${ic(e.k === 'Debt' ? 'debt' : 'clock', 22)}</div><div class="mid"><b>${esc(e.name)}</b><small>${fmtD(e.due)}${e.due < t ? ' · overdue' : ''} · balance after ${fmt(e.run)}</small></div><div class="amt ${e.amt < 0 ? '' : 'inc'}">${e.amt < 0 ? '-' : '+'}${fmt(Math.abs(e.amt))}</div></div>`).join('') : empty('Nothing planned in this window.')}</div>`;
 }
 ACT.outh = t => { UI.outlook = +t.dataset.n; render(); };
@@ -2450,7 +2558,7 @@ ACT.bdkind = t => { UI.bd = { kind: t.dataset.k, cat: [], sub: [], payee: [], ac
 ACT.bdgroup = t => { UI.bd.group = t.dataset.g; render(); };
 
 function tipCard(kind, icon, title, text, extra = '') {
-  return `<div class="card tip ${kind}" style="margin:0 16px 12px"><div style="display:flex;gap:12px;align-items:flex-start"><span class="tipic">${ic(icon, 22)}</span><div style="flex:1;min-width:0"><b style="font-size:17px;font-weight:500">${title}</b><p style="margin:6px 0 0;line-height:1.45;color:#d6d6da">${text}</p>${extra}</div></div></div>`;
+  return `<div class="card tip ${kind}" style="margin:0 16px 12px"><div style="display:flex;gap:12px;align-items:flex-start"><span class="tipic">${ic(icon, 22)}</span><div style="flex:1;min-width:0"><b style="font-size:17px;font-weight:500">${title}</b><p style="margin:6px 0 0;line-height:1.45;color:var(--mut)">${text}</p>${extra}</div></div></div>`;
 }
 function sTips() {
   const P = UI.periods.stats, rg = periodRange(P), ex = statRecs(rg, 'expense'), t = today();
@@ -2520,13 +2628,13 @@ async function summaryImage() {
     title = (bd.kind === 'income' ? 'Income' : 'Expense') + ' breakdown';
     if (bd.cat.length) sub.push(bd.cat.map(c => catName({ categoryId: c })).join(', ')); if (bd.sub.length) sub.push(bd.sub.map(s => (subById(s) || {}).name || '').join(', ')); if (bd.payee.length) sub.push('Payee: ' + bd.payee.join(', ')); if (bd.acc.length) sub.push('Account: ' + bd.acc.map(accN).join(', '));
   }
-  const W = 1080, M = 56, CH = 5200, FONT = 'Grandstander, "Segoe UI", system-ui, sans-serif';
+  const W = 1080, M = 56, CH = 5200, FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
   const cv = document.createElement('canvas'); cv.width = W; cv.height = CH; const c = cv.getContext('2d');
-  const col = { bg: '#121212', card: '#1d1d1f', line: '#2c2c30', txt: '#ececec', mut: '#9b9ba3', teal: '#0a98ac', green: '#46c38b', red: '#ef6b6b' };
+  const col = { bg: '#F1F5F9', card: '#FFFFFF', line: '#E2E8F0', txt: '#1E293B', mut: '#475569', teal: '#2563EB', green: '#047857', red: '#BE123C' };
   c.fillStyle = col.bg; c.fillRect(0, 0, W, CH);
   const txt = (str, x, y, size, weight, color, align = 'left', maxW) => { let z = size; c.textAlign = align; c.fillStyle = color; c.textBaseline = 'alphabetic'; c.font = `${weight} ${z}px ${FONT}`; if (maxW) while (c.measureText(str).width > maxW && z > 14) { z -= 1; c.font = `${weight} ${z}px ${FONT}`; } c.fillText(str, x, y); };
   const rr = (x, y, w, h, r, fill) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); c.fillStyle = fill; c.fill(); };
-  rr(0, 0, W, 214, 0, '#1a1a1c'); rr(0, 208, W, 6, 0, col.teal);
+  rr(0, 0, W, 214, 0, '#FFFFFF'); rr(0, 208, W, 6, 0, '#F59E0B');
   txt(title, M, 104, 56, 600, col.txt, 'left', W - 2 * M); txt(sub.filter(Boolean).join('  ·  '), M, 160, 28, 400, col.mut, 'left', W - 2 * M);
   let y = 256;
   const kpis = (items) => { const w = (W - 2 * M - 40) / 3; items.forEach(([l, v, color], i) => { const x = M + i * (w + 20); rr(x, y, w, 132, 22, col.card); txt(l, x + 24, y + 46, 24, 400, col.mut); txt(v, x + 24, y + 102, 38, 600, color || col.txt, 'left', w - 48); }); y += 132 + 44; };
