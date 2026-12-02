@@ -9,8 +9,8 @@ const PIN_RESET_MAX_TRIES = 5;    // wrong codes allowed before the code is canc
 const SHEETS = {
   Accounts:      ['id', 'name', 'type', 'initial', 'creditLimit', 'excluded', 'order', 'archived', 'createdAt', 'color',
                   'tempLimit', 'tempLimitExpires'],
-  Categories:    ['id', 'name', 'type', 'order'],
-  SubCategories: ['id', 'categoryId', 'name', 'order'],
+  Categories:    ['id', 'name', 'type', 'order', 'locked'],
+  SubCategories: ['id', 'categoryId', 'name', 'order', 'locked'],
   Records:       ['id', 'date', 'type', 'accountId', 'toAccountId', 'qty', 'item', 'categoryId', 'subCategoryId',
                   'unitAmount', 'amount', 'payee', 'note', 'image', 'plannedId', 'debtId', 'createdAt',
                   'expiryDate', 'expiryStatus', 'remindOn', 'excludeFromReport'],
@@ -27,7 +27,7 @@ const KEYS = {
   records: 'Records', planned: 'Planned', debts: 'Debts', templates: 'Templates', receipts: 'Receipts'
 };
 const NUMS  = new Set(['initial', 'creditLimit', 'tempLimit', 'order', 'qty', 'unitAmount', 'amount', 'customDays', 'paid']);
-const BOOLS = new Set(['excluded', 'archived', 'autoConfirm', 'active', 'excludeFromReport']);
+const BOOLS = new Set(['excluded', 'archived', 'autoConfirm', 'active', 'excludeFromReport', 'locked']);
 const DATES = new Set(['date', 'startDate', 'nextDue', 'dueDate', 'expiryDate', 'remindOn', 'tempLimitExpires']);
 
 /** Serves the app itself. Open the /exec link and you get the Finance Tracker page. */
@@ -414,6 +414,8 @@ function runBatch_(ss, ops, timings = {}, user) {
           if (op.sheet === 'Records' && typeof row.excludeFromReport !== 'boolean') values.pop();
           // Clients from before temporary limits omit both columns. Keep what is stored.
           if (op.sheet === 'Accounts' && row.tempLimit === undefined && row.tempLimitExpires === undefined) values.splice(-2, 2);
+          // Clients from before category locks omit the flag. Keep the stored lock.
+          if ((op.sheet === 'Categories' || op.sheet === 'SubCategories') && typeof row.locked !== 'boolean') values.pop();
           c.sh.getRange(c.ids[id], 1, 1, values.length).setValues([values]);
         } else {
           c.last += 1;
