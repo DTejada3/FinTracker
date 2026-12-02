@@ -141,8 +141,6 @@ small{color:var(--mut);font-size:12.5px}
 .chip{flex:none;display:flex;align-items:center;gap:10px;padding:13px 18px;border-radius:26px;border:1px solid #2f2f34;background:#222225;font-size:17px;position:relative}
 .chip .ic{color:var(--teal)}.chip .ic.or{color:var(--orange)}.chip .ic.rd{color:var(--red)}
 .chip .badge{position:static;border:0;margin-left:2px}
-.fab{position:fixed;right:max(18px,calc(50% - 430px + 18px));bottom:24px;width:68px;height:62px;border-radius:20px;background:var(--blue2);color:#fff;display:grid;place-items:center;box-shadow:0 6px 18px #0008;z-index:15}
-.fab:active{filter:brightness(.9)}
 .banner{margin:12px 16px 0;padding:14px 16px;border-radius:14px;background:#17313a;border:1px solid #1e5563;font-size:14.5px;line-height:1.4}
 .banner .row{margin-top:10px;gap:8px}.banner .row>*{flex:none}
 
@@ -274,7 +272,6 @@ input[readonly]{color:var(--blue);font-weight:600;background:#202426}
 .catrow.drag{background:#2b3a4d;border-radius:12px;box-shadow:0 6px 18px #0009;position:relative;z-index:2}
 /* bottom menu tiles, colour coding, autocomplete */
 #app{padding-bottom:190px}
-.fab{bottom:calc(88px + env(safe-area-inset-bottom))}
 #nav{position:fixed;left:0;right:0;bottom:0;z-index:30;max-width:860px;margin:0 auto;display:grid;grid-template-columns:repeat(6,1fr);gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:#151517;border-top:1px solid #2a2a2e}
 .ntile{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 0 7px;border-radius:14px;font-size:11.5px;color:var(--mut);background:#1d1d1f;min-width:0}
 .ntile .ic{color:var(--teal)}
@@ -472,7 +469,23 @@ b,strong{font-weight:700}
 .achip.sel .tmpb{background:rgba(255,255,255,.22);color:#fff}
 .tmpn{display:block;color:#B45309;font-size:12.5px;font-weight:500}
 .chip{background:#fff;border:1px solid #E2E8F0;box-shadow:var(--shadow-card);font-weight:600}
-.fab{background:var(--gloss-blue);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 22px -6px rgba(29,78,216,.6)}
+/* Floating + button (every tab but Home) and its Income / Expense / Transfer menu. */
+.fab{position:fixed;right:max(18px,calc(50% - 430px + 18px));bottom:calc(88px + env(safe-area-inset-bottom));width:64px;height:60px;border-radius:20px;color:#fff;display:grid;place-items:center;z-index:16;background:var(--gloss-blue);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 22px -6px rgba(29,78,216,.6)}
+.fab[hidden],.fabmenu[hidden]{display:none}
+.fab:active{filter:brightness(.92)}
+.fab svg{transition:transform .18s ease}
+.fab.open svg{transform:rotate(45deg)}
+.fab:focus-visible{outline:3px solid #FDE68A;outline-offset:2px}
+.fabmenu{position:fixed;inset:0;z-index:15;background:rgba(15,23,42,.28)}
+.fabpanel{position:absolute;right:max(18px,calc(50% - 430px + 18px));bottom:calc(160px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;min-width:184px;padding:8px;border-radius:18px;background:#fff;box-shadow:0 16px 36px -10px rgba(15,23,42,.45);animation:fabin .14s ease-out}
+@keyframes fabin{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+.fmi{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 14px 6px 8px;border-radius:12px;font-size:16px;font-weight:600;color:var(--txt);text-align:left}
+.fmi:active,.fmi:focus-visible{background:#F1F5F9;outline:none}
+.fmi .fdot{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff}
+.fmi.inc .fdot{background:#16A34A}.fmi.exp .fdot{background:#DC2626}.fmi.trf .fdot{background:#2563EB}
+/* Press and hold an account tile to open its details. */
+.achip[data-act="selacc"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;transition:transform .15s ease}
+.achip.holding{transform:scale(.96)}
 .banner{background:#EFF6FF;border-color:#BFDBFE;color:var(--txt)}
 .dot{background:#64748B;text-shadow:0 1px 2px rgba(15,23,42,.55)}
 .amt{font-weight:700}
@@ -582,8 +595,9 @@ hr.sp{border-top-color:#E2E8F0}
 <div id="app" hidden>
   <header class="hdr" id="hdr"></header>
   <main id="view"></main>
-  <button class="fab" id="fab" data-act="add" aria-label="Add record">
-    <svg width="34" height="34" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+  <div class="fabmenu" id="fabmenu" data-act="fabclose" hidden><div class="fabpanel" id="fabpanel" role="menu" aria-label="Add a record"></div></div>
+  <button class="fab" id="fab" data-act="fab" aria-label="Add a record" aria-haspopup="menu" aria-expanded="false" hidden>
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
   </button>
 </div>
 <nav id="nav" hidden></nav>
@@ -626,6 +640,7 @@ const ICONS = {
   menu: 'M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z',
   bell: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
   plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+  minus: 'M19 13H5v-2h14v2z',
   logout: 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z',
   close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
   check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
@@ -1344,7 +1359,8 @@ function renderHeader() {
    <button class="hbtn" data-act="go" data-v="planned" aria-label="Planned payments">${ic('bell', 28)}${n ? `<span class="badge">${n}</span>` : ''}</button>${managedMode && managedSession ? `
    <button class="hbtn logout" data-act="logout" title="Log out to switch accounts" aria-label="Log out">${ic('logout', 24)}</button>` : ''}`;
   renderSyncBtn();
-  $('#fab').style.display = (UI.view === 'settings') ? 'none' : 'grid';
+  // Home has its own Income and Expense buttons, so the floating + shows on every other tab.
+  $('#fab').hidden = UI.view === 'home'; if (UI.view === 'home') fabMenu(false);
   document.title = (n ? `(${n}) ` : '') + 'Finance Tracker';
 }
 // Shrink each account tile's name until it fits on one line (down to a readable minimum).
@@ -1392,7 +1408,7 @@ function go(view, o = {}) {
   showView(view, stat);
 }
 function showView(view, stat) {
-  closeAllLayers(); UI.view = view; UI.stat = stat; rememberView(); render(); window.scrollTo(0, 0);
+  closeAllLayers(); fabMenu(false); UI.view = view; UI.stat = stat; rememberView(); render(); window.scrollTo(0, 0);
 }
 // The open tab is kept in this browser tab's session storage, so a reload or pull-to-refresh reopens it.
 const VIEW_KEY = 'ft_open_view';
@@ -1486,7 +1502,7 @@ function vHome() {
   if (sel) {
     const cr = isCredit(sel);
     selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:19px;font-weight:500">${esc(sel.name)}</b></div><div class="big ${!cr && b[sel.id] < 0 ? 'neg' : ''}">${cr ? `${fmt(-b[sel.id])}<small> / ${fmt0(cardLimit(sel))}</small>` : fmt(b[sel.id])}</div>`;
-  } else selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:19px;font-weight:500" class="mut">None selected</b></div><div class="mut" style="font-size:14px;text-align:right">Tap an account<br>to select it</div>`;
+  } else selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:19px;font-weight:500" class="mut">None selected</b></div><div class="mut" style="font-size:14px;text-align:right">Tap an account to select it<br>Hold it for details</div>`;
   const plans = DB.planned.filter(p => p.active).sort((a, b) => a.nextDue.localeCompare(b.nextDue)).slice(0, 4);
   let recs = DB.records.filter(r => !sel || r.accountId === sel.id || r.toAccountId === sel.id); recs = sortRecs(recs).slice(0, 5);
   const banner = (!hasConnection() && !UI.bannerOff) ? `<div class="banner"><b>Preview mode</b><br>Your data is only stored on this device. Connect your Google Sheet in Settings → Data & Sync to start saving to it.<div class="row"><button class="btn sm" data-act="go" data-v="settings">Open settings</button>${DB.records.length ? '' : `<button class="btn sm" data-act="sample">Load sample data</button>`}<button class="btn sm ghost" data-act="bannerOff">Dismiss</button></div></div>` : '';
@@ -1510,7 +1526,7 @@ function vHome() {
   <div class="card"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">Upcoming Planned Payments</h3><button class="hbtn" style="flex:none" data-act="go" data-v="planned">${ic('right')}</button></div>
    ${plans.length ? plans.map(plannedMini).join('') : `<div class="empty" style="padding:18px">No planned payments yet.<br><button class="btn sm" style="margin-top:10px" data-act="newplan">${ic('plus', 18)}Add one</button></div>`}</div>
   <div class="card"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">Latest records${sel ? ` · ${esc(sel.name)}` : ''}</h3><button class="hbtn" style="flex:none" data-act="recfor">${ic('right')}</button></div>
-   ${recs.length ? recs.map(recRow).join('') : `<div class="empty" style="padding:18px">No records yet. Tap + to add your first one.</div>`}</div>`;
+   ${recs.length ? recs.map(recRow).join('') : `<div class="empty" style="padding:18px">No records yet. Tap Income or Expense to add your first one.</div>`}</div>`;
 }
 function plannedMini(p) {
   const d = daysBetween(today(), p.nextDue), over = d < 0, now = d === 0;
@@ -1521,8 +1537,21 @@ ACT.clearsel = () => { UI.selAcc = null; render(); };
 ACT.bannerOff = () => { UI.bannerOff = true; LS.set('ft_banner', true); render(); };
 ACT.accdetail = () => { if (!UI.selAcc) return toast('Select an account first'); accountDetail(UI.selAcc); };
 ACT.recfor = () => { UI.rec.acc = UI.selAcc ? [UI.selAcc] : []; UI.rec.fopen = !!UI.selAcc; go('records'); };
-ACT.add = () => openRecord({ type: 'expense' });
 ACT.addtransfer = () => openRecord({ type: 'transfer' });
+// The floating + opens a small menu; picking an entry opens that kind of record form.
+const FAB_ITEMS = [['income', 'inc', 'plus', 'Income'], ['expense', 'exp', 'minus', 'Expense'], ['transfer', 'trf', 'swap', 'Transfer']];
+function fabMenu(open) {
+  const menu = $('#fabmenu'), btn = $('#fab'); if (!menu || !btn) return;
+  const on = open === undefined ? menu.hidden : !!open;
+  if (on === !menu.hidden) return;
+  if (on) $('#fabpanel').innerHTML = FAB_ITEMS.map(([t, c, i, n]) => `<button type="button" role="menuitem" class="fmi ${c}" data-act="fabpick" data-t="${t}"><span class="fdot">${ic(i, 20)}</span>${n}</button>`).join('');
+  menu.hidden = !on; btn.classList.toggle('open', on); btn.setAttribute('aria-expanded', String(on));
+  btn.setAttribute('aria-label', on ? 'Close menu' : 'Add a record');
+  if (on) $('#fabpanel button').focus({ preventScroll: true });
+}
+ACT.fab = () => fabMenu();
+ACT.fabclose = () => fabMenu(false);
+ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer })[t.dataset.t](); };
 ACT.addincome = () => openRecord({ type: 'income', accountId: UI.selAcc || undefined });
 ACT.addexpense = () => openRecord({ type: 'expense', accountId: UI.selAcc || undefined });
 ACT.addacc = () => accountSheet();
@@ -1804,6 +1833,30 @@ document.addEventListener('pointerdown', e => {
   document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
 });
 
+// Press and hold an account tile (about half a second) to open its details. A tap still selects it.
+// Moving the finger (scrolling) or lifting early cancels the hold; the click that follows a hold is swallowed.
+const LONG_PRESS_MS = 500;
+let holdTimer = 0, holdTile = null, holdStart = null, holdFired = false;
+function cancelHold() { clearTimeout(holdTimer); holdTimer = 0; if (holdTile) holdTile.classList.remove('holding'); holdTile = null; }
+document.addEventListener('pointerdown', e => {
+  holdFired = false;
+  if (e.button !== 0) return;
+  const tile = e.target.closest('.achip[data-act="selacc"]'); if (!tile) return;
+  cancelHold(); holdTile = tile; holdStart = { x: e.clientX, y: e.clientY };
+  tile.classList.add('holding');
+  holdTimer = setTimeout(() => {
+    const id = tile.dataset.id; cancelHold();
+    if (!accById(id)) return;
+    holdFired = true;
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (x) { }
+    accountDetail(id);
+  }, LONG_PRESS_MS);
+});
+document.addEventListener('pointermove', e => { if (holdTile && holdStart && Math.hypot(e.clientX - holdStart.x, e.clientY - holdStart.y) > 10) cancelHold(); });
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, cancelHold));
+window.addEventListener('scroll', cancelHold, { capture: true, passive: true });
+document.addEventListener('contextmenu', e => { if (e.target.closest('.achip[data-act="selacc"]') && (holdTile || holdFired)) e.preventDefault(); });
+document.addEventListener('click', e => { if (holdFired && e.target.closest('.achip')) { holdFired = false; e.stopPropagation(); e.preventDefault(); } }, true);
 document.addEventListener('click', e => { const t = e.target.closest('[data-act]'); if (!t) return; const f = ACT[t.dataset.act]; if (f) f(t, e); });
 document.addEventListener('change', e => { const t = e.target.closest('[data-chg]'); if (!t) return; const f = CHG[t.dataset.chg]; if (f) f(t, e); });
 
@@ -3523,7 +3576,11 @@ function watchDriveImages() {
     if (managedMode && !managedSession && !$('#managed-restore').hidden) restoreManagedSession();
     else if (hasConnection()) sync();
   });
-  window.addEventListener('keydown', e => { if (e.key === 'Escape' && closeTopLayer()) e.preventDefault(); });
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (!$('#fabmenu').hidden) { fabMenu(false); $('#fab').focus(); e.preventDefault(); return; }
+    if (closeTopLayer()) e.preventDefault();
+  });
 })();
 
 </script>
