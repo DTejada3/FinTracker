@@ -467,6 +467,10 @@ b,strong{font-weight:700}
 .achip.sel{background:var(--gloss-blue);color:#fff;border-color:#1D4ED8;box-shadow:inset 5px 0 0 var(--ac,transparent),var(--shadow-blue)}
 .achip.sel .av small{color:#DBEAFE}
 .achip.add{background:transparent;border:1.5px dashed #93C5FD;box-shadow:none;color:var(--blue)}
+/* Temporary credit limit: a pill on the card tile and a note line elsewhere. */
+.achip .tmpb{align-self:flex-start;max-width:100%;margin-top:2px;padding:1px 5px;border-radius:8px;background:#FEF3C7;color:#92400E;font-size:10.5px;font-weight:600;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.achip.sel .tmpb{background:rgba(255,255,255,.22);color:#fff}
+.tmpn{display:block;color:#B45309;font-size:12.5px;font-weight:500}
 .chip{background:#fff;border:1px solid #E2E8F0;box-shadow:var(--shadow-card);font-weight:600}
 .fab{background:var(--gloss-blue);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 22px -6px rgba(29,78,216,.6)}
 .banner{background:#EFF6FF;border-color:#BFDBFE;color:var(--txt)}
@@ -805,6 +809,13 @@ const catById = id => DB.categories.find(c => c.id === id);
 const subById = id => DB.subcategories.find(s => s.id === id);
 const activeAccounts = () => DB.accounts.filter(a => !a.archived).sort((a, b) => (a.order || 0) - (b.order || 0));
 const isCredit = a => a && a.type === 'credit';
+// A temporary limit is an extra amount on top of the card's base limit. It counts until its
+// expiry date (stored as yyyy-MM-dd) and stops counting on that day, so nothing needs cleaning up.
+const tempLimitDays = a => isCredit(a) && num(a.tempLimit) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(String(a.tempLimitExpires || '')) ? Math.max(0, daysBetween(today(), a.tempLimitExpires)) : 0;
+const tempLimitOn = a => tempLimitDays(a) > 0;
+const cardLimit = a => num(a.creditLimit) + (tempLimitOn(a) ? num(a.tempLimit) : 0);
+const daysText = n => n === 1 ? '1 day' : n + ' days';
+const tempLimitNote = a => tempLimitOn(a) ? `Includes temp limit • Expires in ${daysText(tempLimitDays(a))}` : '';
 const ATYPES = { cash: { n: 'Cash', i: 'coins' }, bank: { n: 'Bank account', i: 'bank' }, savings: { n: 'Savings', i: 'savings' }, ewallet: { n: 'E-wallet', i: 'phone' }, credit: { n: 'Credit card', i: 'card' }, insurance: { n: 'Insurance / Investment', i: 'shield' }, other: { n: 'Other', i: 'wallet' } };
 const ACCOUNT_SORT = new Map([
   ['manual', 'Current order'], ['high', 'Balance: High to Low'], ['low', 'Balance: Low to High'],
@@ -1468,12 +1479,13 @@ function vHome() {
   let sel = UI.selAcc && accById(UI.selAcc); if (!sel || sel.archived) { sel = null; UI.selAcc = null; }
   const chips = accs.map(a => {
     const cr = isCredit(a), owed = -b[a.id];
-    return `<button class="achip ${cr ? 'cc' : ''} ${a.id === UI.selAcc ? 'sel' : ''} ${a.excluded ? 'exc' : ''}" data-act="selacc" data-id="${esc(a.id)}" style="--ac:${accColor(a.id)}"><div class="an">${ic(typeIcon(a.type), 18)}<span>${esc(a.name)}</span></div><div class="av">${cr ? `${fmt(owed)}<small>/ ${fmt0(a.creditLimit)}</small>` : fmt(b[a.id])}</div></button>`;
+    const temp = cr && tempLimitOn(a);
+    return `<button class="achip ${cr ? 'cc' : ''} ${a.id === UI.selAcc ? 'sel' : ''} ${a.excluded ? 'exc' : ''}" data-act="selacc" data-id="${esc(a.id)}" style="--ac:${accColor(a.id)}"${temp ? ` title="${esc(tempLimitNote(a))}"` : ''}><div class="an">${ic(typeIcon(a.type), 18)}<span>${esc(a.name)}</span></div><div class="av">${cr ? `${fmt(owed)}<small>/ ${fmt0(cardLimit(a))}</small>` : fmt(b[a.id])}</div>${temp ? `<span class="tmpb" aria-label="${esc(tempLimitNote(a))}">Incl. temp · ${tempLimitDays(a)}d</span>` : ''}</button>`;
   }).join('');
   let selTop;
   if (sel) {
     const cr = isCredit(sel);
-    selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:19px;font-weight:500">${esc(sel.name)}</b></div><div class="big ${!cr && b[sel.id] < 0 ? 'neg' : ''}">${cr ? `${fmt(-b[sel.id])}<small> / ${fmt0(sel.creditLimit)}</small>` : fmt(b[sel.id])}</div>`;
+    selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:19px;font-weight:500">${esc(sel.name)}</b></div><div class="big ${!cr && b[sel.id] < 0 ? 'neg' : ''}">${cr ? `${fmt(-b[sel.id])}<small> / ${fmt0(cardLimit(sel))}</small>` : fmt(b[sel.id])}</div>`;
   } else selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:19px;font-weight:500" class="mut">None selected</b></div><div class="mut" style="font-size:14px;text-align:right">Tap an account<br>to select it</div>`;
   const plans = DB.planned.filter(p => p.active).sort((a, b) => a.nextDue.localeCompare(b.nextDue)).slice(0, 4);
   let recs = DB.records.filter(r => !sel || r.accountId === sel.id || r.toAccountId === sel.id); recs = sortRecs(recs).slice(0, 5);
@@ -1657,7 +1669,7 @@ function vSettings() {
   const b = balances(), mode = accountSort(), accs = sortAccounts(activeAccounts(), b, mode), tab = UI.catTab;
   const handle = mode === 'manual' ? `<div class="handle" title="Drag to reorder">${ic('handle', 26)}</div>` : '';
   const accRows = accs.map(a => `<div class="arow drow" data-id="${esc(a.id)}">${handle}
-    <span style="color:${accColor(a.id)}">${ic(typeIcon(a.type), 22)}</span><div class="mid" style="flex:1;min-width:0"><b style="display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}${a.excluded ? '<span class="tag or">excluded</span>' : ''}</b><small>${ATYPES[a.type] ? ATYPES[a.type].n : ''} · ${isCredit(a) ? fmt(-b[a.id]) + ' owed / ' + fmt0(a.creditLimit) : fmt(b[a.id])}</small></div>
+    <span style="color:${accColor(a.id)}">${ic(typeIcon(a.type), 22)}</span><div class="mid" style="flex:1;min-width:0"><b style="display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}${a.excluded ? '<span class="tag or">excluded</span>' : ''}</b><small>${ATYPES[a.type] ? ATYPES[a.type].n : ''} · ${isCredit(a) ? fmt(-b[a.id]) + ' owed / ' + fmt0(cardLimit(a)) : fmt(b[a.id])}</small>${tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))}</small>` : ''}</div>
     <button class="hbtn" data-act="editacc" data-id="${esc(a.id)}">${ic('edit', 22)}</button></div>`).join('');
   const cats = userCats(tab).map(c => {
     const subs = subsOf(c.id);
@@ -2017,12 +2029,14 @@ function recDetail(id) {
 
 function accountSheet(id) {
   const a = id ? accById(id) : null, b = a ? balances()[id] : 0, type = a ? a.type : 'cash', cr = type === 'credit';
-  const cur = a ? (cr ? -b : b) : 0;
+  const cur = a ? (cr ? -b : b) : 0, tempOn = !!a && tempLimitOn(a);
   let selColor = a ? accColor(a.id) : pickColor();
   const body = fld('Account name', `<input type="text" id="a-name" value="${esc(a ? a.name : '')}" placeholder="e.g. BDO Savings" autocomplete="off">`, 1)
     + fld('Type', `<select id="a-type" data-chg="actype" ${a ? 'disabled' : ''}>${Object.entries(ATYPES).map(([k, v]) => `<option value="${k}" ${k === type ? 'selected' : ''}>${v.n}</option>`).join('')}</select>`)
     + `<div class="fld"><span>Colour (used to colour-code its records)</span><div class="swatches" id="a-colors">${ACOLORS.map(c => `<button type="button" class="sw2 ${c === selColor ? 'on' : ''}" data-color="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div></div>`
-    + `<div id="a-cr" style="display:${cr ? 'block' : 'none'}">${fld('Credit limit', `<input type="number" id="a-limit" inputmode="decimal" step="any" min="0" value="${a ? a.creditLimit : ''}" placeholder="0.00">`, 1)}</div>`
+    + `<div id="a-cr" style="display:${cr ? 'block' : 'none'}">${fld('Credit limit', `<input type="number" id="a-limit" inputmode="decimal" step="any" min="0" value="${a ? a.creditLimit : ''}" placeholder="0.00">`, 1)}`
+    + `<div class="two">${fld('Temporary credit limit', `<input type="number" id="a-tlim" inputmode="decimal" step="any" min="0" value="${tempOn ? num(a.tempLimit) : ''}" placeholder="Optional">`)}${fld('Expires in (days)', `<input type="number" id="a-tdays" inputmode="numeric" step="1" min="1" value="${tempOn ? tempLimitDays(a) : ''}" placeholder="e.g. 50">`)}</div>`
+    + `<div class="mut" id="a-tnote" style="font-size:13px;margin:-8px 0 12px"></div></div>`
     + fld(`<span id="a-ilbl">${acctInitLabel(type, !!a)}</span>`, `<input type="number" id="a-init" inputmode="decimal" step="any" value="${a ? r2(cur) : ''}" placeholder="0.00">`)
     + (a ? `<div class="mut" style="font-size:13px;margin:-8px 0 12px">Changing this value creates a “Balance adjustment” record so your history stays intact.</div><div id="a-report-option" hidden>${reportExclusionField({})}</div>` : '')
     + `<label class="chk"><input type="checkbox" id="a-exc" ${a && a.excluded ? 'checked' : ''}><div>Exclude from totals<small>Hidden from “All non-excluded” and “Total owed”.</small></div></label>`;
@@ -2031,6 +2045,14 @@ function accountSheet(id) {
     const amount = $('#a-init', d), option = $('#a-report-option', d);
     amount.addEventListener('input', () => { option.hidden = amount.value === '' || r2(num(amount.value)) === r2(cur); });
   }
+  // Says what the temporary limit will do, so the expiry date is visible before saving.
+  const tempInfo = () => {
+    const extra = num($('#a-tlim', d).value), days = Math.floor(num($('#a-tdays', d).value)), base = num($('#a-limit', d).value);
+    $('#a-tnote', d).textContent = !(extra > 0) ? 'Optional: an extra amount added to the limit for a set number of days.'
+      : !(days >= 1) ? 'Enter how many days the temporary limit lasts.'
+      : `Total limit ${fmt0(base + extra)} until ${fmtD(addDays(today(), days))}, then back to ${fmt0(base)}.`;
+  };
+  ['#a-tlim', '#a-tdays', '#a-limit'].forEach(s => $(s, d).addEventListener('input', tempInfo)); tempInfo();
   $('#a-colors', d).onclick = e => { const b = e.target.closest('[data-color]'); if (!b) return; selColor = b.dataset.color; $$('.sw2', d).forEach(x => x.classList.toggle('on', x === b)); };
   if (a) $('#a-del', d).onclick = () => {
     const used = DB.records.some(r => r.accountId === a.id || r.toAccountId === a.id);
@@ -2041,13 +2063,18 @@ function accountSheet(id) {
     const name = $('#a-name', d).value.trim(); if (!name) return toast('Enter an account name');
     const t = $('#a-type', d).value, c = t === 'credit', v = num($('#a-init', d).value), limit = num($('#a-limit', d).value), exc = $('#a-exc', d).checked;
     if (c && !(limit > 0)) return toast('Enter the credit limit');
+    const tlim = c ? num($('#a-tlim', d).value) : 0, tdaysRaw = $('#a-tdays', d).value, tdays = Math.floor(num(tdaysRaw));
+    if (tlim < 0) return toast('The temporary limit can’t be negative');
+    if (tlim > 0 && !(tdays >= 1)) return toast('Enter how many days the temporary limit lasts');
+    // An empty temporary limit clears it; otherwise the expiry date is today plus the days entered.
+    const temp = tlim > 0 ? { tempLimit: tlim, tempLimitExpires: addDays(today(), tdays) } : { tempLimit: 0, tempLimitExpires: '' };
     if (!a) {
-      up('Accounts', { id: uid(), name, type: t, initial: v, creditLimit: c ? limit : 0, excluded: exc, order: Math.max(-1, ...DB.accounts.map(x => x.order || 0)) + 1, archived: false, createdAt: new Date().toISOString(), color: selColor });
+      up('Accounts', { id: uid(), name, type: t, initial: v, creditLimit: c ? limit : 0, ...temp, excluded: exc, order: Math.max(-1, ...DB.accounts.map(x => x.order || 0)) + 1, archived: false, createdAt: new Date().toISOString(), color: selColor });
     } else {
       const delta = r2(v - r2(cur));
       const excludeFromReport = delta !== 0 && $('#f-report-exclusion', d).checked;
       if (excludeFromReport && !canSetReportExclusion()) return toast(reportExclusionUpgrade);
-      up('Accounts', { ...a, name, creditLimit: c ? limit : 0, excluded: exc, color: selColor });
+      up('Accounts', { ...a, name, creditLimit: c ? limit : 0, ...temp, excluded: exc, color: selColor });
       if (delta !== 0) {
         const record = { id: uid(), date: today(), type: 'adjust', accountId: a.id, toAccountId: '', qty: 1, item: 'Balance adjustment', categoryId: '', subCategoryId: '', unitAmount: 0, amount: c ? -delta : delta, payee: '', note: `Set from ${fmtRaw(r2(cur))} to ${fmtRaw(v)}`, image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString() };
         if (excludeFromReport) record.excludeFromReport = true;
@@ -2061,11 +2088,12 @@ const acctInitLabel = (type, edit) => type === 'credit' ? (edit ? 'Current amoun
 CHG.actype = t => { const cr = t.value === 'credit', d = t.closest('.layer'); $('#a-cr', d).style.display = cr ? 'block' : 'none'; $('#a-ilbl', d).textContent = acctInitLabel(t.value, false); };
 ACT.editacc = t => accountSheet(t.dataset.id);
 function accountDetail(id) {
-  const a = accById(id), b = balances()[id], cr = isCredit(a);
+  const a = accById(id), b = balances()[id], cr = isCredit(a), L = cardLimit(a);
   const recs = sortRecs(DB.records.filter(r => r.accountId === id || r.toAccountId === id)).slice(0, 8);
   const inc = DB.records.filter(r => r.accountId === id && r.type === 'income').reduce((s, r) => s + num(r.amount), 0), exp = DB.records.filter(r => r.accountId === id && r.type === 'expense').reduce((s, r) => s + num(r.amount), 0);
-  const body = `<div style="text-align:center;margin-bottom:8px"><small>${ATYPES[a.type].n}${a.excluded ? ' · excluded from totals' : ''}</small><br><b style="font-size:32px">${cr ? fmt(-b) : fmt(b)}</b><br><small>${cr ? `owed of ${fmt0(a.creditLimit)} limit · available ${fmt(a.creditLimit + b)}` : 'current balance'}</small>
-   ${cr ? `<div class="pbar" style="margin:10px 0"><i style="width:${Math.min(100, Math.max(0, -b / (a.creditLimit || 1) * 100))}%;background:${-b / (a.creditLimit || 1) > .8 ? 'var(--red)' : 'var(--blue2)'}"></i></div>` : ''}</div>
+  const body = `<div style="text-align:center;margin-bottom:8px"><small>${ATYPES[a.type].n}${a.excluded ? ' · excluded from totals' : ''}</small><br><b style="font-size:32px">${cr ? fmt(-b) : fmt(b)}</b><br><small>${cr ? `owed of ${fmt0(L)} limit · available ${fmt(L + b)}` : 'current balance'}</small>
+   ${cr && tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))} (base ${fmt0(a.creditLimit)} + temp ${fmt0(a.tempLimit)})</small>` : ''}
+   ${cr ? `<div class="pbar" style="margin:10px 0"><i style="width:${Math.min(100, Math.max(0, -b / (L || 1) * 100))}%;background:${-b / (L || 1) > .8 ? 'var(--red)' : 'var(--blue2)'}"></i></div>` : ''}</div>
    <div class="kpis" style="padding:0 0 10px"><div class="kpi"><span class="lbl">Total income</span><b class="pos">${fmt(inc)}</b></div><div class="kpi"><span class="lbl">Total expenses</span><b class="neg">${fmt(exp)}</b></div></div>
    <h3 style="font-size:17px;font-weight:500;margin:10px 0 0">Latest records</h3>${recs.length ? recs.map(recRow).join('') : '<div class="empty">No records yet.</div>'}`;
   const d = sheet(esc(a.name), body, `<button class="btn" id="ad-edit">${ic('edit', 18)}Edit</button><button class="btn pri" id="ad-all">All records</button>`);
@@ -2558,13 +2586,13 @@ ACT.spendtog = t => { UI.spendOpen[t.dataset.id] = !UI.spendOpen[t.dataset.id]; 
 function sCredit() {
   const rg = periodRange(UI.periods.stats), cards = activeAccounts().filter(isCredit), b = balances();
   if (!cards.length) return empty('No credit cards yet.<br>Add an account of type “Credit card”.');
-  let owed = 0, lim = 0; cards.forEach(a => { owed += Math.max(0, -b[a.id]); lim += num(a.creditLimit); });
+  let owed = 0, lim = 0; cards.forEach(a => { owed += Math.max(0, -b[a.id]); lim += cardLimit(a); });
   return `<div class="kpis">${kpi('Total owed', fmt(owed), owed ? 'neg' : '')}${kpi('Total limit', fmt0(lim))}${kpi('Available', fmt(lim - owed))}${kpi('Utilization', lim ? Math.round(owed / lim * 100) + '%' : '–')}</div>` + cards.map(a => {
-    const o = -b[a.id], u = a.creditLimit ? o / a.creditLimit : 0;
+    const L = cardLimit(a), o = -b[a.id], u = L ? o / L : 0;
     const spent = sumAmt(DB.records.filter(r => r.accountId === a.id && r.type === 'expense' && inRange(r.date, rg)));
     const paid = sumAmt(DB.records.filter(r => r.accountId === a.id && r.type === 'income' && inRange(r.date, rg))) + sumAmt(DB.records.filter(r => r.toAccountId === a.id && r.type === 'transfer' && inRange(r.date, rg)));
-    return `<div class="card"><div class="row"><b style="font-size:18px">${esc(a.name)}</b><div style="text-align:right;flex:none"><b class="${o > 0 ? 'neg' : ''}" style="font-size:19px">${fmt(o)}</b><br><small>of ${fmt0(a.creditLimit)}</small></div></div><div class="pbar" style="margin:12px 0 6px"><i style="width:${Math.min(100, Math.max(0, u * 100))}%;background:${u > .8 ? 'var(--red)' : u > .5 ? 'var(--orange)' : 'var(--blue2)'}"></i></div>
-     <div class="row"><small>${Math.round(u * 100)}% used</small><small style="text-align:right">Available ${fmt(a.creditLimit - o)}</small></div>
+    return `<div class="card"><div class="row"><b style="font-size:18px">${esc(a.name)}</b><div style="text-align:right;flex:none"><b class="${o > 0 ? 'neg' : ''}" style="font-size:19px">${fmt(o)}</b><br><small>of ${fmt0(L)}</small></div></div>${tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))} (base ${fmt0(a.creditLimit)} + temp ${fmt0(a.tempLimit)})</small>` : ''}<div class="pbar" style="margin:12px 0 6px"><i style="width:${Math.min(100, Math.max(0, u * 100))}%;background:${u > .8 ? 'var(--red)' : u > .5 ? 'var(--orange)' : 'var(--blue2)'}"></i></div>
+     <div class="row"><small>${Math.round(u * 100)}% used</small><small style="text-align:right">Available ${fmt(L - o)}</small></div>
      <div class="kpis" style="padding:12px 0 0"><div class="kpi"><span class="lbl">Charged · ${esc(periodLabel(UI.periods.stats))}</span><b>${fmt(spent)}</b></div><div class="kpi"><span class="lbl">Payments in</span><b class="pos">${fmt(paid)}</b></div></div></div>`;
   }).join('');
 }
@@ -2682,7 +2710,7 @@ function sTips() {
     trend.push({ html: tipCard(more ? 'warn' : 'save', more ? 'trend' : 'down', `${esc(nm)} is ${more ? 'up' : 'down'} ${pc}%`, `${fmt(x.c)} so far this month versus ${fmt(x.p)} over the same days last month.`) });
   });
 
-  activeAccounts().filter(a => isCredit(a) && !a.excluded && num(a.creditLimit) > 0).forEach(a => { const o = -balances()[a.id], u = o / a.creditLimit; if (u >= 0.5) alert.push({ html: tipCard(u >= 0.8 ? 'alert' : 'warn', 'card', `${esc(a.name)} is ${Math.round(u * 100)}% used`, `You owe ${fmt(o)} of ${fmt0(a.creditLimit)}. Keeping card use under about 30% of the limit is easier on your credit and your budget.`) }); });
+  activeAccounts().filter(a => isCredit(a) && !a.excluded && cardLimit(a) > 0).forEach(a => { const o = -balances()[a.id], u = o / cardLimit(a); if (u >= 0.5) alert.push({ html: tipCard(u >= 0.8 ? 'alert' : 'warn', 'card', `${esc(a.name)} is ${Math.round(u * 100)}% used`, `You owe ${fmt(o)} of ${fmt0(cardLimit(a))}${tempLimitOn(a) ? `, including a temporary limit that expires in ${daysText(tempLimitDays(a))}` : ''}. Keeping card use under about 30% of the limit is easier on your credit and your budget.`) }); });
   const od = DB.planned.filter(p => p.active && p.nextDue < t); if (od.length) alert.push({ html: tipCard('alert', 'clock', `${od.length} planned payment${od.length > 1 ? 's are' : ' is'} overdue`, od.slice(0, 4).map(p => `${esc(p.name)} (${daysBetween(p.nextDue, t)}d)`).join(', ') + '. Open Planned payments to confirm them.') });
   DB.debts.filter(d => debtLeft(d) > 0.004 && d.dueDate && d.dueDate < t).slice(0, 4).forEach(d => alert.push({ html: tipCard('alert', 'debt', d.direction === 'owe' ? `You owe ${esc(d.person)}` : `${esc(d.person)} owes you`, `${fmt(debtLeft(d))}${d.note ? ' for ' + esc(d.note) : ''}, due ${fmtD(d.dueDate)} (${daysBetween(d.dueDate, t)} days ago).`) }));
   save.sort((a, b) => b.score - a.score); price.sort((a, b) => b.score - a.score);

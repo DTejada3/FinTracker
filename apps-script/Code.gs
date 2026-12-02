@@ -7,7 +7,8 @@ const PIN_RESET_MINUTES = 10;     // how long an emailed reset code stays valid
 const PIN_RESET_MAX_TRIES = 5;    // wrong codes allowed before the code is cancelled
 
 const SHEETS = {
-  Accounts:      ['id', 'name', 'type', 'initial', 'creditLimit', 'excluded', 'order', 'archived', 'createdAt', 'color'],
+  Accounts:      ['id', 'name', 'type', 'initial', 'creditLimit', 'excluded', 'order', 'archived', 'createdAt', 'color',
+                  'tempLimit', 'tempLimitExpires'],
   Categories:    ['id', 'name', 'type', 'order'],
   SubCategories: ['id', 'categoryId', 'name', 'order'],
   Records:       ['id', 'date', 'type', 'accountId', 'toAccountId', 'qty', 'item', 'categoryId', 'subCategoryId',
@@ -25,9 +26,9 @@ const KEYS = {
   accounts: 'Accounts', categories: 'Categories', subcategories: 'SubCategories',
   records: 'Records', planned: 'Planned', debts: 'Debts', templates: 'Templates', receipts: 'Receipts'
 };
-const NUMS  = new Set(['initial', 'creditLimit', 'order', 'qty', 'unitAmount', 'amount', 'customDays', 'paid']);
+const NUMS  = new Set(['initial', 'creditLimit', 'tempLimit', 'order', 'qty', 'unitAmount', 'amount', 'customDays', 'paid']);
 const BOOLS = new Set(['excluded', 'archived', 'autoConfirm', 'active', 'excludeFromReport']);
-const DATES = new Set(['date', 'startDate', 'nextDue', 'dueDate', 'expiryDate', 'remindOn']);
+const DATES = new Set(['date', 'startDate', 'nextDue', 'dueDate', 'expiryDate', 'remindOn', 'tempLimitExpires']);
 
 /** Serves the app itself. Open the /exec link and you get the Finance Tracker page. */
 function doGet(e) {
@@ -411,6 +412,8 @@ function runBatch_(ss, ops, timings = {}, user) {
         if (c.ids[id]) {
           // Older clients omit the report flag. Preserve the existing column on their edits.
           if (op.sheet === 'Records' && typeof row.excludeFromReport !== 'boolean') values.pop();
+          // Clients from before temporary limits omit both columns. Keep what is stored.
+          if (op.sheet === 'Accounts' && row.tempLimit === undefined && row.tempLimitExpires === undefined) values.splice(-2, 2);
           c.sh.getRange(c.ids[id], 1, 1, values.length).setValues([values]);
         } else {
           c.last += 1;
