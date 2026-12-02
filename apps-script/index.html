@@ -1288,7 +1288,7 @@ CHG.ms = t => {
   if (k.startsWith('rf.')) UI.rec.limit = 100;
   render();
 };
-const accN = id => (accById(id) || { name: '(deleted)' }).name;
+const accN = id => id ? (accById(id) || { name: '(deleted)' }).name : 'No account';
 
 let toastT = null;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
@@ -1427,7 +1427,8 @@ function renderNav() {
 ACT.gostat = t => go('stats', { stat: t.dataset.s });
 
 const adot = id => `<i class="adot" style="background:${accColor(id)}"></i>`;
-const accTag = id => adot(id) + esc(accN(id));
+// Debt settlements saved without an account have an empty accountId.
+const accTag = id => id ? adot(id) + esc(accN(id)) : '<span class="mut">No account</span>';
 const planBg = p => p.type === 'transfer' ? `linear-gradient(135deg, ${accColor(p.accountId)} 50%, ${accColor(p.toAccountId)} 50%)` : accColor(p.accountId);
 function recRow(r) {
   let title, subH, cls, sign = '', amt = num(r.amount), c1 = accColor(r.accountId), bg = c1;
@@ -1944,8 +1945,10 @@ function renderForm() {
   $('#rsign', FL).textContent = t === 'expense' ? '−' : t === 'income' ? '+' : '⇄';
   $('#rtabs', FL).innerHTML = [['income', 'INCOME'], ['expense', 'EXPENSE'], ['transfer', 'TRANSFER']].filter(([k]) => !F.edit || k === t).map(([k, l]) => `<button class="${t === k ? 'on' : ''}" data-act="rtype" data-t="${k}" ${F.edit ? 'style="grid-column:1/-1"' : ''}>${l}</button>`).join('');
   let h = '';
+  // Debt payments may be saved with no account; editing one keeps that choice available.
+  const noAccOpt = F.debtId ? `<option value="" ${F.accountId ? '' : 'selected'}>No account (balances unchanged)</option>` : '';
   if (t === 'expense') {
-    h = fld('Account', `<select id="f-acc">${accOpts(F.accountId)}</select>`, 1)
+    h = fld('Account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
       + `<div class="fld"><span>Item name <i>*</i></span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="What did you buy?" autocomplete="off"><div class="sug"></div></div></div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`
@@ -1956,7 +1959,7 @@ function renderForm() {
       + `<div class="fld"><span>Item picture (optional)</span><label class="filebtn" for="f-img">${ic('camera', 24)}Take or choose a picture</label><input type="file" id="f-img" accept="image\x2f*" hidden><div id="f-imgwrap"></div></div>`
       + fld('Note', `<input type="text" id="f-note" data-sug="note" value="${esc(F.note)}" placeholder="Optional" autocomplete="off">`);
   } else if (t === 'income') {
-    h = fld('Deposit to account', `<select id="f-acc">${accOpts(F.accountId)}</select>`, 1)
+    h = fld('Deposit to account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
       + `<div class="two">${fld('Source name', `<select id="f-cat">${catOpts('income', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)
       + `<div class="fld"><span>Received from (optional)</span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" autocomplete="off"><div class="sug"></div></div></div>`
@@ -2017,7 +2020,7 @@ ACT.qtytoggle = t => { t.parentElement.querySelector('.sug').classList.toggle('o
 ACT.qtypick = t => { F.qty = t.dataset.n; g('f-qty').value = F.qty; t.parentElement.classList.remove('on'); updTotal(); };
 ACT.rsave = () => {
   const t = F.type, bad = m => { toast(m); return false; };
-  if (!F.accountId) return bad('Select an account');
+  if (!F.accountId && !(F.debtId && t !== 'transfer')) return bad('Select an account');
   let rec = { id: F.id || uid(), date: F.date || today(), type: t, accountId: F.accountId, toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unitAmount: 0, amount: 0, payee: (F.payee || '').trim(), note: (F.note || '').trim(), image: F.image || '', plannedId: F.plannedId || '', debtId: F.debtId || '', createdAt: F.createdAt || new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   if (t === 'expense') {
     if (!F.item.trim()) return bad('Enter the item name');
@@ -2277,16 +2280,40 @@ function debtSheet(id, o = {}) {
     UI.debtTab = row.direction; up('Debts', row); closeLayer(d); render(); toast(x ? 'Saved' : 'Debt added');
   };
 }
+// Settling a debt: "Add to account" (on by default) records the payment against an account and counts it
+// in the Financial Report. Turned off, the payment is still saved in Records and on the debt, but with no
+// account (no balance changes) and excluded from the Financial Report.
+function settleAccountField(owe, accId) {
+  return `<label class="chk"><input type="checkbox" id="dp-rec" checked><div>Add to account<small>${owe ? 'Deducts the payment from an account' : 'Adds the money to an account'} and counts it in the Financial Report.</small></div></label>`
+    + `<div id="dp-accw">${fld(owe ? 'Paid from account' : 'Received into account', `<select id="dp-acc">${accOpts(accId)}</select>`, 1)}</div>`
+    + `<div class="mut" id="dp-offnote" hidden style="font-size:13px;margin:-4px 0 12px">The payment is still saved in Records and on the debt, but no account balance changes and it is excluded from the Financial Report.</div>`;
+}
+function bindSettleAccount(d) {
+  const box = $('#dp-rec', d), apply = () => { const on = box.checked; $('#dp-accw', d).hidden = !on; $('#dp-acc', d).disabled = !on; $('#dp-offnote', d).hidden = on; };
+  box.onchange = apply; apply();
+}
+// The account part of the payment record, or null (after telling the user) when it can't be saved yet.
+function settleTarget(d) {
+  if ($('#dp-rec', d).checked) {
+    const accountId = $('#dp-acc', d).value;
+    if (!accountId || !accById(accountId)) { toast('Select an account'); return null; }
+    return { accountId };
+  }
+  if (!canSetReportExclusion()) { toast(reportExclusionUpgrade); return null; }
+  return { accountId: '', excludeFromReport: true };
+}
 function debtPay(id) {
   const x = DB.debts.find(d => d.id === id);
   if (!x || isDebtSettled(x)) return;
   const left = debtLeft(x), owe = x.direction === 'owe';
-  const body = (x.note ? `<small>${esc(x.note)}</small>` : '') + fld(owe ? 'Amount you paid' : 'Amount received', `<input type="number" id="dp-amt" inputmode="decimal" step="any" value="${left}">`, 1) + fld(owe ? 'Paid from account' : 'Received into account', `<select id="dp-acc">${accOpts(x.accountId || defaultAccount())}</select>`) + fld('Date', `<input type="date" id="dp-date" value="${today()}">`);
+  const body = (x.note ? `<small>${esc(x.note)}</small>` : '') + fld(owe ? 'Amount you paid' : 'Amount received', `<input type="number" id="dp-amt" inputmode="decimal" step="any" value="${left}">`, 1) + settleAccountField(owe, x.accountId || defaultAccount()) + fld('Date', `<input type="date" id="dp-date" value="${today()}">`);
   const d = sheet(owe ? `Pay ${esc(x.person)}` : `Payment from ${esc(x.person)}`, body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="dp-ok">Save</button>`);
+  bindSettleAccount(d);
   $('#dp-ok', d).onclick = () => {
     const amt = num($('#dp-amt', d).value); if (!(amt > 0)) return toast('Enter the amount');
+    const target = settleTarget(d); if (!target) return;
     ensureDebtCat();
-    up('Records', { id: uid(), date: $('#dp-date', d).value || today(), type: owe ? 'expense' : 'income', accountId: $('#dp-acc', d).value, toAccountId: '', qty: 1, item: owe ? `Payment to ${x.person}` : `Payment from ${x.person}`, categoryId: 'cat_debt', subCategoryId: '', unitAmount: amt, amount: amt, payee: x.person, note: x.note || '', image: '', plannedId: '', debtId: x.id, createdAt: new Date().toISOString() });
+    up('Records', { id: uid(), date: $('#dp-date', d).value || today(), type: owe ? 'expense' : 'income', accountId: '', toAccountId: '', qty: 1, item: owe ? `Payment to ${x.person}` : `Payment from ${x.person}`, categoryId: 'cat_debt', subCategoryId: '', unitAmount: amt, amount: amt, payee: x.person, note: x.note || '', image: '', plannedId: '', debtId: x.id, createdAt: new Date().toISOString(), ...target });
     const paid = r2(num(x.paid) + amt); up('Debts', { ...x, paid, status: paid >= num(x.amount) - 0.004 ? 'settled' : 'open' });
     closeLayer(d); render(); toast('Payment recorded');
   };
@@ -2295,13 +2322,15 @@ function debtPayAll(person, dir) {
   const key = person.trim().toLowerCase(), owe = dir === 'owe';
   const items = DB.debts.filter(d => d.direction === dir && d.person.trim().toLowerCase() === key && !isDebtSettled(d)).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   if (!items.length) return; const left = r2(items.reduce((s, d) => s + debtLeft(d), 0));
-  const body = `<small>${items.length} open debt${items.length > 1 ? 's' : ''}. The payment is applied to the oldest one first.</small>` + fld(owe ? 'Amount you paid' : 'Amount received', `<input type="number" id="dp-amt" inputmode="decimal" step="any" value="${left}">`, 1) + fld(owe ? 'Paid from account' : 'Received into account', `<select id="dp-acc">${accOpts(items[0].accountId || defaultAccount())}</select>`) + fld('Date', `<input type="date" id="dp-date" value="${today()}">`);
+  const body = `<small>${items.length} open debt${items.length > 1 ? 's' : ''}. The payment is applied to the oldest one first.</small>` + fld(owe ? 'Amount you paid' : 'Amount received', `<input type="number" id="dp-amt" inputmode="decimal" step="any" value="${left}">`, 1) + settleAccountField(owe, items[0].accountId || defaultAccount()) + fld('Date', `<input type="date" id="dp-date" value="${today()}">`);
   const d = sheet(owe ? `Pay ${esc(person)}` : `Payment from ${esc(person)}`, body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="dp-ok">Save</button>`);
+  bindSettleAccount(d);
   $('#dp-ok', d).onclick = () => {
     const amt = num($('#dp-amt', d).value); if (!(amt > 0)) return toast('Enter the amount'); if (amt > left + 0.004) return toast(`That is more than the ${fmt(left)} still open`);
+    const target = settleTarget(d); if (!target) return;
     ensureDebtCat(); let rest = amt;
     items.forEach(x => { if (rest <= 0.004) return; const a = Math.min(debtLeft(x), rest); rest = r2(rest - a); const paid = r2(num(x.paid) + a); up('Debts', { ...x, paid, status: paid >= num(x.amount) - 0.004 ? 'settled' : 'open' }); });
-    up('Records', { id: uid(), date: $('#dp-date', d).value || today(), type: owe ? 'expense' : 'income', accountId: $('#dp-acc', d).value, toAccountId: '', qty: 1, item: owe ? `Payment to ${person}` : `Payment from ${person}`, categoryId: 'cat_debt', subCategoryId: '', unitAmount: amt, amount: amt, payee: person, note: '', image: '', plannedId: '', debtId: items[0].id, createdAt: new Date().toISOString() });
+    up('Records', { id: uid(), date: $('#dp-date', d).value || today(), type: owe ? 'expense' : 'income', accountId: '', toAccountId: '', qty: 1, item: owe ? `Payment to ${person}` : `Payment from ${person}`, categoryId: 'cat_debt', subCategoryId: '', unitAmount: amt, amount: amt, payee: person, note: '', image: '', plannedId: '', debtId: items[0].id, createdAt: new Date().toISOString(), ...target });
     closeLayer(d); render(); toast('Payment recorded');
   };
 }
