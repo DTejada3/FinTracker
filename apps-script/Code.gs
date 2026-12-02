@@ -112,8 +112,8 @@ function handle_(req) {
     timed_(timings, 'lock', () => lock.waitLock(25000));
     locked = true;
     const tokenAuth = managed && (req.sessionToken !== undefined || ['resume', 'logout'].includes(req.action));
-    const session = tokenAuth ? authenticateTrackerSession_(props, req.email, req.sessionToken) : null;
-    const user = tokenAuth ? session?.user : managed ? authenticateTrackerUser_(props, req.email, req.key) : null;
+    const session = tokenAuth ? timed_(timings, 'auth', () => authenticateTrackerSession_(props, req.email, req.sessionToken)) : null;
+    const user = tokenAuth ? session?.user : managed ? timed_(timings, 'auth', () => authenticateTrackerUser_(props, req.email, req.key)) : null;
     if (managed && !user) return finish({ ok: false, error: 'Email address or API key was not accepted.', code: 'auth' });
     if (user) {
       spreadsheetId = user.sheetId;
@@ -129,9 +129,16 @@ function handle_(req) {
       if (req.action === 'migrationImage') return finish({ ok: false, error: 'Legacy image export is unavailable in managed mode.' });
       if (req.action === 'managedImage') return finish(readManagedImage_(props, user, req.id));
     }
+    // A poll that already has the current ledger gets a short "unchanged" reply instead of every tab.
+    if (req.action === 'getAll' && typeof req.since === 'string' && req.since) {
+      const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
+      if (rev === req.since) return finish({ ok: true, unchanged: true, rev });
+    }
     const ss = timed_(timings, 'open', () => SpreadsheetApp.openById(spreadsheetId));
     if (req.action === 'login' || req.action === 'resume') {
-      const result = { ok: true, accountId: sha_(user.sheetId), data: timed_(timings, 'read', () => getAll_(ss)) };
+      // The revision is taken before the read, so a change made during the read is fetched next time.
+      const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
+      const result = { ok: true, accountId: sha_(user.sheetId), data: timed_(timings, 'read', () => getAll_(ss)), rev };
       if (req.action === 'login' && !tokenAuth && req.remember === true) {
         result.sessionToken = issueTrackerSession_(props, user);
       }
@@ -140,7 +147,7 @@ function handle_(req) {
     if (req.action === 'pinResetRequest') return finish(pinResetRequest_(ss, user?.email));
     if (req.action === 'pinResetVerify') {
       const result = pinResetVerify_(ss, String(req.code || ''), user);
-      if (result.ok) SpreadsheetApp.flush();
+      if (result.ok) { SpreadsheetApp.flush(); bumpLedgerRev_(props, spreadsheetId); }
       return finish(result);
     }
     const ops = req.action === 'getAll' ? [] : (req.ops || []);
@@ -148,11 +155,14 @@ function handle_(req) {
     const result = ops.length ? timed_(timings, 'write', () => {
       const batch = runBatch_(ss, ops, timings, user);
       SpreadsheetApp.flush();
+      bumpLedgerRev_(props, spreadsheetId);
       return batch;
     }) : { ok: true, errors: [], failedOps: [] };
     if (req.action !== 'batch') {
       try {
+        const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
         result.data = timed_(timings, 'read', () => getAll_(ss));
+        result.rev = rev;
       } catch (err) {
         if (req.action !== 'sync') throw err;
         // The writes committed. Let the client acknowledge them even if the read failed.
@@ -165,6 +175,21 @@ function handle_(req) {
   } finally {
     if (locked) lock.releaseLock();
   }
+}
+
+/**
+ * The ledger's revision: the spreadsheet's last-modified time (which also catches edits made
+ * directly in the Sheet) plus a marker the app updates on every write (which is immediate, while
+ * Drive's time can lag a few seconds). If either changes, clients read the ledger again.
+ */
+function ledgerRev_(props, spreadsheetId) {
+  const marker = props.getProperty('LEDGER_REV_' + spreadsheetId) || '0';
+  let modified = 0;
+  try { modified = DriveApp.getFileById(spreadsheetId).getLastUpdated().getTime(); } catch (err) { modified = Date.now(); }
+  return modified + '-' + marker;
+}
+function bumpLedgerRev_(props, spreadsheetId) {
+  props.setProperty('LEDGER_REV_' + spreadsheetId, String(Date.now()));
 }
 
 function timed_(timings, key, fn) {
@@ -296,11 +321,16 @@ function migrateHeader_(sh, name, header) {
   });
 }
 
-function readSheet_(ss, name, tz) {
-  const sh = sheetFor_(ss, name, false);
+function readSheet_(ss, name, tz, existing) {
   const cols = SHEETS[name];
-  const vals = sh.getRange(1, 1, Math.max(1, sh.getLastRow()), cols.length).getValues();
-  migrateHeader_(sh, name, vals.shift());
+  let sh = existing, vals = null;
+  // One call reads a tab that already has every column; anything else takes the setup path.
+  if (sh) vals = sh.getDataRange().getValues();
+  if (!vals || !vals.length || vals[0].length < cols.length) {
+    sh = sheetFor_(ss, name, false);
+    vals = sh.getRange(1, 1, Math.max(1, sh.getLastRow()), cols.length).getValues();
+  }
+  migrateHeader_(sh, name, vals.shift().slice(0, cols.length));
   const rows = [];
   vals.forEach(function (v) {
     if (v[0] === '' || v[0] === null) return;
@@ -321,10 +351,12 @@ function readSheet_(ss, name, tz) {
 
 function getAll_(ss) {
   const tz = Session.getScriptTimeZone();
+  const tabs = {};
+  ss.getSheets().forEach(function (sh) { tabs[sh.getName()] = sh; });
   const data = {};
-  Object.keys(KEYS).forEach(function (k) { data[k] = readSheet_(ss, KEYS[k], tz); });
+  Object.keys(KEYS).forEach(function (k) { data[k] = readSheet_(ss, KEYS[k], tz, tabs[KEYS[k]]); });
   const settings = {};
-  readSheet_(ss, 'Settings', tz).forEach(function (r) { settings[r.id] = r.value; });
+  readSheet_(ss, 'Settings', tz, tabs.Settings).forEach(function (r) { settings[r.id] = r.value; });
   data.settings = settings;
   return data;
 }
@@ -534,10 +566,32 @@ function trackerUserKey_(props, user) {
   return 'ftk_' + Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
 }
 
+// The Users registry is a separate spreadsheet. Opening it on every request cost most of a
+// second, so sign-in checks keep a short-lived server copy. Owner actions that change the
+// registry clear it at once; a hand edit to the Users tab applies within the cache lifetime.
+const REGISTRY_CACHE_SECONDS = 300;
+const registryCacheKey_ = props => 'TRACKER_USERS_' + (props.getProperty('TRACKER_REGISTRY_ID') || '');
+function trackerUser_(props, email) {
+  const cache = CacheService.getScriptCache(), key = registryCacheKey_(props);
+  let users = null;
+  try { users = JSON.parse(cache.get(key) || 'null'); } catch (err) { users = null; }
+  if (!users) {
+    users = {};
+    trackerRegistry_(props, false).users.forEach((u, address) => {
+      users[address] = { email: u.email, sheetId: u.sheetId, nonce: u.nonce, state: u.state };
+    });
+    try { cache.put(key, JSON.stringify(users), REGISTRY_CACHE_SECONDS); } catch (err) { /* uncached is still correct */ }
+  }
+  return Object.prototype.hasOwnProperty.call(users, email) ? users[email] : null;
+}
+function forgetTrackerUsers_(props) {
+  try { CacheService.getScriptCache().remove(registryCacheKey_(props)); } catch (err) { /* expires on its own */ }
+}
+
 function authenticateTrackerUser_(props, email, key) {
   const normalized = trackerEmail_(email);
   if (!normalized || typeof key !== 'string' || !/^ftk_[-\w]{43}$/.test(key)) return null;
-  const user = trackerRegistry_(props, false).users.get(normalized);
+  const user = trackerUser_(props, normalized);
   if (!user?.nonce) return null;
   const expected = trackerUserKey_(props, user);
   let mismatched = 0;
@@ -575,7 +629,7 @@ function issueTrackerSession_(props, user) {
 function authenticateTrackerSession_(props, email, token) {
   const normalized = trackerEmail_(email);
   if (!normalized || typeof token !== 'string' || !/^fts_[a-f0-9]{64}$/.test(token)) return null;
-  const user = trackerRegistry_(props, false).users.get(normalized);
+  const user = trackerUser_(props, normalized);
   if (!user?.nonce) return null;
   const entries = trackerSessions_(props, user), digest = sha_(token);
   const entry = entries.find(item => item.digest === digest);
@@ -633,6 +687,7 @@ function setupManagedTracker() {
     });
     SpreadsheetApp.flush();
     props.setProperty('TRACKER_OWNER_EMAIL', owner);
+    forgetTrackerUsers_(props);
   } finally {
     lock.releaseLock();
   }
@@ -696,6 +751,7 @@ function ownerRpc(action, email) {
       } else if (action !== 'key') return { ok: false, error: 'Unknown action.' };
     }
     SpreadsheetApp.flush();
+    if (action !== 'key') forgetTrackerUsers_(props);
     return { ok: true, key: trackerUserKey_(props, user) };
   } catch (err) {
     return { ok: false, error: String(err && err.message || err) };

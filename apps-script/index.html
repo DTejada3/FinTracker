@@ -690,7 +690,8 @@ const tabStorage = {
 };
 const performanceLog = [];
 const serverPhases = {
-  lock: 'Server · wait for Sheet lock', open: 'Server · open spreadsheet',
+  lock: 'Server · wait for Sheet lock', auth: 'Server · check sign-in',
+  check: 'Server · check for changes', open: 'Server · open spreadsheet',
   read: 'Server · read tabs', write: 'Server · write changes',
   image: 'Server · upload images (part of writes)', total: 'Server · total'
 };
@@ -928,6 +929,10 @@ function seedIfNeeded() {
 }
 
 const SYNC_POLL_MS = 60000, RESUME_SYNC_GAP_MS = 5000;
+// The server revision of the ledger this page last received. A poll sends it, and the server
+// answers "unchanged" without reading the Sheet when nothing has been edited since.
+let serverRev = null;
+const LEDGER_UNCHANGED = Symbol('unchanged');
 let syncing = false, syncT = null, combinedSync, repeatManualSync = false;
 let connecting = false, lastSyncStart = 0, visibleRefreshT;
 const SYNC = { state: 'idle', msg: '' };
@@ -1077,18 +1082,23 @@ async function pullSnapshot(sent) {
     if (result) {
       combinedSync = true;
       acknowledgeBatch(sent, result);
-      if (result.snapshotError) throw new Error(result.snapshotError);
+      if (result.snapshotError) { serverRev = null; throw new Error(result.snapshotError); }
+      serverRev = typeof result.rev === 'string' ? result.rev : null;
       return result.data;
     }
   }
   await flush(sent);
-  return (await api('getAll')).data;
+  if (sent.length) serverRev = null;
+  const j = await api('getAll', serverRev ? { since: serverRev } : {});
+  if (j.unchanged === true && serverRev && j.rev === serverRev) return LEDGER_UNCHANGED;
+  serverRev = typeof j.rev === 'string' ? j.rev : null;
+  return j.data;
 }
 function applyServer(d, rememberSnapshot = true) {
   // Save the server snapshot before applying unsent changes to its arrays.
   if (rememberSnapshot && managedSession?.token && isCompleteManagedLedger(d)) {
     const key = managedLedgerSnapshotKey();
-    const snapshot = { token: managedSession.token, accountId: managedSession.accountId, data: d };
+    const snapshot = { token: managedSession.token, accountId: managedSession.accountId, data: d, rev: serverRev };
     if (!tabStorage.set(key, snapshot, 1500000)) tabStorage.del(key);
   }
   const nd = emptyDB();
@@ -1169,10 +1179,15 @@ async function sync(manual, block) {
   if (lock) setBusy(true, 'Syncing with your Google Sheet…');
   try {
     const data = await pullSnapshot(sent);
-    if (!Array.isArray(data?.records) || !Array.isArray(data?.accounts)) {
-      throw new Error('The Sheet returned an incomplete snapshot. Your local records are still available.');
+    if (data === LEDGER_UNCHANGED) {
+      logPerformance('Browser · ledger unchanged, merge skipped', 0);
+    } else {
+      if (!Array.isArray(data?.records) || !Array.isArray(data?.accounts)) {
+        serverRev = null;
+        throw new Error('The Sheet returned an incomplete snapshot. Your local records are still available.');
+      }
+      measureLocal('Browser · merge Sheet data', () => applyServer(data));
     }
-    measureLocal('Browser · merge Sheet data', () => applyServer(data));
     seedIfNeeded(); ensureColors(); processPlanned();
     const added = QUEUE.filter(op => !attempted.has(op));
     added.forEach(op => attempted.add(op));
@@ -3078,6 +3093,7 @@ function endManagedSession(message) {
   closeAllLayers();
   forgetManagedSession(managedSession?.token);
   managedSession = null;
+  serverRev = null;
   DB = emptyDB(); QUEUE = []; META = { last: 0 }; ver++;
   F = FL = RS = TS = null;
   pinFails = pinLockUntil = 0;
@@ -3148,6 +3164,8 @@ function openManagedLedger(auth, result, cached = false) {
   QUEUE = unsavedManagedQueues.get(result.accountId) || LS.get(cacheKey('queue'), []);
   queueDirty = unsavedManagedQueues.delete(result.accountId);
   META = LS.get(cacheKey('meta'), { last: 0 });
+  // A cached ledger keeps the revision it was saved with, so the first sync can be a quick check.
+  serverRev = typeof result.rev === 'string' ? result.rev : null;
   applyServer(result.data, !cached);
   persistNow();
   $('#managed-form').reset();
