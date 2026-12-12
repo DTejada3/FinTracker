@@ -672,6 +672,17 @@ html[data-theme="dark"] .expbanner h4{color:#FCD34D}
 html[data-theme="dark"] .exprow{border-top-color:#78350F}
 html[data-theme="dark"] .splash-bar{background:#334155}
 
+/* collapsible debt cards */
+.debt-card .debt-body{display:none}
+.debt-card.open .debt-body{display:block}
+.debt-name{display:flex;align-items:center;flex-wrap:wrap;gap:2px;min-width:0}
+.debt-name+small{display:block}
+.debt-name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.debt-hist{width:36px;height:36px;flex:none;color:var(--blue)}
+.debt-fold{flex:none;margin-right:-8px;color:var(--mut)}
+.debt-fold .ic{transition:transform .18s}
+.debt-card.open .debt-fold .ic{transform:rotate(180deg)}
+
 /* split payment rows */
 .splitbox #f-splits{display:grid;gap:8px;margin-bottom:10px}
 .splitrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
@@ -1892,15 +1903,46 @@ function debtGroups(dir) {
     return g;
   }).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999') || a.person.localeCompare(b.person));
 }
+// Debt cards start collapsed. Expanded cards are remembered on this device (per account).
+const debtKey = (dir, person) => dir + ':' + person.trim().toLowerCase();
+const debtOpenSet = () => new Set(LS.get(devicePrefKey('debtOpen'), []).filter(k => typeof k === 'string'));
+function setDebtOpen(key, open) {
+  const set = debtOpenSet(); if (open) set.add(key); else set.delete(key);
+  const live = new Set(DB.debts.map(d => debtKey(d.direction, d.person)));
+  LS.set(devicePrefKey('debtOpen'), [...set].filter(k => live.has(k)));
+}
+ACT.debtfold = t => {
+  const card = t.closest('.debt-card'), open = !card.classList.contains('open');
+  card.classList.toggle('open', open); t.setAttribute('aria-expanded', open);
+  t.setAttribute('aria-label', (open ? 'Collapse ' : 'Expand ') + t.dataset.p);
+  setDebtOpen(t.dataset.k, open);
+};
+ACT.debthistory = t => debtHistory(t.dataset.p, t.dataset.dir);
+// Every debt with this person in this direction (open or settled) and the payment records for them.
+function debtHistory(person, dir) {
+  const key = debtKey(dir, person), owe = dir === 'owe';
+  const debts = DB.debts.filter(d => debtKey(d.direction, d.person) === key), ids = new Set(debts.map(d => d.id));
+  const payType = owe ? 'expense' : 'income';
+  const pays = sortRecs(DB.records.filter(r => ids.has(r.debtId) && r.type === payType));
+  const total = debts.reduce((t, d) => t + num(d.amount), 0), left = debts.reduce((t, d) => t + debtLeft(d), 0);
+  const rows = pays.map(r => `<div class="entry"><div class="mid"><b>${fmtD(r.date)}</b><small>${r.accountId ? accTag(r.accountId) : '<span class="mut">No account</span>'}${r.note ? ' · ' + esc(r.note) : ''}</small></div><div style="text-align:right;flex:none"><b class="${owe ? 'neg' : 'pos'}">${fmt(num(r.amount))}</b></div></div>`).join('');
+  const body = `<div class="kpis" style="padding:0 0 12px">${kpi(owe ? 'Borrowed' : 'Lent', fmt(total))}${kpi(owe ? 'Paid' : 'Received', fmt(r2(total - left)), 'pos')}${kpi('Left', fmt(left), left > 0.004 ? 'neg' : '')}</div>
+    <h4 style="margin:4px 0 6px">${owe ? 'Payments you made' : 'Payments received'} (${pays.length})</h4>
+    ${rows || `<p class="mut">No payments recorded yet.</p>`}
+    <h4 style="margin:16px 0 6px">Debts</h4>
+    ${debts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${d.date ? fmtDS(d.date) : ''}${isDebtSettled(d) ? ' · Settled' : d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div></div>`).join('')}`;
+  sheet('Payment history · ' + esc(person), body, '<button class="btn" data-act="lclose">Close</button>');
+}
 function vDebts() {
-  const groups = { owe: debtGroups('owe'), lent: debtGroups('lent') }, tab = UI.debtTab;
+  const groups = { owe: debtGroups('owe'), lent: debtGroups('lent') }, tab = UI.debtTab, opened = debtOpenSet();
   const sum = dir => groups[dir].reduce((s, group) => s + group.left, 0);
   const cards = groups[tab].map(g => {
     const pct = Math.min(100, g.total ? (g.total - g.left) / g.total * 100 : 0), over = g.due && g.due < today();
-    return `<div class="card" style="margin-top:0"><div class="row"><div><b style="font-size:19px">${esc(g.person)}</b>${g.items.length > 1 ? `<span class="tag">${g.items.length} debts</span>` : ''}${over ? '<span class="tag red">OVERDUE</span>' : ''}<br><small>${g.due ? 'Next due ' + fmtD(g.due) : 'No due date'}</small></div><div style="text-align:right;flex:none"><b style="font-size:22px">${fmt(g.left)}</b><br><small>of ${fmt(g.total)}</small></div></div>
+    const key = debtKey(tab, g.person), open = opened.has(key), bodyId = 'debt-' + uid();
+    return `<div class="card debt-card${open ? ' open' : ''}" style="margin-top:0"><div class="row"><div style="min-width:0"><div class="debt-name"><b style="font-size:19px">${esc(g.person)}</b><button class="hbtn debt-hist" data-act="debthistory" data-p="${esc(g.person)}" data-dir="${tab}" title="Payment history" aria-label="Payment history for ${esc(g.person)}">${ic('clock', 20)}</button>${g.items.length > 1 ? `<span class="tag">${g.items.length} debts</span>` : ''}${over ? '<span class="tag red">OVERDUE</span>' : ''}</div><small>${g.due ? 'Next due ' + fmtD(g.due) : 'No due date'}</small></div><div style="text-align:right;flex:none"><b style="font-size:22px">${fmt(g.left)}</b><br><small>of ${fmt(g.total)}</small></div><button class="hbtn debt-fold" data-act="debtfold" data-k="${esc(key)}" data-p="${esc(g.person)}" aria-expanded="${open}" aria-controls="${bodyId}" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(g.person)}">${ic('down', 26)}</button></div>
      <div class="pbar" style="margin:12px 0 4px"><i style="width:${pct}%"></i></div>
-     ${g.items.map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${fmtDS(d.date)}${d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div><button class="hbtn" style="width:38px;height:38px;color:var(--green)" data-act="debtpay" data-id="${esc(d.id)}" title="Record payment for this debt">${ic('check', 22)}</button><button class="hbtn" style="width:38px;height:38px" data-act="debtedit" data-id="${esc(d.id)}" title="Edit">${ic('edit', 20)}</button></div>`).join('')}
-     <div class="row" style="margin-top:12px"><button class="btn sm pri" data-act="debtpayall" data-p="${esc(g.person)}" data-dir="${tab}">${tab === 'owe' ? 'I paid' : 'They paid'}${g.items.length > 1 ? ' (all)' : ''}</button><button class="btn sm" data-act="debtadd" data-p="${esc(g.person)}" data-dir="${tab}">${ic('plus', 18)}Add debt</button></div></div>`;
+     <div class="debt-body" id="${bodyId}">${g.items.map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${fmtDS(d.date)}${d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div><button class="hbtn" style="width:38px;height:38px;color:var(--green)" data-act="debtpay" data-id="${esc(d.id)}" title="Record payment for this debt">${ic('check', 22)}</button><button class="hbtn" style="width:38px;height:38px" data-act="debtedit" data-id="${esc(d.id)}" title="Edit">${ic('edit', 20)}</button></div>`).join('')}
+     <div class="row" style="margin-top:12px"><button class="btn sm pri" data-act="debtpayall" data-p="${esc(g.person)}" data-dir="${tab}">${tab === 'owe' ? 'I paid' : 'They paid'}${g.items.length > 1 ? ' (all)' : ''}</button><button class="btn sm" data-act="debtadd" data-p="${esc(g.person)}" data-dir="${tab}">${ic('plus', 18)}Add debt</button></div></div></div>`;
   }).join('');
   return `<div class="sec debt-heading"><h2>Debts</h2><div class="debt-actions"><button class="btn sm pri" data-act="debtnew">${ic('plus', 18)}Record debt</button><button class="btn sm" data-act="debtsettled">View settled debt</button></div></div>
   <div class="kpis"><div class="kpi"><span class="lbl">I owe</span><b class="neg">${fmt(sum('owe'))}</b></div><div class="kpi"><span class="lbl">Owed to me</span><b class="pos">${fmt(sum('lent'))}</b></div></div>
