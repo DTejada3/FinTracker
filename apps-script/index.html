@@ -672,6 +672,21 @@ html[data-theme="dark"] .expbanner h4{color:#FCD34D}
 html[data-theme="dark"] .exprow{border-top-color:#78350F}
 html[data-theme="dark"] .splash-bar{background:#334155}
 
+/* Toggle switches: every checkbox in the app is drawn as an on/off switch. */
+:root{--switch-off:#CBD5E1}
+html[data-theme="dark"]:root{--switch-off:#475569}
+input[type=checkbox]{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:44px;height:26px;margin:0;border-radius:13px;background:var(--switch-off);cursor:pointer;transition:background .18s;accent-color:auto}
+input[type=checkbox]::before{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.35);transition:transform .18s}
+input[type=checkbox]:checked{background:var(--blue2)}
+input[type=checkbox]:checked::before{transform:translateX(18px)}
+input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}
+input[type=checkbox]:focus-visible{outline:2px solid var(--blue2);outline-offset:2px}
+.chk input[type=checkbox]{width:44px;height:26px;margin:0}
+.chk{align-items:center}
+.mschk input[type=checkbox]{width:44px;height:26px;order:2;margin-left:auto}
+.mschk span{order:1;flex:1}
+@media (prefers-reduced-motion:reduce){input[type=checkbox],input[type=checkbox]::before{transition:none}}
+
 </style>
 </head>
 <body>
@@ -788,6 +803,7 @@ const ICONS = {
   debt: 'M21 4H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-9 12a4 4 0 110-8 4 4 0 010 8zm0-6a2 2 0 100 4 2 2 0 000-4z',
   lock: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
   lockopen: 'M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z',
+  skip: 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z',
   sun: 'M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58a.996.996 0 00-1.41 0 .996.996 0 000 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37a.996.996 0 00-1.41 0 .996.996 0 000 1.41l1.06 1.06c.39.39 1.03.39 1.41 0a.996.996 0 000-1.41l-1.06-1.06zm1.06-10.96a.996.996 0 000-1.41.996.996 0 00-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36a.996.996 0 000-1.41.996.996 0 00-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z',
   moon: 'M12 3a9 9 0 109 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 01-4.4 2.26 5.403 5.403 0 01-3.14-9.8c-.44-.06-.9-.1-1.36-.1z'
 };
@@ -1418,7 +1434,7 @@ const newUI = () => ({
   view: 'home', stat: 'balance', selAcc: null, statsOpen: false,
   periods: { stats: newPeriod(), rec: newPeriod('all'), rcp: newPeriod('all') }, rcp: { q: '', limit: 60 },
   rec: { q: '', type: [], acc: [], cat: [], payee: [], limit: 100, fopen: false },
-  outlook: 30, bd: { kind: 'expense', cat: [], sub: [], payee: [], acc: [], group: 'category' },
+  outlook: 30, bd: { kind: ['expense'], cat: [], sub: [], payee: [], acc: [], group: 'category' },
   catTab: 'expense', spendOpen: {}, debtTab: 'owe', bannerOff: LS.get('ft_banner', false),
   msOpen: {}, expAll: false
 });
@@ -1428,22 +1444,41 @@ const msState = k => { const [s, f] = k.split('.'); return { obj: s === 'rf' ? U
 function msel(key, allLabel, options, extra = '') {
   const { obj, f } = msState(key), sel = new Set(obj[f]), open = !!UI.msOpen[key];
   const names = options.filter(([v]) => sel.has(v)).map(([, l]) => l);
-  const label = names.length === 0 ? allLabel : names.length === 1 ? names[0] : `${names.length} selected`;
+  const label = sel.size === 0 ? allLabel : sel.size === 1 && names.length === 1 ? names[0] : `${sel.size} selected`;
   return `<div class="ms ${open ? 'open' : ''}" ${extra}><button type="button" class="mssel ${names.length ? 'has' : ''}" data-act="msopen" data-k="${key}"><span>${esc(label)}</span>${ic('down', 22)}</button>
-   <div class="mspanel">${options.length ? options.map(([v, l]) => `<label class="mschk"><input type="checkbox" data-chg="ms" data-k="${key}" value="${esc(v)}" ${sel.has(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('') : '<div class="empty" style="padding:14px">Nothing to choose yet.</div>'}
+   <div class="mspanel">${options.length ? options.map(([v, l]) => `<label class="mschk"><input type="checkbox" role="switch" data-chg="ms" data-k="${key}" value="${esc(v)}" ${sel.has(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('') : '<div class="empty" style="padding:14px">Nothing to choose yet.</div>'}
    <div class="msfoot"><button type="button" class="btn sm ghost" data-act="msclear" data-k="${key}">Clear (show all)</button></div></div></div>`;
 }
 const msHas = (arr, v) => !arr.length || arr.includes(v);
 ACT.msopen = t => { const k = t.dataset.k; UI.msOpen[k] = !UI.msOpen[k]; render(); };
-ACT.msclear = t => { const { obj, f } = msState(t.dataset.k); obj[f] = []; if (t.dataset.k === 'bd.cat') UI.bd.sub = []; if (t.dataset.k.startsWith('rf.')) UI.rec.limit = 100; render(); };
+ACT.msclear = t => { const { obj, f } = msState(t.dataset.k); obj[f] = []; if (t.dataset.k === 'bd.cat') UI.bd.sub = []; if (t.dataset.k.startsWith('rf.')) UI.rec.limit = 100; saveFilters(); render(); };
 CHG.ms = t => {
   const k = t.dataset.k, { obj, f } = msState(k), set = new Set(obj[f]);
   if (t.checked) set.add(t.value); else set.delete(t.value);
   obj[f] = [...set];
   if (k === 'bd.cat') { const ok = new Set(UI.bd.cat.length ? UI.bd.cat.flatMap(c => subsOf(c).map(s => s.id)) : []); UI.bd.sub = UI.bd.sub.filter(s => ok.has(s)); }
   if (k.startsWith('rf.')) UI.rec.limit = 100;
-  render();
+  saveFilters(); render();
 };
+// Filter choices are remembered on this device (per signed-in account) across launches.
+const FILTER_FIELDS = { rec: ['type', 'acc', 'cat', 'payee'], bd: ['kind', 'cat', 'sub', 'payee', 'acc'] };
+function saveFilters() {
+  const saved = { v: 1, rec: {}, bd: { group: UI.bd.group } };
+  for (const [part, fields] of Object.entries(FILTER_FIELDS)) for (const f of fields) saved[part][f] = UI[part][f];
+  LS.set(devicePrefKey('filters'), saved);
+}
+function loadFilters() {
+  const saved = LS.get(devicePrefKey('filters'), null);
+  if (!saved || saved.v !== 1) return;
+  const known = { acc: new Set(DB.accounts.map(a => a.id)), cat: new Set(DB.categories.map(c => c.id)), sub: new Set(DB.subcategories.map(s => s.id)) };
+  for (const [part, fields] of Object.entries(FILTER_FIELDS)) for (const f of fields) {
+    const list = saved[part]?.[f];
+    if (!Array.isArray(list)) continue;
+    // Skip accounts and categories deleted since; a ledger still loading has none to check.
+    UI[part][f] = list.filter(v => typeof v === 'string' && (!known[f]?.size || known[f].has(v)));
+  }
+  if (['category', 'payee', 'item'].includes(saved.bd?.group)) UI.bd.group = saved.bd.group;
+}
 const accN = id => id ? (accById(id) || { name: '(deleted)' }).name : 'No account';
 
 let toastT = null;
@@ -1779,7 +1814,7 @@ function vPlanned() {
       <div class="mid"><b style="font-size:18px">${esc(p.name)}${p.autoConfirm ? '<span class="tag">AUTO</span>' : ''}</b><small>${p.type === 'transfer' ? accTag(p.accountId) + ' → ' + accTag(p.toAccountId) : accTag(p.accountId) + (c ? ' · ' + esc(c.name) : '') + (p.payee ? ' · ' + esc(p.payee) : '')}</small></div>
       <div class="amt ${p.type === 'income' ? 'inc' : p.type === 'transfer' ? 'trf' : 'exp'}" style="font-size:18px">${p.type === 'income' ? '+' : p.type === 'transfer' ? '' : '-'}${fmt(p.amount)}</div></div>
      <div class="row" style="margin:2px 0 12px"><div><small>Next due</small><br><b class="${over ? 'neg' : ''}">${fmtD(p.nextDue)}</b> <small class="${over ? 'neg' : ''}">${over ? `· ${-d} day${d === -1 ? '' : 's'} overdue` : now ? '· today' : `· in ${d} day${d === 1 ? '' : 's'}`}</small></div><div style="text-align:right;flex:none"><small>Repeats</small><br>${esc(repLabel(p))}</div></div>
-     <div class="row"><button class="btn ${due ? 'pri' : ''} sm" data-act="plconfirm" data-id="${esc(p.id)}">${ic('check', 18)}${due ? 'Confirm' : 'Pay early'}</button><button class="btn sm" data-act="pledit" data-id="${esc(p.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="pldel" data-id="${esc(p.id)}">${ic('del', 18)}</button></div></div>`;
+     <div class="row"><button class="btn ${due ? 'pri' : ''} sm" data-act="plconfirm" data-id="${esc(p.id)}">${ic('check', 18)}${due ? 'Confirm' : 'Pay early'}</button><button class="btn sm" data-act="plskip" data-id="${esc(p.id)}" title="Move to the next due date without recording a payment">${ic('skip', 18)}Skip</button><button class="btn sm" data-act="pledit" data-id="${esc(p.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="pldel" data-id="${esc(p.id)}">${ic('del', 18)}</button></div></div>`;
   }).join('');
   return `<div class="sec"><h2>${list.length} planned</h2><button class="btn sm pri" data-act="newplan">${ic('plus', 18)}New</button></div>
   <div class="pad mut" style="font-size:14px;margin:-4px 0 12px">Sorted by due date. Items marked AUTO are added to your records automatically once due.</div>
@@ -1788,6 +1823,20 @@ function vPlanned() {
 ACT.newplan = () => planSheet();
 ACT.pledit = t => planSheet(t.dataset.id);
 ACT.plconfirm = t => planConfirm(t.dataset.id);
+ACT.plskip = t => planSkip(t.dataset.id);
+// Moves a planned payment to its next due date without adding a record. A one-time payment
+// has no next date, so skipping it ends it.
+function planSkip(id) {
+  const p = DB.planned.find(x => x.id === id); if (!p) return;
+  const next = nextOccurrence(p);
+  const msg = next
+    ? `Skip <b>${esc(p.name)}</b> due ${fmtD(p.nextDue)}? Nothing is recorded and the next due date becomes <b>${fmtD(next)}</b>.`
+    : `Skip <b>${esc(p.name)}</b> due ${fmtD(p.nextDue)}? It does not repeat, so it will be removed from your planned payments. Nothing is recorded.`;
+  confirmDlg(msg, 'Skip', () => {
+    settlePlanned(p, { skip: true }); render();
+    toast(next ? 'Skipped. Next due ' + fmtD(next) : 'Skipped');
+  }, false);
+}
 ACT.pldel = t => { const p = DB.planned.find(x => x.id === t.dataset.id); confirmDlg(`Delete the planned payment <b>${esc(p.name)}</b>? Records already created from it stay in your history.`, 'Delete', () => { del('Planned', p.id); render(); toast('Deleted'); }); };
 
 const debtLeft = d => d.status === 'settled' ? 0 : Math.max(0, num(d.amount) - num(d.paid));
@@ -2090,7 +2139,7 @@ function accountSortField() {
 }
 function reportExclusionField(r) {
   const supported = canSetReportExclusion();
-  return `<label class="chk report-exclusion"><input type="checkbox" id="f-report-exclusion"${excludedFromReport(r) ? ' checked' : ''}${supported ? '' : ' disabled'}><span>Exclude from Financial Report<small>${supported ? 'The entry stays in Records and still affects your account balance.' : reportExclusionUpgrade}</small></span></label>`;
+  return `<label class="chk report-exclusion"><input type="checkbox" role="switch" id="f-report-exclusion"${excludedFromReport(r) ? ' checked' : ''}${supported ? '' : ' disabled'}><span>Exclude from Financial Report<small>${supported ? 'The entry stays in Records and still affects your account balance.' : reportExclusionUpgrade}</small></span></label>`;
 }
 const ensureDebtCat = () => { if (!catById('cat_debt')) up('Categories', { id: 'cat_debt', name: 'Debt & Loans', type: 'system', order: 99 }); };
 
@@ -2313,7 +2362,7 @@ function accountSheet(id) {
     + `<div class="mut" id="a-tnote" style="font-size:13px;margin:-8px 0 12px"></div></div>`
     + fld(`<span id="a-ilbl">${acctInitLabel(type, !!a)}</span>`, `<input type="number" id="a-init" inputmode="decimal" step="any" value="${a ? r2(cur) : ''}" placeholder="0.00">`)
     + (a ? `<div class="mut" style="font-size:13px;margin:-8px 0 12px">Changing this value creates a “Balance adjustment” record so your history stays intact.</div><div id="a-report-option" hidden>${reportExclusionField({})}</div>` : '')
-    + `<label class="chk"><input type="checkbox" id="a-exc" ${a && a.excluded ? 'checked' : ''}><div>Exclude from totals<small>Hidden from “All non-excluded” and “Total owed”.</small></div></label>`;
+    + `<label class="chk"><input type="checkbox" role="switch" id="a-exc" ${a && a.excluded ? 'checked' : ''}><div>Exclude from totals<small>Hidden from “All non-excluded” and “Total owed”.</small></div></label>`;
   const d = sheet(a ? 'Edit account' : 'New account', body, `${a ? `<button class="btn danger" id="a-del" style="flex:none">${ic('del', 18)}</button>` : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="a-save">Save</button>`);
   if (a) {
     const amount = $('#a-init', d), option = $('#a-report-option', d);
@@ -2428,7 +2477,7 @@ function planFields() {
   h += fld(T.edit ? 'Next due date' : 'First due date', `<input type="date" data-ps="nextDue" value="${esc(T.nextDue)}">`, 1)
     + fld('Repeat', `<select data-ps="repeat">${Object.entries(REPEATS).map(([k, l]) => `<option value="${k}" ${T.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
   if (T.repeat === 'custom') h += fld('Repeat every how many days?', `<input type="number" data-ps="customDays" data-sug="days" inputmode="numeric" min="1" step="1" value="${esc(T.customDays)}">`);
-  return h + `<label class="chk"><input type="checkbox" data-ps="autoConfirm" ${T.autoConfirm ? 'checked' : ''}><div>Auto confirm<small>When due, it is added to your records automatically. Leave unchecked to confirm each ${tr ? 'transfer' : 'payment'} yourself.</small></div></label>`
+  return h + `<label class="chk"><input type="checkbox" role="switch" data-ps="autoConfirm" ${T.autoConfirm ? 'checked' : ''}><div>Auto confirm<small>When due, it is added to your records automatically. Leave it off to confirm each ${tr ? 'transfer' : 'payment'} yourself.</small></div></label>`
     + fld('Note', `<input type="text" data-ps="note" data-sug="note" value="${esc(T.note)}" placeholder="Optional" autocomplete="off">`);
 }
 function planSheet(id) {
@@ -2472,7 +2521,7 @@ function planConfirm(id) {
     const to = tr ? $('#pc-to', d).value : ''; if (tr && to === $('#pc-acc', d).value) return toast('Choose two different accounts');
     settlePlanned(p, { date: $('#pc-date', d).value || p.nextDue, amount: amt, accountId: $('#pc-acc', d).value, toAccountId: to }); closeLayer(d); render(); toast('Added to records');
   };
-  $('#pc-skip', d).onclick = () => { closeLayer(d); confirmDlg('Skip this occurrence without recording anything?', 'Skip', () => { settlePlanned(p, { skip: true }); render(); }, false); };
+  $('#pc-skip', d).onclick = () => { closeLayer(d); planSkip(p.id); };
 }
 
 function debtSheet(id, o = {}) {
@@ -2484,8 +2533,8 @@ function debtSheet(id, o = {}) {
     + fld('Reason (what is this debt for?)', `<input type="text" id="d-note" data-sug="reason" value="${esc(x ? x.note : '')}" placeholder="e.g. Tuition, lunch, repair" autocomplete="off">`)
     + fld('Amount', `<input type="number" id="d-amt" data-sug="damt" inputmode="decimal" step="any" min="0" value="${x ? x.amount : ''}" placeholder="0.00">`, 1)
     + `<div class="two">${fld('Date', `<input type="date" id="d-date" value="${x ? x.date : today()}">`)}${fld('Due date (optional)', `<input type="date" id="d-due" value="${x ? x.dueDate : ''}">`)}</div>`
-    + (x ? `<label class="chk"><input type="checkbox" id="d-settled" ${x.status === 'settled' ? 'checked' : ''}><div>Mark as settled</div></label>`
-      : `<label class="chk"><input type="checkbox" id="d-rec" checked><div>Add to an account<small>Borrowed money is added to the account as income, lent money is deducted as an expense.</small></div></label><div id="d-accw">${fld('Account', `<select id="d-acc">${accOpts(defaultAccount())}</select>`)}</div>`);
+    + (x ? `<label class="chk"><input type="checkbox" role="switch" id="d-settled" ${x.status === 'settled' ? 'checked' : ''}><div>Mark as settled</div></label>`
+      : `<label class="chk"><input type="checkbox" role="switch" id="d-rec" checked><div>Add to an account<small>Borrowed money is added to the account as income, lent money is deducted as an expense.</small></div></label><div id="d-accw">${fld('Account', `<select id="d-acc">${accOpts(defaultAccount())}</select>`)}</div>`);
   const d = sheet(x ? 'Edit debt' : addOn ? `Add debt · ${esc(o.person)}` : 'Record debt', body, `${x ? `<button class="btn danger" id="d-del" style="flex:none">${ic('del', 18)}</button>` : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="d-save">Save</button>`);
   if (!x) $('#d-rec', d).onchange = e => { $('#d-accw', d).style.display = e.target.checked ? 'block' : 'none'; };
   if (x) $('#d-del', d).onclick = () => { closeLayer(d); confirmDlg(`Delete this debt (${esc(x.note || 'no reason')}) for <b>${esc(x.person)}</b>? Related transactions stay in your records.`, 'Delete', () => { del('Debts', x.id); render(); }); };
@@ -2507,7 +2556,7 @@ function debtSheet(id, o = {}) {
 // in the Financial Report. Turned off, the payment is still saved in Records and on the debt, but with no
 // account (no balance changes) and excluded from the Financial Report.
 function settleAccountField(owe, accId) {
-  return `<label class="chk"><input type="checkbox" id="dp-rec" checked><div>Add to account<small>${owe ? 'Deducts the payment from an account' : 'Adds the money to an account'} and counts it in the Financial Report.</small></div></label>`
+  return `<label class="chk"><input type="checkbox" role="switch" id="dp-rec" checked><div>Add to account<small>${owe ? 'Deducts the payment from an account' : 'Adds the money to an account'} and counts it in the Financial Report.</small></div></label>`
     + `<div id="dp-accw">${fld(owe ? 'Paid from account' : 'Received into account', `<select id="dp-acc">${accOpts(accId)}</select>`, 1)}</div>`
     + `<div class="mut" id="dp-offnote" hidden style="font-size:13px;margin:-4px 0 12px">The payment is still saved in Records and on the debt, but no account balance changes and it is excluded from the Financial Report.</div>`;
 }
@@ -2943,27 +2992,46 @@ function sAssets() {
   <div class="pad mut" style="font-size:13px">Accounts marked “excluded from totals” are left out.</div>`;
 }
 
+// The breakdown can show expenses, income or both. At least one stays selected.
+const BD_KINDS = [['expense', 'Expenses'], ['income', 'Income']];
+const bdKinds = () => { const k = BD_KINDS.map(([v]) => v).filter(v => UI.bd.kind.includes(v)); return k.length ? k : ['expense']; };
+const bdBoth = () => bdKinds().length > 1;
+const bdTitle = () => bdBoth() ? 'Income & expense breakdown' : (bdKinds()[0] === 'income' ? 'Income' : 'Expense') + ' breakdown';
 function bdRecords() {
-  const bd = UI.bd, base = statRecs(periodRange(UI.periods.stats), bd.kind);
+  const bd = UI.bd, kinds = bdKinds(), base = statRecs(periodRange(UI.periods.stats)).filter(r => kinds.includes(r.type));
   return { base, f: base.filter(r => msHas(bd.cat, r.categoryId) && msHas(bd.sub, r.subCategoryId) && msHas(bd.payee, r.payee) && msHas(bd.acc, r.accountId)) };
 }
 function sBreakdown() {
   const bd = UI.bd, { base, f } = bdRecords();
   const payees = [...new Set(base.map(r => r.payee).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const total = sumAmt(f), key = { category: r => catName(r), payee: r => r.payee || '(no payee)', item: r => r.item.trim() || '(no name)' }[bd.group];
-  const rows = groupSum(f, key), subs = bd.cat.flatMap(c => subsOf(c));
-  return `<div class="pad"><div class="seg"><button class="${bd.kind === 'expense' ? 'on' : ''}" data-act="bdkind" data-k="expense">Expenses</button><button class="${bd.kind === 'income' ? 'on' : ''}" data-act="bdkind" data-k="income">Income</button></div></div>
-  <div class="filters">${msel('bd.cat', 'All categories', userCats(bd.kind).map(c => [c.id, c.name]))}
+  const rows = groupSum(f, key), subs = bd.cat.flatMap(c => subsOf(c)), kinds = bdKinds();
+  const incTotal = sumAmt(f.filter(r => r.type === 'income')), expTotal = sumAmt(f.filter(r => r.type === 'expense'));
+  const kpiRow = bdBoth() ? kpi('Income', fmt(incTotal), 'pos') + kpi('Expenses', fmt(expTotal), 'neg') + kpi('Records', f.length)
+    : kpi('Total', fmt(total), kinds[0] === 'income' ? 'pos' : 'neg') + kpi('Records', f.length) + kpi('Average', fmt(f.length ? total / f.length : 0));
+  return `<div class="pad"><div class="seg" role="group" aria-label="Show">${BD_KINDS.map(([k, l]) => `<button class="${kinds.includes(k) ? 'on' : ''}" aria-pressed="${kinds.includes(k)}" data-act="bdkind" data-k="${k}">${kinds.includes(k) ? ic('check', 16) : ''}${l}</button>`).join('')}</div></div>
+  <div class="filters">${msel('bd.cat', 'All categories', kinds.flatMap(k => userCats(k)).map(c => [c.id, c.name]))}
    ${msel('bd.payee', 'All payees', payees.map(p => [p, p]))}
    ${msel('bd.acc', 'All accounts', DB.accounts.filter(a => !a.archived || bd.acc.includes(a.id)).sort((a, b) => (a.order || 0) - (b.order || 0)).map(a => [a.id, a.name]), subs.length ? '' : 'style="grid-column:1/-1"')}
    ${subs.length ? msel('bd.sub', 'All sub categories', subs.map(s => [s.id, s.name])) : ''}</div>
   <div class="pad" style="margin-top:12px"><div class="seg">${[['category', 'By category'], ['payee', 'By payee'], ['item', 'By item']].map(([k, l]) => `<button class="${bd.group === k ? 'on' : ''}" data-act="bdgroup" data-g="${k}">${l}</button>`).join('')}</div></div>
-  <div class="kpis" style="margin-top:12px">${kpi('Total', fmt(total), bd.kind === 'income' ? 'pos' : 'neg')}${kpi('Records', f.length)}${kpi('Average', fmt(f.length ? total / f.length : 0))}</div>
+  <div class="kpis" style="margin-top:12px">${kpiRow}</div>
   <div class="card">${rows.length ? barRows(rows.slice(0, 25), total, i => PALETTE[i % 10]) : empty('No matching records.')}</div>
   <div class="card"><h3>Records</h3>${f.length ? sortRecs(f.slice()).slice(0, 60).map(recRow).join('') + (f.length > 60 ? `<small>Showing 60 of ${f.length}. Use Records & search for the full list.</small>` : '') : empty('Nothing to show.')}</div>`;
 }
-ACT.bdkind = t => { UI.bd = { kind: t.dataset.k, cat: [], sub: [], payee: [], acc: UI.bd.acc, group: UI.bd.group }; render(); };
-ACT.bdgroup = t => { UI.bd.group = t.dataset.g; render(); };
+ACT.bdkind = t => {
+  const k = t.dataset.k, kinds = bdKinds();
+  const next = kinds.includes(k) ? kinds.filter(x => x !== k) : [...kinds, k];
+  if (!next.length) return toast('Keep Expenses or Income selected');
+  UI.bd.kind = next;
+  // Drop category picks that belong to a type no longer shown.
+  const cats = new Set(next.flatMap(x => userCats(x)).map(c => c.id));
+  UI.bd.cat = UI.bd.cat.filter(c => cats.has(c));
+  const subs = new Set(UI.bd.cat.flatMap(c => subsOf(c)).map(x => x.id));
+  UI.bd.sub = UI.bd.sub.filter(x => subs.has(x));
+  saveFilters(); render();
+};
+ACT.bdgroup = t => { UI.bd.group = t.dataset.g; saveFilters(); render(); };
 
 function tipCard(kind, icon, title, text, extra = '') {
   return `<div class="card tip ${kind}" style="margin:0 16px 12px"><div style="display:flex;gap:12px;align-items:flex-start"><span class="tipic">${ic(icon, 22)}</span><div style="flex:1;min-width:0"><b style="font-size:17px;font-weight:500">${title}</b><p style="margin:6px 0 0;line-height:1.45;color:var(--mut)">${text}</p>${extra}</div></div></div>`;
@@ -3033,7 +3101,7 @@ async function summaryImage() {
   const recs = isBd ? bdRecords().f : statRecs(rg), sub = [periodLabel(P)];
   let title = 'Finance summary';
   if (isBd) {
-    title = (bd.kind === 'income' ? 'Income' : 'Expense') + ' breakdown';
+    title = bdTitle();
     if (bd.cat.length) sub.push(bd.cat.map(c => catName({ categoryId: c })).join(', ')); if (bd.sub.length) sub.push(bd.sub.map(s => (subById(s) || {}).name || '').join(', ')); if (bd.payee.length) sub.push('Payee: ' + bd.payee.join(', ')); if (bd.acc.length) sub.push('Account: ' + bd.acc.map(accN).join(', '));
   }
   const W = 1080, M = 56, CH = 5200, FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
@@ -3054,7 +3122,8 @@ async function summaryImage() {
   if (!recs.length) { txt('No records for this selection.', W / 2, y + 120, 34, 400, col.mut, 'center'); y += 220; }
   else if (isBd) {
     const total = sumAmt(recs), key = { category: r => catName(r), payee: r => r.payee || '(no payee)', item: r => r.item.trim() || '(no name)' }[bd.group];
-    kpis([['Total', fmt(total), bd.kind === 'income' ? col.green : col.txt], ['Records', String(recs.length)], ['Average', fmt(total / recs.length)]]);
+    if (bdBoth()) kpis([['Income', fmt(sumAmt(recs.filter(r => r.type === 'income'))), col.green], ['Expenses', fmt(sumAmt(recs.filter(r => r.type === 'expense'))), col.red], ['Records', String(recs.length)]]);
+    else kpis([['Total', fmt(total), bdKinds()[0] === 'income' ? col.green : col.txt], ['Records', String(recs.length)], ['Average', fmt(total / recs.length)]]);
     section({ category: 'By category', payee: 'By payee', item: 'By item' }[bd.group]); barList(groupSum(recs, key).slice(0, 14), total, i => PALETTE[i % 10]);
   } else {
     const inc = sumAmt(recs.filter(r => r.type === 'income')), ex = recs.filter(r => r.type === 'expense'), exp = sumAmt(ex);
@@ -3510,6 +3579,7 @@ function openManagedLedger(auth, result, cached = false) {
   // A cached ledger keeps the revision it was saved with, so the first sync can be a quick check.
   serverRev = typeof result.rev === 'string' ? result.rev : null;
   applyServer(result.data, !cached);
+  loadFilters();
   persistNow();
   $('#managed-form').reset();
   $('#managed-login').hidden = $('#managed-restore').hidden = true;
@@ -3641,6 +3711,7 @@ async function configureAccess() {
     await restoreManagedSession();
   } else {
     readDeviceCache();
+    loadFilters();
     $('#app').hidden = $('#nav').hidden = false;
     if (driveProfile) showDriveLogin();
     else if (CFG.url) render();
