@@ -2448,6 +2448,7 @@ ACT.rsave = () => {
     rec.excludeFromReport = excludedFromReport(F);
   } else if (current && excludedFromReport(current)) rec.excludeFromReport = true;
   if (t === 'expense' && F.splitOn && !F.debtId) return saveSplit(rec);
+  if (current && isDebtPayment(current)) adjustDebtPaid(current, num(rec.amount) - num(current.amount));
   const wasSplit = F.edit && splitInfo({ id: F.id });
   if (wasSplit) {
     // Split turned off: the parts become one ordinary record.
@@ -2479,6 +2480,31 @@ function saveSplit(rec) {
 }
 
 ACT.recopen = t => recDetail(t.dataset.id);
+// A debt payment is a record linked by debtId whose type moves money toward settling the debt.
+const debtOf = r => r?.debtId ? DB.debts.find(x => x.id === r.debtId) : null;
+const isDebtPayment = r => { const d = debtOf(r); return !!d && r.type === (d.direction === 'owe' ? 'expense' : 'income'); };
+// Keeps a debt's paid amount in step when one of its payment records is deleted (delta < 0)
+// or its amount is edited. The linked debt changes first. A payment made with "I paid (all)" may
+// have covered several debts with the same person, so any rest goes to their other debts:
+// undone from the newest, added to the oldest.
+function adjustDebtPaid(r, delta) {
+  delta = r2(delta);
+  if (!delta || !isDebtPayment(r)) return;
+  const first = debtOf(r), key = debtKey(first.direction, first.person);
+  const others = DB.debts.filter(d => d.id !== first.id && debtKey(d.direction, d.person) === key)
+    .sort((a, b) => (a.date || '').localeCompare(b.date || '') * (delta < 0 ? -1 : 1));
+  let rest = Math.abs(delta);
+  const order = [first, ...others];
+  order.forEach((d, i) => {
+    if (rest <= 0.004) return;
+    const paid = num(d.paid), room = delta < 0 ? paid : Math.max(0, num(d.amount) - paid);
+    const step = i === order.length - 1 && delta > 0 ? rest : Math.min(room, rest);
+    if (!(step > 0)) return;
+    rest = r2(rest - step);
+    const next = r2(paid + (delta < 0 ? -step : step));
+    up('Debts', { ...d, paid: next, status: next >= num(d.amount) - 0.004 ? 'settled' : 'open' });
+  });
+}
 function recDetail(id) {
   const found = DB.records.find(x => x.id === id); if (!found) return;
   const parts = splitPartsOf(found), r = parts[0], split = parts.length > 1;
@@ -2511,7 +2537,11 @@ function recDetail(id) {
     closeLayer(d); render();
   };
   const rb = $('#rd-rc', d); if (rb) rb.onclick = () => { closeLayer(d); if (rc) receiptDetail(rc.id); else receiptSheet(null, { title: r.payee || r.item || catName(r), date: r.date, amount: r.amount, note: r.type === 'expense' ? r.item : '', recordId: r.id }); };
-  $('#rd-del', d).onclick = () => { closeLayer(d); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts? Each account's balance will update.` : 'Delete this record? Account balances will update.', 'Delete', () => { parts.forEach(x => del('Records', x.id)); render(); toast('Deleted'); }); };
+  $('#rd-del', d).onclick = () => { closeLayer(d); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts? Each account's balance will update.` : isDebtPayment(r) ? `Delete this payment? ${fmt(num(r.amount))} goes back onto your debt ${debtOf(r).direction === 'owe' ? 'to' : 'from'} <b>${esc(debtOf(r).person)}</b>, and account balances will update.` : 'Delete this record? Account balances will update.', 'Delete', () => {
+    const payment = isDebtPayment(r);
+    parts.forEach(x => { adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); });
+    render(); toast(payment ? 'Payment deleted · debt updated' : 'Deleted');
+  }); };
   const e = $('#rd-edit', d); if (e) e.onclick = () => { closeLayer(d); openRecord({ id: r.id }); };
 }
 
