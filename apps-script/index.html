@@ -672,6 +672,14 @@ html[data-theme="dark"] .expbanner h4{color:#FCD34D}
 html[data-theme="dark"] .exprow{border-top-color:#78350F}
 html[data-theme="dark"] .splash-bar{background:#334155}
 
+/* split payment rows */
+.splitbox #f-splits{display:grid;gap:8px;margin-bottom:10px}
+.splitrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
+.splitrow .hbtn:disabled{opacity:.35}
+.splitsum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:12px;font-size:14px;background:var(--card2);border:1px solid var(--line)}
+.splitsum.left b:last-child{color:var(--orange)}.splitsum.over b:last-child{color:var(--red)}.splitsum.ok b:last-child{color:var(--green)}
+.split-badge{margin-right:4px}
+
 /* Toggle switches: every checkbox in the app is drawn as an on/off switch. */
 :root{--switch-off:#CBD5E1}
 html[data-theme="dark"]:root{--switch-off:#475569}
@@ -1634,6 +1642,36 @@ const adot = id => `<i class="adot" style="background:${accColor(id)}"></i>`;
 // Debt settlements saved without an account have an empty accountId.
 const accTag = id => id ? adot(id) + esc(accN(id)) : '<span class="mut">No account</span>';
 const planBg = p => p.type === 'transfer' ? `linear-gradient(135deg, ${accColor(p.accountId)} 50%, ${accColor(p.toAccountId)} 50%)` : accColor(p.accountId);
+// Split payments: one expense paid from several accounts is saved as one record per account,
+// so each account's balance drops by its own part. The parts share the id "sp_<group>_<n>"; part 0
+// is the parent record and keeps the picture, expiry date and receipt link.
+const SPLIT_ID = /^sp_([a-z0-9]+)_(\d+)$/i;
+const splitInfo = r => { const m = SPLIT_ID.exec(r?.id || ''); return m ? { group: m[1], index: +m[2] } : null; };
+const splitId = (group, i) => 'sp_' + group + '_' + i;
+const isSplitTail = r => (splitInfo(r)?.index || 0) > 0;
+function splitParts(group) {
+  const prefix = 'sp_' + group + '_';
+  return DB.records.filter(r => r.id.startsWith(prefix) && splitInfo(r)?.group === group).sort((a, b) => splitInfo(a).index - splitInfo(b).index);
+}
+const splitPartsOf = r => { const info = splitInfo(r); const parts = info ? splitParts(info.group) : []; return parts.length ? parts : [r]; };
+// Shows each split payment once, with its full amount, in place of its per-account parts.
+function collapseSplits(list) {
+  const groups = new Map(), out = [];
+  for (const r of list) {
+    const info = splitInfo(r);
+    if (!info) { out.push(r); continue; }
+    let g = groups.get(info.group);
+    if (!g) { g = { parts: [], row: null }; groups.set(info.group, g); out.push(g); }
+    g.parts.push(r);
+  }
+  return out.map(x => {
+    if (!x.parts) return x;
+    if (x.parts.length === 1) return x.parts[0];
+    const all = splitParts(splitInfo(x.parts[0]).group), lead = all[0] || x.parts[0];
+    return { ...lead, amount: r2(x.parts.reduce((t, r) => t + num(r.amount), 0)), _splitAccounts: x.parts.map(r => r.accountId) };
+  });
+}
+function moveReceipt(from, to) { DB.receipts.filter(x => x.recordId === from).forEach(x => up('Receipts', { ...x, recordId: to })); }
 function recRow(r) {
   let title, subH, cls, sign = '', amt = num(r.amount), c1 = accColor(r.accountId), bg = c1;
   if (r.type === 'transfer') { title = 'Transfer'; bg = `linear-gradient(135deg, ${c1} 50%, ${accColor(r.toAccountId)} 50%)`; subH = `${accTag(r.accountId)} → ${accTag(r.toAccountId)}${r.note ? ' · ' + esc(r.note) : ''}`; cls = 'trf'; }
@@ -1641,11 +1679,14 @@ function recRow(r) {
   else {
     title = (r.type === 'expense' && num(r.qty) !== 1 ? `${r.qty}× ` : '') + (r.item || catName(r));
     const s = subById(r.subCategoryId), c = catName(r);
-    subH = [esc(c + (s ? ' › ' + s.name : '')), r.payee ? esc(r.payee) : '', accTag(r.accountId)].filter(Boolean).join(' · ');
+    const accs = r._splitAccounts ? r._splitAccounts.map(accTag).join(' + ') : accTag(r.accountId);
+    subH = [esc(c + (s ? ' › ' + s.name : '')), r.payee ? esc(r.payee) : '', accs].filter(Boolean).join(' · ');
+    if (r._splitAccounts) bg = `conic-gradient(${r._splitAccounts.map((id, i, a) => `${accColor(id)} ${i / a.length * 360}deg ${(i + 1) / a.length * 360}deg`).join(', ')})`;
     cls = r.type === 'income' ? 'inc' : 'exp'; sign = r.type === 'income' ? '+' : '-';
   }
   const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" alt=""></div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
-  const badge = excludedFromReport(r) ? '<span class="report-badge">Excluded from report</span>' : '';
+  const badge = (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
+    + (excludedFromReport(r) ? '<span class="report-badge">Excluded from report</span>' : '');
   return `<div class="item coded" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${esc(title)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div></div>`;
 }
 const sortRecs = a => a.sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt)));
@@ -1774,7 +1815,7 @@ function filteredRecords() {
   }));
 }
 function recList() {
-  const list = filteredRecords(), f = UI.rec;
+  const f = UI.rec, list = f.acc.length ? filteredRecords() : collapseSplits(filteredRecords());
   if (!list.length) return `<div class="empty">No matching records.</div>`;
   let inc = 0, exp = 0; list.forEach(r => { if (r.debtId) return; if (r.type === 'income') inc += num(r.amount); if (r.type === 'expense') exp += num(r.amount); });
   let html = `<div class="kpis" style="padding-top:14px"><div class="kpi"><span class="lbl">Entries</span><b>${list.length}</b></div><div class="kpi"><span class="lbl">Income</span><b class="pos">${fmt(inc)}</b></div><div class="kpi"><span class="lbl">Expenses</span><b class="neg">${fmt(exp)}</b></div></div><div class="pad">`;
@@ -2147,7 +2188,7 @@ let _ix = null, _ixVer = -1;
 function itemIndex() {
   if (_ixVer === ver && _ix) return _ix;
   const m = new Map();
-  DB.records.filter(r => r.type === 'expense' && r.item).sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
+  DB.records.filter(r => r.type === 'expense' && r.item && !isSplitTail(r)).sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
     const k = r.item.trim().toLowerCase(), e = m.get(k) || { count: 0 }; e.count++; e.last = r; e.name = r.item.trim(); m.set(k, e);
   });
   _ix = [...m.values()]; _ixVer = ver; return _ix;
@@ -2195,10 +2236,13 @@ function defaultAccount() {
   const a = activeAccounts(); return (a.find(x => /^cash$/i.test(x.name)) || a.find(x => x.type === 'cash') || a[0] || {}).id || '';
 }
 function openRecord(o = {}) {
-  const ex = o.id && DB.records.find(r => r.id === o.id);
+  const found = o.id && DB.records.find(r => r.id === o.id);
+  const parts = found ? splitPartsOf(found) : [], ex = parts.length > 1 ? parts[0] : found;
   if (ex && ex.type === 'adjust') return accountSheet(ex.accountId);
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
+  F.splitOn = parts.length > 1;
+  F.split = F.splitOn ? parts.map(r => ({ accountId: r.accountId, amount: num(r.amount) })) : [];
   F.initialReportExclusion = excludedFromReport(F);
   if (F.type === 'transfer' && !F.toAccountId) F.toAccountId = (activeAccounts().find(a => a.id !== F.accountId) || {}).id || '';
   FL = openLayer(`<div class="rec"><div class="rec-top"><button class="hbtn" data-act="lclose">${ic('close', 28)}</button><span id="rtitle"></span><button class="hbtn" data-act="rsave">${ic('check', 30)}</button></div>
@@ -2215,7 +2259,8 @@ function renderForm() {
   // Debt payments may be saved with no account; editing one keeps that choice available.
   const noAccOpt = F.debtId ? `<option value="" ${F.accountId ? '' : 'selected'}>No account (balances unchanged)</option>` : '';
   if (t === 'expense') {
-    h = fld('Account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
+    const canSplit = !F.debtId && activeAccounts().length > 1;
+    h = (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1))
       + `<div class="fld"><span>Item name <i>*</i></span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="What did you buy?" autocomplete="off"><div class="sug"></div></div></div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`
@@ -2242,6 +2287,30 @@ function renderForm() {
   $('#tplbar', FL).style.display = F.edit ? 'none' : 'block';
   $('#rbody', FL).innerHTML = h; bindForm(); updTotal();
 }
+function splitField() {
+  const toggle = `<label class="chk"><input type="checkbox" role="switch" id="f-split" ${F.splitOn ? 'checked' : ''}><div>Split payment<small>Pay this from more than one account.</small></div></label>`;
+  if (!F.splitOn) return toggle;
+  const rows = F.split.map((x, i) => `<div class="splitrow"><select data-split="acc" data-i="${i}" aria-label="Account ${i + 1}">${accOpts(x.accountId)}</select><input type="number" data-split="amt" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.amount)}" aria-label="Amount from account ${i + 1}"><button type="button" class="hbtn" data-act="splitdel" data-i="${i}" aria-label="Remove account ${i + 1}" ${F.split.length <= 2 ? 'disabled' : ''}>${ic('close', 20)}</button></div>`).join('');
+  return toggle + `<div class="fld splitbox"><span>Paid from <i>*</i></span><div id="f-splits">${rows}</div>
+    <button type="button" class="btn sm" data-act="splitadd" ${F.split.length >= activeAccounts().length ? 'disabled' : ''}>${ic('plus', 18)}Add account</button>
+    <div class="splitsum" id="f-splitsum" role="status" aria-live="polite"></div></div>`;
+}
+const formTotal = () => F.type === 'expense' ? r2(num(F.qty) * num(F.unit)) : num(F.amount);
+const splitLeft = () => r2(formTotal() - F.split.reduce((t, x) => t + num(x.amount), 0));
+function updSplit() {
+  const el = g('f-splitsum'); if (!el) return;
+  const total = formTotal(), left = splitLeft(), alloc = r2(total - left);
+  el.className = 'splitsum ' + (left === 0 && total > 0 ? 'ok' : left < 0 ? 'over' : 'left');
+  el.innerHTML = `<span>Allocated <b>${fmtRaw(alloc)}</b> of ${fmtRaw(total)}</span><b>${!total ? 'Enter the amount first' : left === 0 ? 'Fully allocated' : left > 0 ? fmtRaw(left) + ' remaining' : fmtRaw(-left) + ' over'}</b>`;
+}
+ACT.splitadd = () => {
+  const used = new Set(F.split.map(x => x.accountId)), next = activeAccounts().find(a => !used.has(a.id));
+  if (!next) return toast('Every account is already in this split');
+  const left = splitLeft();
+  F.split.push({ accountId: next.id, amount: left > 0 ? left : '' });
+  renderForm();
+};
+ACT.splitdel = t => { if (F.split.length <= 2) return; F.split.splice(+t.dataset.i, 1); renderForm(); };
 function refreshCats() {
   const c = g('f-cat'), s = g('f-sub');
   if (c) c.innerHTML = catOpts(F.type === 'income' ? 'income' : 'expense', F.categoryId, true);
@@ -2251,11 +2320,33 @@ function updTotal() {
   let t;
   if (F.type === 'expense') { t = r2(num(F.qty) * num(F.unit)); const e = g('f-total'); if (e) e.value = t ? fmt(t) : ''; } else t = num(F.amount);
   $('#rnum', FL).textContent = t ? nf(t) : '0';
+  updSplit();
 }
 function bindForm() {
   const bi = (id, key, after) => { const e = g(id); if (e) e.addEventListener('input', () => { F[key] = e.value; if (after) after(); }); };
   bi('f-acc', 'accountId'); bi('f-to', 'toAccountId'); bi('f-item', 'item'); bi('f-qty', 'qty', updTotal); bi('f-unit', 'unit', updTotal);
   bi('f-amount', 'amount', updTotal); bi('f-payee', 'payee'); bi('f-date', 'date'); bi('f-note', 'note'); bi('f-exp', 'expiryDate');
+  const sp = g('f-split');
+  if (sp) sp.addEventListener('change', () => {
+    F.splitOn = sp.checked;
+    if (F.splitOn && F.split.length < 2) {
+      const first = F.accountId || defaultAccount(), other = activeAccounts().find(a => a.id !== first);
+      F.split = [{ accountId: first, amount: '' }, { accountId: other.id, amount: '' }];
+    }
+    if (!F.splitOn && F.split[0]?.accountId) F.accountId = F.split[0].accountId;
+    renderForm();
+  });
+  const rows = g('f-splits');
+  if (rows) {
+    const read = e => {
+      const el = e.target.closest('[data-split]'); if (!el) return;
+      const row = F.split[+el.dataset.i]; if (!row) return;
+      if (el.dataset.split === 'acc') { row.accountId = el.value; el.style.borderLeft = '6px solid ' + accColor(el.value); } else row.amount = el.value;
+      updSplit();
+    };
+    rows.addEventListener('input', read); rows.addEventListener('change', read);
+    rows.querySelectorAll('select').forEach(el => { el.style.borderLeft = '6px solid ' + accColor(el.value); });
+  }
   const reportFlag = g('f-report-exclusion');
   reportFlag.addEventListener('change', () => { F.excludeFromReport = reportFlag.checked; });
   [['f-acc'], ['f-to']].forEach(([id]) => { const e = g(id); if (e) { const tint = () => { e.style.borderLeft = '6px solid ' + accColor(e.value); }; tint(); e.addEventListener('change', tint); } });
@@ -2314,12 +2405,42 @@ ACT.rsave = () => {
     if (!canSetReportExclusion()) return bad(reportExclusionUpgrade);
     rec.excludeFromReport = excludedFromReport(F);
   } else if (current && excludedFromReport(current)) rec.excludeFromReport = true;
+  if (t === 'expense' && F.splitOn && !F.debtId) return saveSplit(rec);
+  const wasSplit = F.edit && splitInfo({ id: F.id });
+  if (wasSplit) {
+    // Split turned off: the parts become one ordinary record.
+    rec.id = uid();
+    splitParts(wasSplit.group).forEach(r => del('Records', r.id));
+    moveReceipt(F.id, rec.id);
+  }
   up('Records', rec); closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
 };
+// Saves a split payment as one record per account. The amounts must add up to the exact total.
+function saveSplit(rec) {
+  const total = rec.amount, parts = F.split.map(x => ({ accountId: x.accountId, amount: r2(num(x.amount)) }));
+  if (parts.length < 2) return toast('Add a second account, or turn off Split payment');
+  if (parts.some(x => !accById(x.accountId))) return toast('Select an account for each part');
+  if (new Set(parts.map(x => x.accountId)).size !== parts.length) return toast('Use each account only once');
+  if (parts.some(x => !(x.amount > 0))) return toast('Enter an amount for each account');
+  const alloc = r2(parts.reduce((t, x) => t + x.amount, 0));
+  if (alloc !== total) return toast(alloc < total
+    ? `The split is ${fmtRaw(r2(total - alloc))} short of the ${fmtRaw(total)} total`
+    : `The split is ${fmtRaw(r2(alloc - total))} over the ${fmtRaw(total)} total`);
+  const info = F.edit ? splitInfo({ id: F.id }) : null, group = info ? info.group : uid();
+  const before = !F.edit ? [] : info ? splitParts(info.group) : DB.records.filter(r => r.id === F.id);
+  const ids = parts.map((_, i) => splitId(group, i));
+  parts.forEach((x, i) => up('Records', { ...rec, id: ids[i], accountId: x.accountId, amount: x.amount,
+    ...(i ? { image: '', expiryDate: '', expiryStatus: '', remindOn: '' } : {}) }));
+  before.filter(r => !ids.includes(r.id)).forEach(r => del('Records', r.id));
+  if (F.edit && !info) moveReceipt(F.id, ids[0]);
+  closeLayer(FL); toast(F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`); render();
+}
 
 ACT.recopen = t => recDetail(t.dataset.id);
 function recDetail(id) {
-  const r = DB.records.find(x => x.id === id); if (!r) return;
+  const found = DB.records.find(x => x.id === id); if (!found) return;
+  const parts = splitPartsOf(found), r = parts[0], split = parts.length > 1;
+  const shownAmount = split ? r2(parts.reduce((t, x) => t + num(x.amount), 0)) : num(r.amount);
   const rows = [];
   const add = (k, v) => { if (v) rows.push(`<div class="subrow" style="padding-left:0"><span class="mut">${k}</span><span style="text-align:right;max-width:65%">${v}</span></div>`); };
   const s = subById(r.subCategoryId);
@@ -2328,12 +2449,14 @@ function recDetail(id) {
   if (r.type !== 'adjust' && excludedFromReport(r)) add('Financial Report', 'Excluded');
   add('Date', fmtD(r.date));
   if (r.type === 'expense' && r.expiryDate) add('Expiry date', fmtD(r.expiryDate) + (r.expiryStatus ? ` · ${EXP_LABEL[r.expiryStatus] || ''}${r.expiryStatus === 'using' && r.remindOn ? ', reminder ' + fmtDS(r.remindOn) : ''}` : ''));
-  add(r.type === 'transfer' ? 'From' : 'Account', accTag(r.accountId)); if (r.type === 'transfer') add('To', accTag(r.toAccountId));
+  if (split) add('Paid from', parts.map(x => `${accTag(x.accountId)} ${fmt(num(x.amount))}`).join('<br>'));
+  else add(r.type === 'transfer' ? 'From' : 'Account', accTag(r.accountId));
+  if (r.type === 'transfer') add('To', accTag(r.toAccountId));
   if (r.type === 'expense') add('Quantity', `${r.qty} × ${fmt(r.unitAmount)}`);
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
   add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', esc(r.note));
   const body = `${r.image ? `<img src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;margin-bottom:12px" alt="">` : ''}
-   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:20px;font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:30px;color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(num(r.amount))}</b></div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
+   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:20px;font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:30px;color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
   const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" id="rd-save-report"${canSetReportExclusion() ? '' : ' disabled'}>Save</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
   const saveReport = $('#rd-save-report', d);
@@ -2346,7 +2469,7 @@ function recDetail(id) {
     closeLayer(d); render();
   };
   const rb = $('#rd-rc', d); if (rb) rb.onclick = () => { closeLayer(d); if (rc) receiptDetail(rc.id); else receiptSheet(null, { title: r.payee || r.item || catName(r), date: r.date, amount: r.amount, note: r.type === 'expense' ? r.item : '', recordId: r.id }); };
-  $('#rd-del', d).onclick = () => { closeLayer(d); confirmDlg('Delete this record? Account balances will update.', 'Delete', () => { del('Records', r.id); render(); toast('Deleted'); }); };
+  $('#rd-del', d).onclick = () => { closeLayer(d); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts? Each account's balance will update.` : 'Delete this record? Account balances will update.', 'Delete', () => { parts.forEach(x => del('Records', x.id)); render(); toast('Deleted'); }); };
   const e = $('#rd-edit', d); if (e) e.onclick = () => { closeLayer(d); openRecord({ id: r.id }); };
 }
 
@@ -3042,6 +3165,7 @@ function sTips() {
 
   const items = new Map();
   ex.forEach(r => {
+    if (isSplitTail(r)) return;
     const name = (r.item || '').trim(), store = (r.payee || '').trim(), q = num(r.qty) || 1, unit = num(r.unitAmount) || num(r.amount) / q;
     if (!name || !store || !(unit > 0)) return;
     const it = items.get(name.toLowerCase()) || { name, stores: new Map() }, sk = store.toLowerCase();
@@ -3061,7 +3185,7 @@ function sTips() {
   });
 
   const seq = new Map();
-  ex.forEach(r => { const name = (r.item || '').trim(), store = (r.payee || '').trim(), unit = num(r.unitAmount); if (!name || !store || !(unit > 0)) return; const k = name.toLowerCase() + '|' + store.toLowerCase(); (seq.get(k) || seq.set(k, { name, store, a: [] }).get(k)).a.push([r.date, unit]); });
+  ex.forEach(r => { if (isSplitTail(r)) return; const name = (r.item || '').trim(), store = (r.payee || '').trim(), unit = num(r.unitAmount); if (!name || !store || !(unit > 0)) return; const k = name.toLowerCase() + '|' + store.toLowerCase(); (seq.get(k) || seq.set(k, { name, store, a: [] }).get(k)).a.push([r.date, unit]); });
   seq.forEach(x => {
     if (x.a.length < 2) return; x.a.sort((p, q) => p[0].localeCompare(q[0]));
     const f = x.a[0], l = x.a[x.a.length - 1], ch = (l[1] - f[1]) / f[1];
