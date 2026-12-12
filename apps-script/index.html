@@ -81,6 +81,16 @@ small{color:var(--mut);font-size:12.5px}
 /* header */
 .hdr{position:sticky;top:0;z-index:20;background:var(--hdr);display:flex;align-items:center;gap:6px;padding:14px 12px 14px 14px;border-radius:0 0 0 0}
 .hdr h1{flex:1;margin:0 0 0 12px;font-size:24px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.htitle{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.htitle h1{flex:none;line-height:1.15}
+.sync-pill{margin:1px 0 0 12px;font-size:11.5px;font-weight:500;line-height:1.3;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sync-pill:empty{display:none}
+.sync-pill::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px;background:var(--mut)}
+.sync-pill.ok::before{background:var(--green)}.sync-pill.pend::before{background:var(--orange)}.sync-pill.err::before{background:var(--red)}
+.sync-pill.busy::before{background:var(--blue);animation:pulse 1s ease-in-out infinite alternate}
+.sync-pill.off{color:var(--orange)}.sync-pill.off::before{background:transparent;border:1.5px solid var(--orange);width:5px;height:5px}
+.sync-pill.err{color:var(--red)}
+@keyframes pulse{to{opacity:.3}}
 .hbtn{position:relative;width:44px;height:44px;border-radius:50%;display:grid;place-items:center}
 .hbtn:active{background:#ffffff14}
 .badge{position:absolute;top:4px;right:3px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:#f44;color:#fff;font-size:12px;display:grid;place-items:center;font-weight:600;border:2px solid var(--hdr)}
@@ -380,6 +390,7 @@ hr.sp{border:0;border-top:1px solid #2a2a2e;margin:8px 0}
   html{scroll-padding-block:68px 76px}
   .hdr{padding:9px 8px;gap:4px}
   .hdr h1{font-size:clamp(17px,5.5vw,24px);margin-left:6px}
+  .sync-pill{margin-left:6px;font-size:11px}
   .hbtn,.pnav .hbtn{min-width:44px;min-height:44px}
   .sec{gap:8px;flex-wrap:wrap;padding-inline:12px}
   .sec h2{font-size:20px}
@@ -787,6 +798,30 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
   del(k) { try { localStorage.removeItem(k); } catch (e) { } }
 };
+// IndexedDB key/value store for data too large for localStorage (the signed-in ledger).
+// Every call settles: reads give undefined and writes give false when IndexedDB is unavailable.
+const deviceStore = (() => {
+  let opened;
+  const open = () => opened ||= new Promise((resolve, reject) => {
+    const req = indexedDB.open('finance-tracker', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  const run = async (mode, fn) => {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', mode), req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  };
+  return {
+    get: key => run('readonly', store => store.get(key)).catch(() => undefined),
+    set: (key, value) => run('readwrite', store => store.put(value, key)).then(() => true, () => false),
+    del: key => run('readwrite', store => store.delete(key)).catch(() => { })
+  };
+})();
 const tabStorage = {
   get(key, fallback) {
     try { return JSON.parse(sessionStorage.getItem(key)) ?? fallback; }
@@ -882,7 +917,8 @@ let persistT = null, dbDirty = false, queueDirty = false;
 function persistSoon() { dbDirty = true; clearTimeout(persistT); persistT = setTimeout(persistNow, 60); }
 function persistNow() {
   clearTimeout(persistT);
-  if (dbDirty) dbDirty = !managedMode && !measureLocal('Device · save records cache', () => LS.set(cacheKey('db'), DB));
+  if (dbDirty && managedMode) { dbDirty = false; saveManagedLedger(); }
+  if (dbDirty) dbDirty = !measureLocal('Device · save records cache', () => LS.set(cacheKey('db'), DB));
   if (queueDirty) queueDirty = !measureLocal('Device · save pending changes', () => LS.set(cacheKey('queue'), QUEUE));
   if ((dbDirty || queueDirty) && !persistNow.warned) { persistNow.warned = true; setTimeout(() => toast('This device is out of storage space. Connect your Google Sheet so pictures are saved there.'), 300); }
 }
@@ -905,6 +941,7 @@ function applyOp(db, op) {
 }
 function pushOp(op) {
   op.event = crypto.randomUUID?.() || uid();
+  op.at = Date.now();   // when the change was made on this device; kept while it waits to sync
   const id = op.row ? op.row.id : op.id;
   QUEUE = QUEUE.filter(o => !(o.sheet === op.sheet && (o.row ? o.row.id : o.id) === id));
   QUEUE.push(op);
@@ -1229,9 +1266,21 @@ function applyServer(d, rememberSnapshot = true) {
   QUEUE.forEach(op => applyOp(nd, op));
   DB = nd; ver++; persistSoon();
 }
+const isOffline = () => navigator.onLine === false;
+// After a failed attempt, retry with growing gaps (15 s, 30 s, 1 min … up to 5 min) while
+// changes are waiting. The `online` event and a successful sync reset it.
+let retryT = null, retryDelay = 0;
+function scheduleRetry() {
+  clearTimeout(retryT);
+  if (!QUEUE.length || isOffline()) return;
+  retryDelay = Math.min(300000, retryDelay ? retryDelay * 2 : 15000);
+  retryT = setTimeout(() => { if (!syncing && !connecting) sync(); }, retryDelay);
+}
+function resetRetry() { clearTimeout(retryT); retryDelay = 0; }
 function scheduleSync() {
   if (!hasConnection()) { setSync('idle'); return; }
   if (syncing || connecting || legacyDecisionPending) return;
+  if (isOffline()) { setSync('offline'); return; }
   setSync('pend');
   clearTimeout(syncT);
   syncT = setTimeout(() => sync(), 700);
@@ -1292,6 +1341,14 @@ async function sync(manual, block) {
     return;
   }
   if (GAS && !managedSession && !CFG.key) { setSync('err', 'Access key needed'); render(); keyPrompt(false); return; }
+  if (isOffline()) {
+    // Keep working from the device. Queued changes are sent when the connection returns.
+    setSync('offline');
+    processPlanned();
+    if (manual) toast('You are offline. Changes are saved on this device and will sync when you reconnect.');
+    if ((!managedMode || managedSession) && (!driveProfile || ledgerStore)) renderAfterSync();
+    return;
+  }
   const lock = !!(block || manual);
   const started = performance.now(), sent = QUEUE.slice(), attempted = new Set(sent);
   let status = 'failed';
@@ -1317,9 +1374,12 @@ async function sync(manual, block) {
     status = SYNC.warn || QUEUE.length ? 'partial' : 'ok';
     if (status === 'ok') { META.last = Date.now(); LS.set(cacheKey('meta'), META); }
     setSync(SYNC.warn ? 'err' : QUEUE.length ? 'pend' : 'ok', SYNC.warn);
+    resetRetry();
     if (manual) toast(SYNC.warn || (QUEUE.length ? 'New changes are waiting to sync.' : 'Synced'));
   } catch (e) {
-    setSync('err', e.message);
+    const unreachable = e instanceof ConnError && (e.kind === 'network' || e.kind === 'timeout');
+    setSync(unreachable && (isOffline() || !manual) ? 'offline' : 'err', e.message);
+    if (unreachable) scheduleRetry();
     if (managedSession && e.kind === 'managedauth') endManagedSession('Your sign-in expired or the API key changed. Sign in again.');
     else if (ledgerStore && e.status === 401) { ledgerStore = null; showDriveLogin(e.message); }
     else if (e instanceof ConnError && (e.kind === 'badkey' || e.kind === 'nokey')) { CFG.key = ''; saveCfg(); keyPrompt(e.kind === 'badkey'); }
@@ -1441,15 +1501,28 @@ ACT.pnav = t => { const p = pOf(t), d = +t.dataset.d; if (p.mode === 'year') p.y
 CHG.pdate = t => { pOf(t)[t.dataset.f] = t.value; render(); };
 
 const TITLES = { home: 'Home', records: 'Records', planned: 'Planned payments', debts: 'Debts', stats: 'Statistics', settings: 'Settings', receipts: 'Receipts' };
+// The status line under the page title: Synced, Syncing, Offline, Waiting or Sync error.
+function syncStatus() {
+  if (!hasConnection()) return { cls: '', text: 'On this device' };
+  const n = QUEUE.length, waiting = n === 1 ? '1 change waiting' : n + ' changes waiting';
+  const st = isOffline() ? 'offline' : SYNC.state;
+  if (st === 'offline') return { cls: 'off', text: n ? 'Offline · ' + waiting : 'Offline' };
+  if (st === 'syncing') return { cls: 'busy', text: 'Syncing…' };
+  if (st === 'err') return { cls: 'err', text: 'Sync error' };
+  if (n || st === 'pend') return { cls: 'pend', text: n ? waiting : 'Checking…' };
+  return { cls: 'ok', text: 'Synced' };
+}
 function renderSyncBtn() {
   const b = $('#syncbtn'); if (!b) return;
-  const st = SYNC.state, cls = st === 'ok' ? 'ok' : st === 'err' ? 'err' : (st === 'pend' || QUEUE.length && CFG.url) ? 'pend' : '';
-  b.innerHTML = `<span class="${st === 'syncing' ? 'spin' : ''}" style="display:grid">${ic('sync', 24)}</span>${hasConnection() ? `<i class="sync-dot ${cls}"></i>` : ''}`;
-  b.title = st === 'err' ? 'Sync error: ' + SYNC.msg : hasConnection() ? 'Sync now' : 'Local mode';
+  const st = SYNC.state, status = syncStatus();
+  b.innerHTML = `<span class="${st === 'syncing' ? 'spin' : ''}" style="display:grid">${ic('sync', 24)}</span>`;
+  b.title = st === 'err' ? 'Sync error: ' + SYNC.msg : status.cls === 'off' ? 'Offline: changes are saved on this device' : hasConnection() ? 'Sync now' : 'Local mode';
+  const pill = $('#syncpill');
+  if (pill) { pill.className = 'sync-pill ' + status.cls; pill.textContent = status.text; pill.title = b.title; }
 }
 function renderHeader() {
   const n = dueCount();
-  $('#hdr').innerHTML = `<span class="hlogo">${ic('coins', 24)}</span><h1>${TITLES[UI.view]}</h1>
+  $('#hdr').innerHTML = `<span class="hlogo">${ic('coins', 24)}</span><div class="htitle"><h1>${TITLES[UI.view]}</h1><span id="syncpill" class="sync-pill" role="status" aria-live="polite"></span></div>
    <button class="hbtn" id="maskbtn" data-act="maskToggle" title="${MASK.on ? 'Amounts are hidden. Tap to show (PIN needed)' : 'Amounts are shown. Tap to hide'}" aria-label="${MASK.on ? 'Show amounts' : 'Hide amounts'}" style="${MASK.on ? '' : 'color:var(--blue)'}">${ic(MASK.on ? 'eyeoff' : 'eye', 26)}</button>
    <button class="hbtn" id="syncbtn" data-act="syncnow"></button>
    <button class="hbtn" data-act="go" data-v="planned" aria-label="Planned payments">${ic('bell', 28)}${n ? `<span class="badge">${n}</span>` : ''}</button>${managedMode && managedSession ? `
@@ -3393,6 +3466,7 @@ ACT.managedout = () => {
 function forgetManagedSession(token) {
   const key = managedSessionStorageKey();
   tabStorage.del(managedLedgerSnapshotKey());
+  deviceStore.del(managedLedgerSnapshotKey());
   tabStorage.set(key, false);
   if (token && LS.get(key, null)?.token === token) LS.del(key);
 }
@@ -3412,6 +3486,15 @@ function savedManagedSession() {
 const managedLedgerSnapshotKey = () => managedSessionStorageKey() + ':ledger';
 const isCompleteManagedLedger = data => Object.values(TABLES).every(table => Array.isArray(data?.[table])) &&
   !!data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings);
+// Keeps the signed-in ledger (with unsent changes applied) on this device so the next launch
+// opens it without waiting for the server. Logging out deletes it.
+function saveManagedLedger() {
+  const session = managedSession;
+  if (!session?.token || !isCompleteManagedLedger(DB)) return;
+  const started = performance.now();
+  deviceStore.set(managedLedgerSnapshotKey(), { token: session.token, accountId: session.accountId, data: DB, rev: serverRev, savedAt: Date.now() })
+    .then(ok => logPerformance('Device · save ledger copy', performance.now() - started, ok ? 'ok' : 'failed'));
+}
 
 function openManagedLedger(auth, result, cached = false) {
   if (!/^[a-f0-9]{64}$/.test(result.accountId || '') || !isCompleteManagedLedger(result.data)) {
@@ -3454,23 +3537,30 @@ async function restoreManagedSession() {
   tabStorage.set(key, saved);
   const attempt = {};
   restoringManagedSession = attempt;
-  const stored = tabStorage.get(managedLedgerSnapshotKey(), null);
-  const cached = stored?.token === saved.token && /^[a-f0-9]{64}$/.test(stored.accountId || '') &&
-    isCompleteManagedLedger(stored.data) ? stored : null;
+  const isCopyFor = stored => stored?.token === saved.token && /^[a-f0-9]{64}$/.test(stored.accountId || '') &&
+    isCompleteManagedLedger(stored.data);
+  const readStarted = performance.now();
+  const onDevice = await deviceStore.get(managedLedgerSnapshotKey());
+  logPerformance('Startup · read ledger copy', performance.now() - readStarted, onDevice ? 'ok' : 'failed');
+  if (restoringManagedSession !== attempt) return;
+  const inTab = tabStorage.get(managedLedgerSnapshotKey(), null);
+  const cached = isCopyFor(onDevice) ? onDevice : isCopyFor(inTab) ? inTab : null;
+  if (cached) {
+    // Show the saved copy at once. The background sync checks the sign-in with the server and
+    // signs out if it was revoked; offline, the app keeps working from this copy.
+    restoringManagedSession = null;
+    try { openManagedLedger(saved, cached, true); }
+    catch (err) { endManagedSession('The saved ledger could not be opened. Sign in again.'); return; }
+    sync();
+    return;
+  }
   const loadingTimer = setTimeout(() => {
     if (restoringManagedSession === attempt) showManagedRestore('Opening your ledger…', false);
   }, 0);
   try {
-    let result;
-    if (cached) {
-      // The server still checks the token and its account before cached records are shown.
-      if ((await api('ping', {}, saved, 15000)).pong !== true) throw new Error('Could not verify saved sign-in.');
-      result = cached;
-    } else {
-      result = await api('resume', {}, saved, 25000);
-    }
+    const result = await api('resume', {}, saved, 25000);
     if (restoringManagedSession !== attempt) return;
-    openManagedLedger(saved, result, !!cached);
+    openManagedLedger(saved, result, false);
   } catch (err) {
     if (restoringManagedSession !== attempt) return;
     if (managedSession) {
@@ -3479,7 +3569,9 @@ async function restoreManagedSession() {
       forgetManagedSession(saved.token);
       showManagedLogin('Your saved sign-in has expired or was revoked. Sign in again.');
     } else {
-      showManagedRestore('Could not reconnect. Check your internet connection and try again.', true);
+      showManagedRestore(isOffline()
+        ? 'You are offline. Connect once on this device to download your ledger; it then opens offline.'
+        : 'Could not reconnect. Check your internet connection and try again.', true);
     }
   } finally {
     clearTimeout(loadingTimer);
@@ -3716,6 +3808,19 @@ function watchDriveImages() {
   });
 }
 
+// Saves the app itself on the device (see sw.js) so it opens instantly and offline.
+// Only on the GitHub Pages copy: Apps Script pages cannot register a service worker.
+function registerOfflineShell() {
+  if (GAS || !('serviceWorker' in navigator) || !window.isSecureContext ||
+      !/\/(?:home\/|apps-script\/(?:index\.html)?)$/.test(location.pathname)) return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.type === 'ft-updated' && hadController) toast('An update was downloaded. It applies the next time you open the app.');
+  });
+  navigator.serviceWorker.register(new URL('sw.js', driveAssets()), { scope: driveAssets().pathname })
+    .catch(err => logPerformance('Offline app · register (' + (err?.message || err) + ')', 0, 'failed'));
+}
+
 (async function boot() {
   installNavigation();
   installKeyboardScrolling();
@@ -3733,6 +3838,7 @@ function watchDriveImages() {
     logPerformance('Page · download HTML', pageLoad.responseEnd - pageLoad.responseStart);
   }
   watchDriveImages();
+  registerOfflineShell();
   // Network authentication can take longer than the script-start watchdog.
   window.__ftMarkReady();
   try { await configureAccess(); }
@@ -3752,9 +3858,11 @@ function watchDriveImages() {
   window.addEventListener('focus', refreshVisible);
   window.addEventListener('pageshow', e => { if (e.persisted) refreshVisible(); });
   window.addEventListener('online', () => {
+    resetRetry();
     if (managedMode && !managedSession && !$('#managed-restore').hidden) restoreManagedSession();
     else if (hasConnection()) sync();
   });
+  window.addEventListener('offline', () => { if (hasConnection() && !syncing) setSync('offline'); else renderSyncBtn(); });
   window.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (!$('#fabmenu').hidden) { fabMenu(false); $('#fab').focus(); e.preventDefault(); return; }
