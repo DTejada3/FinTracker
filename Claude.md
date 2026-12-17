@@ -26,6 +26,12 @@ The app looks for **Financial Tracker Account** and **Finance Tracker Ledger** a
 
 Receipt images uploaded by the app are stored on Drive and shared with anyone who has the individual image link.
 
+## Reminder emails
+
+Reminders set to **Email** are sent by the `sendReminderEmails` function in [Code.gs](apps-script/Code.gs), which runs every 15 minutes. After you deploy the updated Code.gs, select `installReminderTrigger` in the Apps Script editor and click **Run** once. Running `setup` also installs the trigger. Emails go to the signed-in user's address in managed mode, or to the Sheet owner for a legacy connection. They are sent from the deploying account and count toward its daily MailApp quota. Google Drive mode has no server, so it cannot send email.
+
+Reminders set to **App notification** are shown by the device while the app is open or running in the background. If notifications are blocked or unavailable, the app switches the reminder to email.
+
 ## Update with clasp
 
 Enable the Apps Script API in your [Apps Script settings](https://script.google.com/home/usersettings). Copy `.clasp.example.json` to `.clasp.json` and set `scriptId` to the **Script ID** shown under **Project Settings** in the bound project. Adjust the local manifest to match the target project’s time zone and settings.

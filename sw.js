@@ -88,3 +88,14 @@ self.addEventListener('fetch', event => {
     event.respondWith(staleWhileRevalidate(event, path));
   }
 });
+
+// Tapping a reminder notification brings the app forward, or opens it.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find(client => client.url.startsWith(SCOPE));
+    if (open) return open.focus();
+    return self.clients.openWindow(SHELL);
+  })());
+});

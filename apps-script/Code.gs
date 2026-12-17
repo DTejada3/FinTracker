@@ -283,6 +283,7 @@ function setup() {
   } finally {
     lock.releaseLock();
   }
+  installReminderTrigger();
 }
 
 function ensureSheets_(ss) {
@@ -787,4 +788,118 @@ function readManagedImage_(props, user, id) {
     }
   }
   throw new Error('Receipt image is unavailable.');
+}
+
+/* ---------- Reminder emails ----------
+ * The app saves each reminder as a Settings row "rem:<id>" whose value is JSON:
+ * { title, note, due (yyyy-MM-dd), time (HH:mm), repeat, every, before, onDay, channel, active, updatedAt }.
+ * Every 15 minutes this sends the email alerts that have come due, in the script's time zone.
+ * Alerts dated before the reminder was last saved are skipped, and each alert is sent once. */
+
+/** Run once from the Apps Script editor (setup also runs it) to start sending reminder emails. */
+function installReminderTrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'sendReminderEmails')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('sendReminderEmails').timeBased().everyMinutes(15).create();
+}
+
+function sendReminderEmails() {
+  const props = PropertiesService.getScriptProperties();
+  const ledgers = [];
+  if (managedTrackerEnabled_(props)) {
+    trackerRegistry_(props, false).users.forEach(user => ledgers.push({ sheetId: user.sheetId, email: user.email }));
+  } else if (props.getProperty('SPREADSHEET_ID')) {
+    ledgers.push({ sheetId: props.getProperty('SPREADSHEET_ID'), email: '' });
+  }
+  const tz = Session.getScriptTimeZone(), now = Date.now();
+  ledgers.forEach(ledger => {
+    try { remindLedger_(props, ledger, tz, now); }
+    catch (err) { console.warn('Reminders for ' + ledger.sheetId + ': ' + (err && err.message || err)); }
+  });
+}
+
+function remindLedger_(props, ledger, tz, now) {
+  const ss = SpreadsheetApp.openById(ledger.sheetId);
+  const sh = ss.getSheetByName('Settings');
+  if (!sh || sh.getLastRow() < 2) return;
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues();
+  const key = 'REMINDERS_SENT_' + ledger.sheetId;
+  let sent = {};
+  try { sent = JSON.parse(props.getProperty(key) || '{}') || {}; } catch (e) {}
+  let to = ledger.email, changed = false;
+  rows.forEach(([id, value]) => {
+    id = String(id);
+    if (id.indexOf('rem:') !== 0) return;
+    let r;
+    try { r = JSON.parse(String(value)); } catch (e) { return; }
+    if (!r || typeof r !== 'object' || r.active === false || r.channel !== 'email') return;
+    reminderAlertsDue_(r, tz, now).forEach(a => {
+      const sentKey = id.slice(4) + '|' + a.due + '|' + a.kind;
+      if (sent[sentKey]) return;
+      if (!to) to = ownerEmail_(ss);
+      if (!to) return;
+      const dueText = Utilities.formatDate(Utilities.parseDate(a.due, tz, 'yyyy-MM-dd'), tz, 'EEEE, MMMM d, yyyy');
+      const when = a.kind === 'before' ? 'is due in ' + reminderDays_(a.before) + ', on ' + dueText : 'is due today, ' + dueText;
+      MailApp.sendEmail({
+        to,
+        subject: 'Reminder: ' + String(r.title || 'Finance Tracker'),
+        body: String(r.title || 'Your reminder') + ' ' + when + '.' + (r.note ? '\n\n' + String(r.note) : '') +
+              '\n\nYou set this reminder in Finance Tracker. Edit or delete it on the Reminders tab.'
+      });
+      sent[sentKey] = now;
+      changed = true;
+    });
+  });
+  if (!changed) return;
+  Object.keys(sent).forEach(k => { if (now - sent[k] > 60 * 86400000) delete sent[k]; });
+  props.setProperty(key, JSON.stringify(sent));
+}
+
+const reminderDays_ = n => n === 1 ? '1 day' : n + ' days';
+function reminderYmd_(y, m, d) { return new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10); }
+function reminderAddDays_(s, n) { const p = s.split('-').map(Number); return reminderYmd_(p[0], p[1] - 1, p[2] + n); }
+function reminderAddMonths_(s, n, anchor) {
+  const p = s.split('-').map(Number), last = new Date(Date.UTC(p[0], p[1] - 1 + n + 1, 0)).getUTCDate();
+  return reminderYmd_(p[0], p[1] - 1 + n, Math.min(anchor, last));
+}
+function reminderNext_(r, d, anchor, every) {
+  switch (r.repeat) {
+    case 'daily': return reminderAddDays_(d, 1);
+    case 'weekly': return reminderAddDays_(d, 7);
+    case 'monthly': return reminderAddMonths_(d, 1, anchor);
+    case 'quarterly': return reminderAddMonths_(d, 3, anchor);
+    case 'yearly': return reminderAddMonths_(d, 12, anchor);
+    case 'custom': return reminderAddDays_(d, every);
+    default: return null;
+  }
+}
+
+/** The alerts of one reminder that fell due in the last 6 hours, which covers a few missed trigger runs. */
+function reminderAlertsDue_(r, tz, now) {
+  const out = [];
+  let d = String(r.due || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return out;
+  const time = /^\d{2}:\d{2}$/.test(String(r.time || '')) ? r.time : '09:00';
+  const before = Math.max(0, Math.round(Number(r.before) || 0)), every = Math.max(1, Math.round(Number(r.every) || 1));
+  if (!before && !r.onDay) return out;
+  const from = Math.max(now - 6 * 3600000, Number(r.updatedAt) || 0);
+  const at = day => Utilities.parseDate(day + ' ' + time, tz, 'yyyy-MM-dd HH:mm').getTime();
+  const anchor = Number(d.slice(8, 10));
+  const step = r.repeat === 'daily' ? 1 : r.repeat === 'weekly' ? 7 : r.repeat === 'custom' ? every : 0;
+  if (step) {
+    const todayStr = Utilities.formatDate(new Date(now), tz, 'yyyy-MM-dd');
+    const gap = Math.round((Date.parse(todayStr) - Date.parse(d)) / 86400000);
+    const k = Math.floor((gap - before - 2) / step);
+    if (k > 0) d = reminderAddDays_(d, k * step);
+  }
+  for (let i = 0; i < 2000 && d; i++) {
+    const alerts = [];
+    if (before) alerts.push({ kind: 'before', due: d, before, when: at(reminderAddDays_(d, -before)) });
+    if (r.onDay) alerts.push({ kind: 'day', due: d, when: at(d) });
+    if (Math.min.apply(null, alerts.map(a => a.when)) > now) break;
+    alerts.forEach(a => { if (a.when > from && a.when <= now) out.push(a); });
+    d = reminderNext_(r, d, anchor, every);
+  }
+  return out;
 }
