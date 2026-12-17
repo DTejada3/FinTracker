@@ -44,6 +44,7 @@ The app is one file, [index.html](apps-script/index.html). GitHub Pages serves i
 - **Collapsed cards:** Note and reminder cards start collapsed. The ones a person opens are remembered per device in local storage under the `openCards` key.
 - **Note fields:** every note field is a multi-line `textarea.note-ta`. Full views keep line breaks; list rows show notes on one line.
 - **Links:** web addresses in text that people type become links through `linkify()`. Only `http://`, `https://` and `www.` addresses count; a `www.` address gets `https://` added, and punctuation at the end stays outside the link. Links open in a new browser tab (`target="_blank" rel="noopener noreferrer"`). They appear in full views only: note bodies, list items, table cells, reminder notes, record and receipt details, and debt payment notes. One-line list rows stay plain text, because tapping the row opens the item.
+- **No auto-focus:** screens, sheets, prompts (including the PIN prompts) and forms never focus a text field on their own, so the phone keypad opens only when someone taps a field. The one exception is pressing Enter in a checklist item, which moves to the new item below while the keypad is already open. Focusing buttons or dropdowns is fine, since they don't open the keypad.
 - **Transfers** never count in stats or reports (`excludedFromReport`). Sync writes `excludeFromReport: true` on older transfer records.
 - **Text size:** every font size is multiplied by the CSS variable `--fz`, set from the Settings → Text size choice (8–15 pt; 12 pt is 1).
 
