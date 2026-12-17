@@ -702,6 +702,8 @@ html.scroll-lock{overflow:hidden}
 html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 /* reminders */
 .rem-card.done{opacity:.62}
+.autolink{color:var(--blue);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere;word-break:break-word}
+.autolink::after{content:'\2197';display:inline-block;margin-left:2px;font-size:.8em;text-decoration:none}
 .note-ta{resize:vertical;min-height:52px;max-height:40vh;field-sizing:content;line-height:1.45}
 .subtabs{margin:10px 0 2px}
 .subtabs .seg button{flex:1}
@@ -2114,12 +2116,12 @@ function noteBody(n) {
   if (n.type === 'list') {
     const items = n.items || [];
     if (!items.length) return '<small class="mut">No items.</small>';
-    if (n.bullets) return `<ul class="note-ul">${items.map(x => `<li>${esc(x.t)}</li>`).join('')}</ul>`;
-    return items.map((x, i) => `<label class="note-li${x.d ? ' done' : ''}"><input type="checkbox" class="tick" data-chg="notetick" data-id="${esc(n.id)}" data-i="${i}"${x.d ? ' checked' : ''}><span>${esc(x.t)}</span></label>`).join('');
+    if (n.bullets) return `<ul class="note-ul">${items.map(x => `<li>${linkify(x.t)}</li>`).join('')}</ul>`;
+    return items.map((x, i) => `<label class="note-li${x.d ? ' done' : ''}"><input type="checkbox" class="tick" data-chg="notetick" data-id="${esc(n.id)}" data-i="${i}"${x.d ? ' checked' : ''}><span>${linkify(x.t)}</span></label>`).join('');
   }
   if (n.type === 'table') {
     const g = textToTable(n.table);
-    return `<div class="note-tbl"><table>${g.map((r, ri) => `<tr>${r.map(c => ri ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table></div>`;
+    return `<div class="note-tbl"><table>${g.map((r, ri) => `<tr>${r.map(c => ri ? `<td>${linkify(c)}</td>` : `<th>${linkify(c)}</th>`).join('')}</tr>`).join('')}</table></div>`;
   }
   return `<div class="note-text">${nl2br(n.text)}</div>`;
 }
@@ -2386,7 +2388,7 @@ function debtHistory(person, dir) {
   const payType = owe ? 'expense' : 'income';
   const pays = sortRecs(DB.records.filter(r => ids.has(r.debtId) && r.type === payType));
   const total = debts.reduce((t, d) => t + num(d.amount), 0), left = debts.reduce((t, d) => t + debtLeft(d), 0);
-  const rows = pays.map(r => `<div class="entry"><div class="mid"><b>${fmtD(r.date)}</b><small>${r.accountId ? accTag(r.accountId) : '<span class="mut">No account</span>'}${r.note ? ' · ' + esc(r.note) : ''}</small></div><div style="text-align:right;flex:none"><b class="${owe ? 'neg' : 'pos'}">${fmt(num(r.amount))}</b></div></div>`).join('');
+  const rows = pays.map(r => `<div class="entry"><div class="mid"><b>${fmtD(r.date)}</b><small>${r.accountId ? accTag(r.accountId) : '<span class="mut">No account</span>'}${r.note ? ' · ' + nl2br(r.note) : ''}</small></div><div style="text-align:right;flex:none"><b class="${owe ? 'neg' : 'pos'}">${fmt(num(r.amount))}</b></div></div>`).join('');
   const body = `<div class="kpis" style="padding:0 0 12px">${kpi(owe ? 'Borrowed' : 'Lent', fmt(total))}${kpi(owe ? 'Paid' : 'Received', fmt(r2(total - left)), 'pos')}${kpi('Left', fmt(left), left > 0.004 ? 'neg' : '')}</div>
     <h4 style="margin:4px 0 6px">${owe ? 'Payments you made' : 'Payments received'} (${pays.length})</h4>
     ${rows || `<p class="mut">No payments recorded yet.</p>`}
@@ -2689,7 +2691,30 @@ const subsOf = catId => DB.subcategories.filter(s => s.categoryId === catId).sor
 const subOpts = (catId, sel, allowNew) => `<option value="">None</option>` + subsOf(catId).map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('') + (allowNew && catId ? `<option value="__new">＋ New sub category…</option>` : '');
 // A note field: a multi-line box that grows with its text (field-sizing where supported, script elsewhere).
 const noteArea = (attrs, value, placeholder) => `<textarea class="note-ta" rows="2" ${attrs} placeholder="${esc(placeholder)}" autocomplete="off">${esc(value || '')}</textarea>`;
-const nl2br = v => esc(v).replace(/\n/g, '<br>');
+// Web addresses in text a person typed become links. Only http(s) and www. addresses count, so
+// "5.5kg" or "javascript:" never turn into links. Punctuation right after an address (a period,
+// comma or closing bracket) stays outside the link. Links open in a new browser tab, which also
+// takes them out of the installed app's window.
+const LINK_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+function linkify(text) {
+  text = String(text ?? '');
+  let out = '', last = 0, m;
+  LINK_RE.lastIndex = 0;
+  while ((m = LINK_RE.exec(text))) {
+    let url = m[0], trail = '';
+    while (/[.,;:!?)\]}'"]$/.test(url)) {
+      // Keep a closing bracket that belongs to the address, as in a Wikipedia link.
+      if (/[)\]}]$/.test(url) && url.split(url.slice(-1) === ')' ? '(' : url.slice(-1) === ']' ? '[' : '{').length > url.split(url.slice(-1)).length - 1) break;
+      trail = url.slice(-1) + trail; url = url.slice(0, -1);
+    }
+    if (!/[a-z0-9]/i.test(url.replace(/^(https?:\/\/|www\.)/i, ''))) continue;
+    const href = /^www\./i.test(url) ? 'https://' + url : url;
+    out += esc(text.slice(last, m.index)) + `<a class="autolink" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>` + esc(trail);
+    last = m.index + m[0].length;
+  }
+  return out + esc(text.slice(last));
+}
+const nl2br = v => linkify(v).replace(/\n/g, '<br>');
 function growNote(t) { if (!t || CSS.supports?.('field-sizing', 'content')) return; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, innerHeight * .4) + 'px'; }
 document.addEventListener('input', e => { if (e.target.matches?.('textarea.note-ta')) growNote(e.target); });
 document.addEventListener('focusin', e => { if (e.target.matches?.('textarea.note-ta')) growNote(e.target); });
