@@ -32,6 +32,27 @@ Reminders set to **Email** are sent by the `sendReminderEmails` function in [Cod
 
 Reminders set to **App notification** are shown by the device while the app is open or running in the background. If notifications are blocked or unavailable, the app switches the reminder to email.
 
+## App structure notes
+
+The app is one file, [index.html](apps-script/index.html). GitHub Pages serves it at `/home/`, and the Apps Script web app serves it as well. [sw.js](sw.js) caches it for offline use.
+
+- **Bottom menu:** Home, Records, Reminders, Planned, Debts, Stats, Settings. The Reminders tab has three sub-tabs: Reminders, Receipts and Notes (the views `reminders`, `receipts` and `notes`).
+- **Reminders and notes** are stored as rows in the `Settings` tab, so they sync without a Sheet schema change. Each row's value is JSON.
+  - `rem:<id>`: `{ title, note, due, time, repeat, every, before, onDay, channel, active, createdAt, updatedAt }`.
+  - `note:<id>`: `{ title, type: text | list | table, text, items: [{ t, d }], bullets, table, pinned, createdAt, updatedAt }`.
+  - A table note's `table` is flat text: cells are separated by a tab and rows by a line break. Tabs and line breaks typed inside a cell become spaces.
+- **Collapsed cards:** Note and reminder cards start collapsed. The ones a person opens are remembered per device in local storage under the `openCards` key.
+- **Note fields:** every note field is a multi-line `textarea.note-ta`. Full views keep line breaks; list rows show notes on one line.
+- **Transfers** never count in stats or reports (`excludedFromReport`). Sync writes `excludeFromReport: true` on older transfer records.
+- **Text size:** every font size is multiplied by the CSS variable `--fz`, set from the Settings → Text size choice (8–15 pt; 12 pt is 1).
+
+## Release workflow
+
+Each change is previewed and confirmed first, then tested. It is released in two places:
+
+1. Commit and push to `main` on GitHub. GitHub Pages updates in about a minute.
+2. Run `clasp push`, then update the **existing** web-app deployment to a new version (`clasp deploy -i <deploymentId>`), so the `/exec` URL that the app calls stays the same. Never create a new deployment.
+
 ## Update with clasp
 
 Enable the Apps Script API in your [Apps Script settings](https://script.google.com/home/usersettings). Copy `.clasp.example.json` to `.clasp.json` and set `scriptId` to the **Script ID** shown under **Project Settings** in the bound project. Adjust the local manifest to match the target project’s time zone and settings.

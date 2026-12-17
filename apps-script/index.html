@@ -702,7 +702,41 @@ html.scroll-lock{overflow:hidden}
 html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 /* reminders */
 .rem-card.done{opacity:.62}
-.rem-card .mid small{white-space:normal;overflow:visible}
+.note-ta{resize:vertical;min-height:52px;max-height:40vh;field-sizing:content;line-height:1.45}
+.subtabs{margin:10px 0 2px}
+.subtabs .seg button{flex:1}
+.fold-card{padding:0}
+.fold-hd{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;background:none;border:0;text-align:left;cursor:pointer;color:inherit;font:inherit}
+.fold-hd .mid{flex:1;min-width:0}
+.fold-hd .mid b{display:block;font-weight:500;font-size:calc(17px*var(--fz,1));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fold-hd .mid small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fold-arr{display:grid;color:var(--mut);transition:transform .18s;flex:none}
+.fold-card.open .fold-arr{transform:rotate(180deg)}
+.fold-bd{display:none;padding:12px 14px 14px;border-top:1px solid var(--line)}
+.fold-card.open .fold-bd{display:block}
+.fold-card.done .fold-hd{opacity:.62}
+.note-pin{display:inline-grid;margin-left:6px;color:var(--mut);vertical-align:-1px}
+.note-text{line-height:1.5;overflow-wrap:anywhere}
+.note-ul{margin:0;padding-left:22px;line-height:1.7}
+.note-li{display:flex;align-items:center;gap:10px;padding:5px 0;cursor:pointer}
+.note-li.done span{text-decoration:line-through;color:var(--mut)}
+input[type=checkbox].tick{width:22px;height:22px;border-radius:6px;background:transparent;border:2px solid var(--mut)}
+input[type=checkbox].tick::before{content:'';top:3px;left:6px;width:5px;height:10px;border-radius:0;background:none;box-shadow:none;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) scale(0);transition:transform .12s}
+input[type=checkbox].tick:checked{background:var(--blue2);border-color:var(--blue2)}
+input[type=checkbox].tick:checked::before{transform:rotate(45deg) scale(1)}
+.note-tbl{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.note-tbl table{border-collapse:collapse;font-size:calc(14px*var(--fz,1))}
+.note-tbl th,.note-tbl td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top;white-space:pre-wrap}
+.note-tbl th{font-weight:600;background:var(--card2)}
+.note-tbl.edit td{padding:2px;border:0}
+.note-tbl.edit input{min-width:96px;padding:8px 9px;font-size:calc(15px*var(--fz,1))}
+.note-tbl.edit input.th{font-weight:600}
+.note-tbl.edit .hbtn{width:100%;min-height:28px;padding:0;color:var(--mut)}
+.note-tbl.edit tr td:first-child{width:30px}
+.note-edit-li{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.note-edit-li input[type=text]{flex:1;min-width:0}
+.note-edit-li .bul{width:22px;text-align:center;color:var(--mut)}
+#nt-type button{display:flex;align-items:center;justify-content:center;gap:6px}
 .rem-days{display:flex;align-items:center;gap:10px;margin:-6px 0 12px 56px}
 .rem-days input{width:96px;flex:none}
 #rm-channel button{display:flex;align-items:center;justify-content:center;gap:6px}
@@ -814,6 +848,10 @@ const ICONS = {
   eyeoff: 'M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.44-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-4 .7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z',
   swap: 'M6.99 11L3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z',
   remind: '<defs><mask id="ic-remind-m"><rect width="24" height="24" fill="#fff"/><circle cx="18.6" cy="5.6" r="6.2" fill="#000"/></mask></defs><g mask="url(#ic-remind-m)" transform="translate(0 3.6) scale(.84)"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></g><path transform="translate(13.2 .2) scale(.46)" d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/>',
+  pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
+  checklist: 'M22 7h-9v2h9V7zm0 8h-9v2h9v-2zM5.54 11 2 7.46l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41L5.54 11zm0 8L2 15.46l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41L5.54 19z',
+  table: 'M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM9 19H4v-4h5v4zm0-6H4V9h5v4zm6 6h-4v-4h4v4zm0-6h-4V9h4v4zm5 6h-3v-4h3v4zm0-6h-3V9h3v4z',
+  notes: 'M3 18h12v-2H3v2zM3 6v2h18V6H3zm0 7h18v-2H3v2z',
   mail: 'M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z',
   clock: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
   bank: 'M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z',
@@ -1592,7 +1630,7 @@ ACT.pmode = t => { pOf(t).mode = t.dataset.m; render(); };
 ACT.pnav = t => { const p = pOf(t), d = +t.dataset.d; if (p.mode === 'year') p.year += d; else { p.month += d; if (p.month < 0) { p.month = 11; p.year--; } if (p.month > 11) { p.month = 0; p.year++; } } render(); };
 CHG.pdate = t => { pOf(t)[t.dataset.f] = t.value; render(); };
 
-const TITLES = { home: 'Home', records: 'Records', planned: 'Planned payments', debts: 'Debts', stats: 'Statistics', settings: 'Settings', receipts: 'Receipts', reminders: 'Reminders' };
+const TITLES = { home: 'Home', records: 'Records', planned: 'Planned payments', debts: 'Debts', stats: 'Statistics', settings: 'Settings', receipts: 'Receipts', reminders: 'Reminders', notes: 'Notes' };
 // The status line under the page title: Synced, Syncing, Offline, Waiting or Sync error.
 function syncStatus() {
   if (!hasConnection()) return { cls: '', text: 'On this device' };
@@ -1645,7 +1683,7 @@ function render() {
   const started = performance.now();
   CUR = DB.settings.currency || '₱';
   renderHeader();
-  const v = { home: vHome, records: vRecords, planned: vPlanned, debts: vDebts, stats: vStats, settings: vSettings, receipts: vReceipts, reminders: vReminders }[UI.view];
+  const v = { home: vHome, records: vRecords, planned: vPlanned, debts: vDebts, stats: vStats, settings: vSettings, receipts: vReceipts, reminders: vReminders, notes: vNotes }[UI.view];
   $('#view').innerHTML = v();
   if (UI.view === 'home') fitTileNames();
   if (UI.view === 'records') bindRecords();
@@ -1680,10 +1718,11 @@ ACT.go = t => go(t.dataset.v);
 ACT.syncnow = () => sync(true);
 
 const STAT_TABS = [['balance', 'Balance', 'chart'], ['outlook', 'Outlook', 'eye'], ['cashflow', 'Cash-flow', 'bars'], ['spending', 'Spending', 'pie'], ['credit', 'Credit', 'percent'], ['reports', 'Reports', 'doc'], ['assets', 'Assets', 'trend'], ['breakdown', 'Income & Expense', 'swap'], ['tips', 'Good to know', 'bulb']];
-const NAV = [['home', 'Home', 'home'], ['records', 'Records', 'search'], ['receipts', 'Receipts', 'receipt'], ['reminders', 'Reminders', 'remind'], ['planned', 'Planned', 'clock'], ['debts', 'Debts', 'debt'], ['stats', 'Stats', 'line'], ['settings', 'Settings', 'gear']];
+const NAV = [['home', 'Home', 'home'], ['records', 'Records', 'search'], ['reminders', 'Reminders', 'remind'], ['planned', 'Planned', 'clock'], ['debts', 'Debts', 'debt'], ['stats', 'Stats', 'line'], ['settings', 'Settings', 'gear']];
 function renderNav() {
   const n = dueCount();
-  $('#nav').innerHTML = NAV.map(([v, l, i]) => `<button class="ntile ${UI.view === v ? 'on' : ''}" data-act="go" data-v="${v}">${ic(i, 26)}<span>${l}</span>${v === 'planned' && n ? `<i class="badge">${n}</i>` : ''}</button>`).join('');
+  const on = REM_GROUP.includes(UI.view) ? 'reminders' : UI.view;
+  $('#nav').innerHTML = NAV.map(([v, l, i]) => `<button class="ntile ${on === v ? 'on' : ''}" data-act="go" data-v="${v}">${ic(i, 26)}<span>${l}</span>${v === 'planned' && n ? `<i class="badge">${n}</i>` : ''}</button>`).join('');
 }
 ACT.gostat = t => go('stats', { stat: t.dataset.s });
 
@@ -1999,23 +2038,190 @@ function vReminders() {
   const done = list.filter(x => !x.next).sort((a, b) => String(b.r.due).localeCompare(String(a.r.due)));
   const card = ({ r, next }) => {
     const due = next ? next.due : r.due, d = daysBetween(today(), due), mail = r.channel === 'email';
-    return `<div class="card rem-card${next ? '' : ' done'}">
-     <div class="item" style="border:0;padding-top:0"><div class="dot" style="background:${mail ? 'var(--orange)' : 'var(--blue2)'}">${ic('remind', 22)}</div>
-      <div class="mid"><b style="font-size:calc(18px*var(--fz,1))">${esc(r.title)}</b><small>${esc(remRepeatLabel(r))} · ${esc(remTimingLabel(r))}</small></div>
-      <span class="tag ${mail ? 'or' : ''}" style="flex:none">${mail ? 'Email' : 'App'}</span></div>
+    return foldCard(REM_PREFIX + r.id, `<div class="dot" style="background:${mail ? 'var(--orange)' : 'var(--blue2)'}">${ic('remind', 22)}</div>`, esc(r.title), next ? 'Next alert ' + esc(fmtWhen(next.when)) : 'Finished', `
+     <div class="item" style="border:0;padding:0 0 10px"><div class="mid"><small>${esc(remRepeatLabel(r))} · ${esc(remTimingLabel(r))}</small></div><span class="tag ${mail ? 'or' : ''}" style="flex:none">${mail ? 'Email' : 'App'}</span></div>
      <div class="row" style="margin:2px 0 12px"><div><small>${next ? 'Next due' : 'Last due'}</small><br><b>${fmtD(due)}</b> ${next ? `<small>· ${d === 0 ? 'today' : d > 0 ? 'in ' + daysText(d) : daysText(-d) + ' ago'}</small>` : ''}</div><div style="text-align:right;flex:none"><small>Next alert</small><br>${next ? esc(fmtWhen(next.when)) : 'Finished'}</div></div>
-     ${r.note ? `<small style="display:block;margin:-4px 0 12px">${esc(r.note)}</small>` : ''}
-     <div class="row"><button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div></div>`;
+     ${r.note ? `<small style="display:block;margin:-4px 0 12px">${nl2br(r.note)}</small>` : ''}
+     <div class="row"><button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, next ? 'rem-card' : 'rem-card done');
   };
   const needsPush = upcoming.some(x => x.r.channel !== 'email') && !pushReady();
   const warn = needsPush ? `<div class="banner">${pushSupported() && Notification.permission !== 'denied'
     ? `<b>Notifications are off on this device</b><br>Turn them on to get app reminders here. Until then they come by email.<div class="row"><button class="btn sm" data-act="rempush">Turn on notifications</button></div>`
     : `<b>This device can't show app notifications</b><br>${pushSupported() ? 'Notifications are blocked in the browser settings. ' : ''}App reminders switch to email when they are due.`}</div>` : '';
-  return `<div class="sec"><h2>${upcoming.length ? upcoming.length + ' upcoming' : 'Reminders'}</h2><button class="btn sm pri" data-act="remnew">${ic('plus', 18)}Add reminder</button></div>
+  return `${remTabs()}<div class="sec"><h2>${upcoming.length ? upcoming.length + ' upcoming' : 'Reminders'}</h2><button class="btn sm pri" data-act="remnew">${ic('plus', 18)}Add reminder</button></div>
   <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Sorted by the next alert. Reminders don't add records. Use Planned for payments you want to log.</div>
   ${warn}
   ${upcoming.length ? upcoming.map(card).join('') : `<div class="empty">No upcoming reminders.<br>Add one for a bill, a renewal or anything with a due date.</div>`}
   ${done.length ? `<div class="sec"><h2>Finished</h2></div>${done.map(card).join('')}` : ''}`;
+}
+// Reminders, Receipts and Notes share one tab in the bottom menu, with sub-tabs at the top.
+const REM_GROUP = ['reminders', 'receipts', 'notes'];
+const remTabs = () => `<div class="pad subtabs"><div class="seg">${[['reminders', 'Reminders'], ['receipts', 'Receipts'], ['notes', 'Notes']].map(([v, l]) => `<button type="button" class="${UI.view === v ? 'on' : ''}" data-act="go" data-v="${v}" aria-pressed="${UI.view === v}">${l}</button>`).join('')}</div></div>`;
+
+// Cards that fold: collapsed by default; the ones you open are remembered on this device.
+const openCardsKey = () => devicePrefKey('openCards');
+const openCards = () => new Set(LS.get(openCardsKey(), []));
+function foldCard(key, lead, title, summary, body, cls = '') {
+  const open = openCards().has(key);
+  return `<div class="card fold-card ${cls}${open ? ' open' : ''}">
+   <button type="button" class="fold-hd" data-act="cardfold" data-k="${esc(key)}" aria-expanded="${open}">${lead}<span class="mid"><b>${title}</b><small>${summary}</small></span><span class="fold-arr">${ic('down', 24)}</span></button>
+   <div class="fold-bd">${body}</div></div>`;
+}
+ACT.cardfold = t => {
+  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id)]);
+  const set = new Set([...openCards()].filter(k => live.has(k))), k = t.dataset.k;
+  if (set.has(k)) set.delete(k); else set.add(k);
+  LS.set(openCardsKey(), [...set]);
+  const card = t.closest('.fold-card'); card.classList.toggle('open', set.has(k)); t.setAttribute('aria-expanded', String(set.has(k)));
+};
+
+/* Notes: Settings rows "note:<id>" holding JSON { title, type: text | list | table, text, items: [{ t, d }],
+ * bullets, table, pinned, createdAt, updatedAt }. A table is stored flat: cells joined by a tab,
+ * rows by a line break, so it also pastes straight into a spreadsheet. */
+const NOTE_PREFIX = 'note:';
+const TABLE_COL = '\t', TABLE_ROW = '\n';
+function notesList() {
+  return Object.entries(DB.settings || {}).flatMap(([k, v]) => {
+    if (!k.startsWith(NOTE_PREFIX)) return [];
+    try { const n = JSON.parse(v); return n && typeof n === 'object' ? [{ ...n, id: k.slice(NOTE_PREFIX.length) }] : []; } catch (e) { return []; }
+  });
+}
+const saveNote = n => { const { id, ...rest } = n; setSetting(NOTE_PREFIX + id, JSON.stringify(rest)); };
+const cleanCell = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+const tableToText = grid => grid.map(row => row.map(cleanCell).join(TABLE_COL)).join(TABLE_ROW);
+function textToTable(text) {
+  const rows = String(text || '').split(TABLE_ROW).map(r => r.split(TABLE_COL));
+  const width = Math.max(1, ...rows.map(r => r.length));
+  return rows.map(r => r.concat(Array(width - r.length).fill('')));
+}
+// Drops empty rows and empty right-hand columns; keeps at least one cell.
+function trimTable(grid) {
+  let g = grid.filter(r => r.some(c => c.trim()));
+  if (!g.length) return [['']];
+  let w = Math.max(...g.map(r => r.length));
+  while (w > 1 && g.every(r => !String(r[w - 1] || '').trim())) w--;
+  return g.map(r => r.slice(0, w).concat(Array(Math.max(0, w - r.length)).fill('')));
+}
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+const NOTE_TYPES = [['text', 'Text', 'notes'], ['list', 'List', 'checklist'], ['table', 'Table', 'table']];
+function noteSummary(n) {
+  if (n.type === 'list') { const items = n.items || [], done = items.filter(x => x.d).length; return n.bullets ? 'List · ' + plural(items.length, 'item', 'items') : `List · ${done} of ${items.length} done`; }
+  if (n.type === 'table') { const g = textToTable(n.table); return `Table · ${plural(g.length, 'row', 'rows')} × ${plural(g[0].length, 'column', 'columns')}`; }
+  const first = String(n.text || '').split('\n').find(l => l.trim()) || '';
+  return 'Text' + (first ? ' · ' + esc(first) : '');
+}
+function noteBody(n) {
+  if (n.type === 'list') {
+    const items = n.items || [];
+    if (!items.length) return '<small class="mut">No items.</small>';
+    if (n.bullets) return `<ul class="note-ul">${items.map(x => `<li>${esc(x.t)}</li>`).join('')}</ul>`;
+    return items.map((x, i) => `<label class="note-li${x.d ? ' done' : ''}"><input type="checkbox" class="tick" data-chg="notetick" data-id="${esc(n.id)}" data-i="${i}"${x.d ? ' checked' : ''}><span>${esc(x.t)}</span></label>`).join('');
+  }
+  if (n.type === 'table') {
+    const g = textToTable(n.table);
+    return `<div class="note-tbl"><table>${g.map((r, ri) => `<tr>${r.map(c => ri ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table></div>`;
+  }
+  return `<div class="note-text">${nl2br(n.text)}</div>`;
+}
+function vNotes() {
+  const list = notesList().sort((a, b) => (!!b.pinned - !!a.pinned) || num(b.createdAt) - num(a.createdAt));
+  const icon = t => (NOTE_TYPES.find(x => x[0] === t) || NOTE_TYPES[0])[2];
+  const cards = list.map(n => foldCard(NOTE_PREFIX + n.id, `<div class="dot" style="background:var(--blue2)">${ic(icon(n.type), 22)}</div>`, esc(n.title) + (n.pinned ? `<span class="note-pin" title="Pinned">${ic('pin', 14)}</span>` : ''), noteSummary(n),
+    noteBody(n) + `<div class="row" style="margin-top:12px"><button class="btn sm" data-act="noteedit" data-id="${esc(n.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="notedel" data-id="${esc(n.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, 'note-card')).join('');
+  return `${remTabs()}<div class="sec"><h2>${list.length ? plural(list.length, 'note', 'notes') : 'Notes'}</h2><button class="btn sm pri" data-act="notenew">${ic('plus', 18)}New note</button></div>
+  <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Text, checklists and tables. Tap a note to open it.</div>
+  ${cards || `<div class="empty">No notes yet.<br>Write down account details, price lists, shopping lists or anything else.</div>`}`;
+}
+ACT.notenew = () => noteSheet();
+ACT.noteedit = t => noteSheet(t.dataset.id);
+ACT.notedel = t => {
+  const n = notesList().find(x => x.id === t.dataset.id); if (!n) return;
+  confirmDlg(`Delete the note <b>${esc(n.title)}</b>?`, 'Delete', () => { del('Settings', NOTE_PREFIX + n.id); render(); toast('Note deleted'); });
+};
+CHG.notetick = t => {
+  const n = notesList().find(x => x.id === t.dataset.id); if (!n || !n.items?.[+t.dataset.i]) return;
+  n.items[+t.dataset.i].d = t.checked; n.updatedAt = Date.now(); saveNote(n); render();
+};
+
+function noteSheet(id) {
+  const x = id ? notesList().find(n => n.id === id) : null;
+  const S = { title: x?.title || '', type: x?.type || 'text', text: x?.type === 'text' ? x.text || '' : '', items: x?.type === 'list' ? (x.items || []).map(i => ({ ...i })) : [],
+    bullets: !!x?.bullets, grid: x?.type === 'table' ? textToTable(x.table) : [['', ''], ['', '']], pinned: !!x?.pinned };
+  const body = fld('Title', `<input type="text" id="nt-title" maxlength="80" value="${esc(S.title)}" placeholder="e.g. Grocery prices" autocomplete="off">`)
+    + `<div class="fld"><span>Type</span><div class="seg" id="nt-type">${NOTE_TYPES.map(([t, l, i]) => `<button type="button" data-nt="${t}">${ic(i, 18)}${l}</button>`).join('')}</div></div>
+    <div id="nt-body"></div>
+    <label class="chk"><input type="checkbox" role="switch" id="nt-pin"${S.pinned ? ' checked' : ''}><span>Pin to the top</span></label>`;
+  const d = sheet(x ? 'Edit note' : 'New note', body, `${x ? `<button class="btn danger" id="nt-del" style="flex:none" aria-label="Delete">${ic('del', 18)}</button>` : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="nt-save">${ic('check', 18)}Save</button>`);
+  const g = sel => $(sel, d), box = g('#nt-body');
+  const MAX_ROWS = 200, MAX_COLS = 20;
+  function draw(focus) {
+    g('#nt-type').querySelectorAll('button').forEach(b => { const on = b.dataset.nt === S.type; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    if (S.type === 'text') box.innerHTML = fld('Note', noteArea('id="nt-text" style="min-height:140px"', S.text, 'Write anything'));
+    else if (S.type === 'list') {
+      box.innerHTML = `<div class="fld"><span>Items</span><div id="nt-items">${S.items.map((it, i) => `<div class="note-edit-li">${S.bullets ? '<span class="bul">•</span>' : `<input type="checkbox" class="tick" data-li-done="${i}"${it.d ? ' checked' : ''} aria-label="Done">`}<input type="text" data-li="${i}" value="${esc(it.t)}" placeholder="Item" autocomplete="off"><button type="button" class="hbtn" data-li-del="${i}" aria-label="Remove item">${ic('close', 20)}</button></div>`).join('')}</div>
+        <button type="button" class="btn sm" id="nt-additem">${ic('plus', 18)}Add item</button></div>
+        <label class="chk"><input type="checkbox" role="switch" id="nt-bullets"${S.bullets ? ' checked' : ''}><span>Show as bullets<small>A plain bulleted list, without tick boxes.</small></span></label>`;
+    } else {
+      const cols = S.grid[0].length;
+      box.innerHTML = `<div class="fld"><span>Table</span><div class="note-tbl edit"><table>
+        <tr class="colx"><td></td>${S.grid[0].map((_, c) => `<td><button type="button" class="hbtn" data-col-del="${c}" aria-label="Remove column ${c + 1}"${cols < 2 ? ' disabled' : ''}>${ic('close', 16)}</button></td>`).join('')}</tr>
+        ${S.grid.map((r, ri) => `<tr><td><button type="button" class="hbtn" data-row-del="${ri}" aria-label="Remove row ${ri + 1}"${S.grid.length < 2 ? ' disabled' : ''}>${ic('close', 16)}</button></td>${r.map((c, ci) => `<td><input type="text" data-r="${ri}" data-c="${ci}" value="${esc(c)}" aria-label="Row ${ri + 1}, column ${ci + 1}" autocomplete="off"${ri ? '' : ' class="th"'}></td>`).join('')}</tr>`).join('')}
+        </table></div>
+        <div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="nt-addrow">${ic('plus', 18)}Row</button><button type="button" class="btn sm" id="nt-addcol">${ic('plus', 18)}Column</button></div>
+        <small style="display:block;margin-top:8px">The first row is the header. Empty rows and columns are removed when you save.</small></div>`;
+    }
+    if (focus) { const f = box.querySelector(focus); if (f) f.focus(); }
+  }
+  // Typing updates the draft; structural buttons redraw it.
+  box.addEventListener('input', e => {
+    const t = e.target;
+    if (t.id === 'nt-text') S.text = t.value;
+    else if (t.dataset.li !== undefined) S.items[+t.dataset.li].t = t.value;
+    else if (t.dataset.r !== undefined) S.grid[+t.dataset.r][+t.dataset.c] = t.value;
+  });
+  box.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.liDone !== undefined) S.items[+t.dataset.liDone].d = t.checked;
+    else if (t.id === 'nt-bullets') { S.bullets = t.checked; draw(); }
+  });
+  box.addEventListener('keydown', e => {
+    const t = e.target;
+    if (e.key === 'Enter' && t.dataset.li !== undefined) { e.preventDefault(); const i = +t.dataset.li + 1; S.items.splice(i, 0, { t: '', d: false }); draw(`[data-li="${i}"]`); }
+  });
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'nt-additem') { S.items.push({ t: '', d: false }); draw(`[data-li="${S.items.length - 1}"]`); }
+    else if (b.dataset.liDel !== undefined) { S.items.splice(+b.dataset.liDel, 1); draw(); }
+    else if (b.id === 'nt-addrow') { if (S.grid.length >= MAX_ROWS) return toast(`Tables can have up to ${MAX_ROWS} rows`); S.grid.push(S.grid[0].map(() => '')); draw(`[data-r="${S.grid.length - 1}"][data-c="0"]`); }
+    else if (b.id === 'nt-addcol') { if (S.grid[0].length >= MAX_COLS) return toast(`Tables can have up to ${MAX_COLS} columns`); S.grid.forEach(r => r.push('')); draw(`[data-r="0"][data-c="${S.grid[0].length - 1}"]`); }
+    else if (b.dataset.rowDel !== undefined && S.grid.length > 1) { S.grid.splice(+b.dataset.rowDel, 1); draw(); }
+    else if (b.dataset.colDel !== undefined && S.grid[0].length > 1) { S.grid.forEach(r => r.splice(+b.dataset.colDel, 1)); draw(); }
+  });
+  g('#nt-type').addEventListener('click', e => {
+    const b = e.target.closest('[data-nt]'); if (!b || b.dataset.nt === S.type) return;
+    // Text turns into list items or table rows (and back) so nothing typed is lost.
+    const lines = S.text.split('\n').map(l => l.trim()).filter(Boolean);
+    if (b.dataset.nt === 'list' && !S.items.length && lines.length) S.items = lines.map(t => ({ t, d: false }));
+    if (b.dataset.nt === 'table' && !S.grid.some(r => r.some(c => c.trim())) && lines.length) S.grid = lines.map(l => [l]);
+    if (b.dataset.nt === 'text' && !S.text.trim()) S.text = S.type === 'list' ? S.items.map(i => i.t).filter(Boolean).join('\n') : S.grid.map(r => r.filter(c => c.trim()).join(' ')).filter(Boolean).join('\n');
+    S.type = b.dataset.nt; draw();
+  });
+  draw();
+  if (x) g('#nt-del').onclick = () => { closeLayer(d); ACT.notedel({ dataset: { id: x.id } }); };
+  g('#nt-save').onclick = () => {
+    const items = S.items.map(i => ({ t: i.t.trim(), d: !!i.d })).filter(i => i.t);
+    const grid = trimTable(S.grid), table = tableToText(grid);
+    const empty = S.type === 'text' ? !S.text.trim() : S.type === 'list' ? !items.length : !table.trim();
+    let title = g('#nt-title').value.trim();
+    if (!title && empty) return toast('Write something first');
+    if (!title) title = (S.type === 'text' ? S.text.split('\n').find(l => l.trim()) : S.type === 'list' ? items[0].t : grid[0].find(c => c.trim())).trim().slice(0, 60);
+    const row = { id: x ? x.id : uid(), title, type: S.type, pinned: g('#nt-pin').checked, createdAt: x?.createdAt || Date.now(), updatedAt: Date.now() };
+    if (S.type === 'text') row.text = S.text.replace(/\s+$/, '');
+    else if (S.type === 'list') { row.items = items; row.bullets = S.bullets; }
+    else row.table = table;
+    saveNote(row);
+    closeLayer(d); if (UI.view !== 'notes') go('notes'); else render(); toast('Note saved');
+  };
 }
 ACT.remnew = () => reminderSheet();
 ACT.remedit = t => reminderSheet(t.dataset.id);
@@ -2039,7 +2245,7 @@ function reminderSheet(id) {
        <label class="chk"><input type="checkbox" role="switch" id="rm-onday"${r.onDay ? ' checked' : ''}><span>On the due date</span></label>
        <small>Each alert goes out at the alert time.</small></div>`
     + `<div class="fld"><span>Send it by</span><div class="seg" id="rm-channel"><button type="button" data-ch="push">${ic('bell', 18)}App notification</button><button type="button" data-ch="email">${ic('mail', 18)}Email</button></div><small id="rm-chnote" style="display:block;margin-top:8px"></small></div>`
-    + fld('Note', `<input type="text" id="rm-note" maxlength="200" value="${esc(r.note || '')}" placeholder="Optional" autocomplete="off">`);
+    + fld('Note', noteArea('id="rm-note" maxlength="1000"', r.note, 'Optional'));
   const d = sheet(x ? 'Edit reminder' : 'New reminder', body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="rm-save">${ic('check', 18)}Save</button>`);
   const g = sel => $(sel, d);
   const showChannel = () => {
@@ -2241,7 +2447,7 @@ function rcpList() {
   ${list.length > UI.rcp.limit ? `<div style="text-align:center;padding:10px"><button class="btn" data-act="rcmore">Show more (${list.length - UI.rcp.limit} left)</button></div>` : ''}`;
 }
 function vReceipts() {
-  return `<div class="sec"><h2>Receipts</h2><button class="btn sm pri" data-act="rcnew">${ic('plus', 18)}Add receipt</button></div>
+  return `${remTabs()}<div class="sec"><h2>Receipts</h2><button class="btn sm pri" data-act="rcnew">${ic('plus', 18)}Add receipt</button></div>
   <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-6px 0 4px">Keep a photo of your receipts, search them later and download a copy when you need one.</div>
   <div class="searchbar">${ic('search', 24, 'mut')}<input id="rcq" type="text" data-sug="rsearch" placeholder="Search store, note, amount, date…" value="${esc(UI.rcp.q)}" autocomplete="off"></div>
   ${periodUI('rcp')}<div id="rcplist">${rcpList()}</div>`;
@@ -2481,6 +2687,12 @@ const accOpts = (sel, exclude) => DB.accounts.filter(a => a.id !== exclude && (!
 const catOpts = (type, sel, allowNew) => `<option value="">Select category</option>` + userCats(type).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + (allowNew ? `<option value="__new">＋ New category…</option>` : '');
 const subsOf = catId => DB.subcategories.filter(s => s.categoryId === catId).sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
 const subOpts = (catId, sel, allowNew) => `<option value="">None</option>` + subsOf(catId).map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('') + (allowNew && catId ? `<option value="__new">＋ New sub category…</option>` : '');
+// A note field: a multi-line box that grows with its text (field-sizing where supported, script elsewhere).
+const noteArea = (attrs, value, placeholder) => `<textarea class="note-ta" rows="2" ${attrs} placeholder="${esc(placeholder)}" autocomplete="off">${esc(value || '')}</textarea>`;
+const nl2br = v => esc(v).replace(/\n/g, '<br>');
+function growNote(t) { if (!t || CSS.supports?.('field-sizing', 'content')) return; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, innerHeight * .4) + 'px'; }
+document.addEventListener('input', e => { if (e.target.matches?.('textarea.note-ta')) growNote(e.target); });
+document.addEventListener('focusin', e => { if (e.target.matches?.('textarea.note-ta')) growNote(e.target); });
 const fld = (label, inner, req) => `<label class="fld"><span>${label}${req ? ' <i>*</i>' : ''}</span>${inner}</label>`;
 function accountSortField() {
   const mode = accountSort();
@@ -2578,18 +2790,18 @@ function renderForm() {
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`)
       + `<div class="fld"><span>Expiry date (optional)</span><div class="row"><input type="date" id="f-exp" value="${esc(F.expiryDate || '')}"><button type="button" class="btn sm" style="flex:none" data-act="expclear">Clear</button></div><small style="display:block;margin-top:5px">You will get a reminder on the Home screen 30 days before.</small></div>`
       + `<div class="fld"><span>Item picture (optional)</span><label class="filebtn" for="f-img">${ic('camera', 24)}Take or choose a picture</label><input type="file" id="f-img" accept="image\x2f*" hidden><div id="f-imgwrap"></div></div>`
-      + fld('Note', `<input type="text" id="f-note" data-sug="note" value="${esc(F.note)}" placeholder="Optional" autocomplete="off">`);
+      + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   } else if (t === 'income') {
     h = fld('Deposit to account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
       + `<div class="two">${fld('Source name', `<select id="f-cat">${catOpts('income', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)
       + `<div class="fld"><span>Received from (optional)</span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" autocomplete="off"><div class="sug"></div></div></div>`
-      + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', `<input type="text" id="f-note" data-sug="note" value="${esc(F.note)}" placeholder="Optional" autocomplete="off">`);
+      + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   } else {
     h = fld('From account', `<select id="f-acc">${accOpts(F.accountId)}</select>`, 1) + fld('To account', `<select id="f-to">${accOpts(F.toAccountId)}</select>`, 1)
       + fld('Amount', `<input type="number" id="f-amount" data-sug="trfamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)
       + `<div class="mut" style="font-size:calc(13.5px*var(--fz,1));margin:-4px 0 14px">Tip: transferring to a credit card pays down what you owe. Transferring from one card to another moves the balance.</div>`
-      + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', `<input type="text" id="f-note" data-sug="note" value="${esc(F.note)}" placeholder="Optional" autocomplete="off">`);
+      + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   }
   h += reportExclusionField(F);
   if (!F.edit) h += `<button type="button" class="btn full" data-act="tplsave" style="margin-top:4px">${ic('plus', 18)}Save as template</button>`;
@@ -2790,7 +3002,7 @@ function recDetail(id) {
   if (r.type === 'transfer') add('To', accTag(r.toAccountId));
   if (r.type === 'expense') add('Quantity', `${r.qty} × ${fmt(r.unitAmount)}`);
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
-  add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', esc(r.note));
+  add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', nl2br(r.note));
   const body = `${r.image ? `<img src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;margin-bottom:12px" alt="">` : ''}
    <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
@@ -2941,7 +3153,7 @@ function planFields() {
     + fld('Repeat', `<select data-ps="repeat">${Object.entries(REPEATS).map(([k, l]) => `<option value="${k}" ${T.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
   if (T.repeat === 'custom') h += fld('Repeat every how many days?', `<input type="number" data-ps="customDays" data-sug="days" inputmode="numeric" min="1" step="1" value="${esc(T.customDays)}">`);
   return h + `<label class="chk"><input type="checkbox" role="switch" data-ps="autoConfirm" ${T.autoConfirm ? 'checked' : ''}><div>Auto confirm<small>When due, it is added to your records automatically. Leave it off to confirm each ${tr ? 'transfer' : 'payment'} yourself.</small></div></label>`
-    + fld('Note', `<input type="text" data-ps="note" data-sug="note" value="${esc(T.note)}" placeholder="Optional" autocomplete="off">`);
+    + fld('Note', noteArea('data-ps="note" data-sug="note"', T.note, 'Optional'));
 }
 function planSheet(id) {
   const p = id ? DB.planned.find(x => x.id === id) : null;
@@ -2993,7 +3205,7 @@ function debtSheet(id, o = {}) {
   const body = `<datalist id="dl-people">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>`
     + fld('Type', `<select id="d-dir" ${x || addOn ? 'disabled' : ''}><option value="owe" ${dir === 'owe' ? 'selected' : ''}>I owe someone (I borrowed)</option><option value="lent" ${dir === 'lent' ? 'selected' : ''}>Someone owes me (I lent)</option></select>`)
     + fld(addOn ? 'Adding another debt for' : 'Person / company', `<input type="text" id="d-person" data-sug="person" value="${esc(x ? x.person : (o.person || ''))}" ${addOn ? 'readonly' : ''} placeholder="Pick an existing name or type a new one" autocomplete="off">`, 1)
-    + fld('Reason (what is this debt for?)', `<input type="text" id="d-note" data-sug="reason" value="${esc(x ? x.note : '')}" placeholder="e.g. Tuition, lunch, repair" autocomplete="off">`)
+    + fld('Reason (what is this debt for?)', noteArea('id="d-note" data-sug="reason"', x ? x.note : '', 'e.g. Tuition, lunch, repair'))
     + fld('Amount', `<input type="number" id="d-amt" data-sug="damt" inputmode="decimal" step="any" min="0" value="${x ? x.amount : ''}" placeholder="0.00">`, 1)
     + `<div class="two">${fld('Date', `<input type="date" id="d-date" value="${x ? x.date : today()}">`)}${fld('Due date (optional)', `<input type="date" id="d-due" value="${x ? x.dueDate : ''}">`)}</div>`
     + (x ? `<label class="chk"><input type="checkbox" role="switch" id="d-settled" ${x.status === 'settled' ? 'checked' : ''}><div>Mark as settled</div></label>`
@@ -3093,7 +3305,7 @@ function tplFields() {
   else h += fld('From account', `<select data-ts="accountId">${A(T.accountId, 'Use the selected / default account')}</select>`)
     + fld('To account', `<select data-ts="toAccountId">${A(T.toAccountId, 'Choose each time')}</select>`)
     + fld('Amount', `<input type="number" data-ts="amount" data-sug="trfamt" inputmode="decimal" step="any" min="0" value="${esc(T.amount)}">`);
-  return h + fld('Note', `<input type="text" data-ts="note" data-sug="note" value="${esc(T.note)}" placeholder="Optional">`);
+  return h + fld('Note', noteArea('data-ts="note" data-sug="note"', T.note, 'Optional'));
 }
 function templateSheet(id, seed) {
   const t = id ? DB.templates.find(x => x.id === id) : null;
@@ -3146,7 +3358,7 @@ function receiptSheet(id, seed) {
   const body = `<div class="fld"><span>Receipt picture <i>*</i></span><label class="filebtn" for="rc-img">${ic('camera', 24)}Take or choose a photo</label><input type="file" id="rc-img" accept="image\x2f*" hidden><div id="rc-prev"></div></div>`
     + fld('Store or title', `<input type="text" id="rc-title" data-sug="rtitle" value="${esc(RS.title)}" placeholder="e.g. SM Supermarket" autocomplete="off">`, 1)
     + `<div class="two">${fld('Date', `<input type="date" id="rc-date" value="${esc(RS.date)}">`)}${fld('Total amount', `<input type="number" id="rc-amt" inputmode="decimal" step="any" min="0" value="${esc(RS.amount)}" placeholder="Optional">`)}</div>`
-    + fld('Note', `<input type="text" id="rc-note" data-sug="note" value="${esc(RS.note)}" placeholder="Optional, e.g. what was bought" autocomplete="off">`)
+    + fld('Note', noteArea('id="rc-note" data-sug="note"', RS.note, 'Optional, e.g. what was bought'))
     + (RS.recordId && DB.records.find(r => r.id === RS.recordId) ? `<small>Linked to the record “${esc(DB.records.find(r => r.id === RS.recordId).item || 'record')}”.</small>` : '');
   const d = sheet(x ? 'Edit receipt' : 'Add receipt', body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="rc-save">Save</button>`);
   const prev = () => { $('#rc-prev', d).innerHTML = RS.image ? `<div class="imgprev" style="max-width:260px"><img src="${esc(thumb(RS.image, 800))}" alt=""><button type="button" id="rc-rm">${ic('close', 18)}</button></div>` : ''; const rm = $('#rc-rm', d); if (rm) rm.onclick = () => { RS.image = ''; prev(); }; };
@@ -3165,7 +3377,7 @@ function receiptDetail(id) {
   const body = `${r.image ? `<img src="${esc(thumb(r.image, 1600))}" data-act="imgview" data-src="${esc(thumb(r.image, 2000))}" style="width:100%;max-height:52vh;object-fit:contain;background:#000;border-radius:14px;margin-bottom:12px" alt="">` : ''}
    <div style="text-align:center;margin:2px 0 8px"><b style="font-size:calc(21px*var(--fz,1));font-weight:500">${esc(r.title)}</b>${num(r.amount) ? `<br><b style="font-size:calc(28px*var(--fz,1))">${fmt(r.amount)}</b>` : ''}</div>
    <div class="subrow" style="padding-left:0"><span class="mut">Date</span><span>${fmtD(r.date)}</span></div>
-   ${r.note ? `<div class="subrow" style="padding-left:0"><span class="mut">Note</span><span style="text-align:right;max-width:65%">${esc(r.note)}</span></div>` : ''}
+   ${r.note ? `<div class="subrow" style="padding-left:0"><span class="mut">Note</span><span style="text-align:right;max-width:65%">${nl2br(r.note)}</span></div>` : ''}
    ${rec ? `<div class="subrow" style="padding-left:0"><span class="mut">Linked record</span><button class="link" style="font-size:calc(15px*var(--fz,1))" id="rcd-rec">${esc(rec.item || catName(rec))} · ${fmt(rec.amount)}</button></div>` : ''}`;
   const d = sheet('Receipt', body, `<button class="btn danger" id="rcd-del" style="flex:none" title="Delete">${ic('del', 18)}</button><button class="btn" id="rcd-edit">${ic('edit', 18)}Edit</button><button class="btn pri" id="rcd-dl">${ic('download', 18)}Download</button>`);
   $('#rcd-dl', d).onclick = () => downloadReceipt(r);
@@ -3233,7 +3445,7 @@ function sugShow(inp) {
   SB.style.top = (innerHeight - r.bottom < h + 12 && r.top > h + 12) ? (r.top - h - 4) + 'px' : (r.bottom + 4) + 'px';
   SB.className = 'on';
 }
-const isSugInput = e => e.target && e.target.matches && e.target.matches('input[data-sug]');
+const isSugInput = e => e.target && e.target.matches && e.target.matches('input[data-sug],textarea[data-sug]');
 document.addEventListener('focusin', e => { if (isSugInput(e)) sugShow(e.target); });
 document.addEventListener('input', e => { if (isSugInput(e)) sugShow(e.target); });
 document.addEventListener('focusout', e => { if (isSugInput(e)) setTimeout(() => { if (sugFor === e.target) sugHide(); }, 160); });
