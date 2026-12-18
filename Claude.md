@@ -36,7 +36,7 @@ Reminders set to **App notification** are shown by the device while the app is o
 
 The app is one file, [index.html](apps-script/index.html). GitHub Pages serves it at `/home/`, and the Apps Script web app serves it as well. [sw.js](sw.js) caches it for offline use.
 
-- **Bottom menu:** Home, Records, Reminders, Planned, Debts, Stats, Settings. The Reminders tab has three sub-tabs: Reminders, Receipts and Notes (the views `reminders`, `receipts` and `notes`).
+- **Bottom menu:** Home, Records, Reminders, Planned, Debts, Stats, Settings. The tiles share the full width evenly however many there are (`grid-auto-flow:column`), so adding or removing a tab never leaves a gap. The Reminders tab has three sub-tabs: Reminders, Receipts and Notes (the views `reminders`, `receipts` and `notes`).
 - **Reminders and notes** are stored as rows in the `Settings` tab, so they sync without a Sheet schema change. Each row's value is JSON.
   - `rem:<id>`: `{ title, note, due, time, repeat, every, before, onDay, channel, active, createdAt, updatedAt }`.
   - `note:<id>`: `{ title, type: text | list | table, text, items: [{ t, d }], bullets, table, pinned, createdAt, updatedAt }`.
