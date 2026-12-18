@@ -1072,8 +1072,10 @@ function sortAccounts(accounts, b, mode = accountSort()) {
   });
 }
 // Transfers only move money between your own accounts, so they never count in stats or reports.
-// Transfers and balance adjustments never count in stats or reports.
-const excludedFromReport = r => r.type === 'transfer' || r.type === 'adjust' || r.excludeFromReport === true;
+// Transfers, balance adjustments and income on a credit card (a card payment) never count in
+// stats or reports. Card income is decided from the record's current account, not a stored flag.
+const isCardIncome = r => r.type === 'income' && isCredit(accById(r.accountId));
+const excludedFromReport = r => r.type === 'transfer' || r.type === 'adjust' || isCardIncome(r) || r.excludeFromReport === true;
 // The stored flag alone (what the Sheet's excludeFromReport column holds).
 const reportFlagged = r => r.excludeFromReport === true;
 // Older transfers and balance adjustments, and ones added on devices without this rule, get the
@@ -2731,6 +2733,7 @@ function accountSortField() {
 function reportExclusionField(r) {
   if (r.type === 'transfer') return `<label class="chk report-exclusion"><input type="checkbox" role="switch" checked disabled><span>Exclude from Financial Report<small>Transfers are always left out of stats and reports. They still move money between your accounts.</small></span></label>`;
   if (r.type === 'adjust') return `<label class="chk report-exclusion"><input type="checkbox" role="switch" checked disabled><span>Exclude from Financial Report<small>Balance adjustments are always left out of stats and reports. They still correct the account balance.</small></span></label>`;
+  if (isCardIncome(r)) return `<label class="chk report-exclusion"><input type="checkbox" role="switch" checked disabled><span>Exclude from Financial Report<small>Income on a credit card is a card payment, so it is always left out of stats and reports. It still lowers the card balance.</small></span></label>`;
   const supported = canSetReportExclusion();
   return `<label class="chk report-exclusion"><input type="checkbox" role="switch" id="f-report-exclusion"${excludedFromReport(r) ? ' checked' : ''}${supported ? '' : ' disabled'}><span>Exclude from Financial Report<small>${supported ? 'The entry stays in Records and still affects your account balance.' : reportExclusionUpgrade}</small></span></label>`;
 }
@@ -2787,12 +2790,22 @@ function defaultAccount() {
   if (UI.selAcc && accById(UI.selAcc) && !accById(UI.selAcc).archived) return UI.selAcc;
   const a = activeAccounts(); return (a.find(x => /^cash$/i.test(x.name)) || a.find(x => x.type === 'cash') || a[0] || {}).id || '';
 }
+// Copy an expense into a new income form on a different account, e.g. a card bill paid from a
+// bank account and the matching repayment on the card. Nothing is saved until the person saves.
+function copyToIncome(r, amount) {
+  const from = accById(r.accountId), others = activeAccounts().filter(a => a.id !== r.accountId);
+  if (!others.length) return toast('Add another account first');
+  const to = (!isCredit(from) && others.find(isCredit)) || others[0];
+  const note = [r.item && r.item.trim(), r.note].filter(Boolean).join('\n');
+  openRecord({ type: 'income', accountId: to.id, copy: { amount: amount || num(r.amount), date: r.date, payee: r.payee || '', note } });
+}
 function openRecord(o = {}) {
   const found = o.id && DB.records.find(r => r.id === o.id);
   const parts = found ? splitPartsOf(found) : [], ex = parts.length > 1 ? parts[0] : found;
   if (ex && ex.type === 'adjust') return accountSheet(ex.accountId);
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
+  if (!ex && o.copy) Object.assign(F, o.copy);
   F.splitOn = parts.length > 1;
   F.split = F.splitOn ? parts.map(r => ({ accountId: r.accountId, amount: num(r.amount) })) : [];
   F.initialReportExclusion = reportFlagged(F);
@@ -2899,8 +2912,9 @@ function bindForm() {
     rows.addEventListener('input', read); rows.addEventListener('change', read);
     rows.querySelectorAll('select').forEach(el => { el.style.borderLeft = '6px solid ' + accColor(el.value); });
   }
-  const reportFlag = g('f-report-exclusion');
-  if (reportFlag) reportFlag.addEventListener('change', () => { F.excludeFromReport = reportFlag.checked; });
+  const bindReport = () => { const rf = g('f-report-exclusion'); if (rf) rf.addEventListener('change', () => { F.excludeFromReport = rf.checked; }); };
+  bindReport();
+  if (F.type === 'income') g('f-acc')?.addEventListener('change', e => { F.accountId = e.target.value; const box = FL.querySelector('.report-exclusion'); if (box) { box.outerHTML = reportExclusionField(F); bindReport(); } });
   [['f-acc'], ['f-to']].forEach(([id]) => { const e = g(id); if (e) { const tint = () => { e.style.borderLeft = '6px solid ' + accColor(e.value); }; tint(); e.addEventListener('change', tint); } });
   const c = g('f-cat'), s = g('f-sub');
   if (c) c.addEventListener('change', () => {
@@ -3037,7 +3051,7 @@ function recDetail(id) {
   const body = `${r.image ? `<img src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;margin-bottom:12px" alt="">` : ''}
    <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
-  const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
+  const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button>${r.type === 'expense' ? `<button class="btn" id="rd-copyinc">${ic('copy', 18)}Copy to income</button>` : ''}<button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
   const saveReport = $('#rd-save-report', d);
   if (saveReport) saveReport.onclick = () => {
     const current = DB.records.find(record => record.id === id);
@@ -3054,6 +3068,7 @@ function recDetail(id) {
     render(); toast(payment ? 'Payment deleted · debt updated' : 'Deleted');
   }); };
   const e = $('#rd-edit', d); if (e) e.onclick = () => { closeLayer(d); openRecord({ id: r.id }); };
+  const ci = $('#rd-copyinc', d); if (ci) ci.onclick = () => { closeLayer(d); copyToIncome(r, shownAmount); };
 }
 
 function accountSheet(id) {
