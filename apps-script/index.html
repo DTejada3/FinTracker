@@ -1072,13 +1072,15 @@ function sortAccounts(accounts, b, mode = accountSort()) {
   });
 }
 // Transfers only move money between your own accounts, so they never count in stats or reports.
-const excludedFromReport = r => r.type === 'transfer' || r.excludeFromReport === true;
+// Transfers and balance adjustments never count in stats or reports.
+const excludedFromReport = r => r.type === 'transfer' || r.type === 'adjust' || r.excludeFromReport === true;
 // The stored flag alone (what the Sheet's excludeFromReport column holds).
 const reportFlagged = r => r.excludeFromReport === true;
-// Older transfers, and transfers added on devices without this rule, get the stored flag on sync.
+// Older transfers and balance adjustments, and ones added on devices without this rule, get the
+// stored flag on sync.
 function excludeTransfers() {
   if (!canSetReportExclusion()) return;
-  DB.records.filter(r => r.type === 'transfer' && !reportFlagged(r)).forEach(r => up('Records', { ...r, excludeFromReport: true }));
+  DB.records.filter(r => (r.type === 'transfer' || r.type === 'adjust') && !reportFlagged(r)).forEach(r => up('Records', { ...r, excludeFromReport: true }));
 }
 const PALETTE = ['#5aabf5', '#46c38b', '#f2a03d', '#ef6b6b', '#a98bf0', '#f06fb0', '#35c2d1', '#c7d15a', '#8aa0b8', '#e08c5a'];
 const colorFor = id => { let h = 0; for (const c of String(id || 'x')) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
@@ -1779,7 +1781,7 @@ function recRow(r) {
   }
   const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" alt=""></div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
   const badge = (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
-    + (excludedFromReport(r) && r.type !== 'transfer' ? '<span class="report-badge">Excluded from report</span>' : '');
+    + (excludedFromReport(r) && r.type !== 'transfer' && r.type !== 'adjust' ? '<span class="report-badge">Excluded from report</span>' : '');
   return `<div class="item coded" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${esc(title)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div></div>`;
 }
 const sortRecs = a => a.sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt)));
@@ -2728,6 +2730,7 @@ function accountSortField() {
 }
 function reportExclusionField(r) {
   if (r.type === 'transfer') return `<label class="chk report-exclusion"><input type="checkbox" role="switch" checked disabled><span>Exclude from Financial Report<small>Transfers are always left out of stats and reports. They still move money between your accounts.</small></span></label>`;
+  if (r.type === 'adjust') return `<label class="chk report-exclusion"><input type="checkbox" role="switch" checked disabled><span>Exclude from Financial Report<small>Balance adjustments are always left out of stats and reports. They still correct the account balance.</small></span></label>`;
   const supported = canSetReportExclusion();
   return `<label class="chk report-exclusion"><input type="checkbox" role="switch" id="f-report-exclusion"${excludedFromReport(r) ? ' checked' : ''}${supported ? '' : ' disabled'}><span>Exclude from Financial Report<small>${supported ? 'The entry stays in Records and still affects your account balance.' : reportExclusionUpgrade}</small></span></label>`;
 }
@@ -3034,7 +3037,7 @@ function recDetail(id) {
   const body = `${r.image ? `<img src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;margin-bottom:12px" alt="">` : ''}
    <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
-  const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" id="rd-save-report"${canSetReportExclusion() ? '' : ' disabled'}>Save</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
+  const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
   const saveReport = $('#rd-save-report', d);
   if (saveReport) saveReport.onclick = () => {
     const current = DB.records.find(record => record.id === id);
@@ -3064,7 +3067,7 @@ function accountSheet(id) {
     + `<div class="two">${fld('Temporary credit limit', `<input type="number" id="a-tlim" inputmode="decimal" step="any" min="0" value="${tempOn ? num(a.tempLimit) : ''}" placeholder="Optional">`)}${fld('Expires in (days)', `<input type="number" id="a-tdays" inputmode="numeric" step="1" min="1" value="${tempOn ? tempLimitDays(a) : ''}" placeholder="e.g. 50">`)}</div>`
     + `<div class="mut" id="a-tnote" style="font-size:calc(13px*var(--fz,1));margin:-8px 0 12px"></div></div>`
     + fld(`<span id="a-ilbl">${acctInitLabel(type, !!a)}</span>`, `<input type="number" id="a-init" inputmode="decimal" step="any" value="${a ? r2(cur) : ''}" placeholder="0.00">`)
-    + (a ? `<div class="mut" style="font-size:calc(13px*var(--fz,1));margin:-8px 0 12px">Changing this value creates a “Balance adjustment” record so your history stays intact.</div><div id="a-report-option" hidden>${reportExclusionField({})}</div>` : '')
+    + (a ? `<div class="mut" style="font-size:calc(13px*var(--fz,1));margin:-8px 0 12px">Changing this value creates a “Balance adjustment” record so your history stays intact.</div><div id="a-report-option" hidden>${reportExclusionField({ type: 'adjust' })}</div>` : '')
     + `<label class="chk"><input type="checkbox" role="switch" id="a-exc" ${a && a.excluded ? 'checked' : ''}><div>Exclude from totals<small>Hidden from “All non-excluded” and “Total owed”.</small></div></label>`;
   const d = sheet(a ? 'Edit account' : 'New account', body, `${a ? `<button class="btn danger" id="a-del" style="flex:none">${ic('del', 18)}</button>` : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="a-save">Save</button>`);
   if (a) {
@@ -3098,12 +3101,10 @@ function accountSheet(id) {
       up('Accounts', { id: uid(), name, type: t, initial: v, creditLimit: c ? limit : 0, ...temp, excluded: exc, order: Math.max(-1, ...DB.accounts.map(x => x.order || 0)) + 1, archived: false, createdAt: new Date().toISOString(), color: selColor });
     } else {
       const delta = r2(v - r2(cur));
-      const excludeFromReport = delta !== 0 && $('#f-report-exclusion', d).checked;
-      if (excludeFromReport && !canSetReportExclusion()) return toast(reportExclusionUpgrade);
       up('Accounts', { ...a, name, creditLimit: c ? limit : 0, ...temp, excluded: exc, color: selColor });
       if (delta !== 0) {
         const record = { id: uid(), date: today(), type: 'adjust', accountId: a.id, toAccountId: '', qty: 1, item: 'Balance adjustment', categoryId: '', subCategoryId: '', unitAmount: 0, amount: c ? -delta : delta, payee: '', note: `Set from ${fmtRaw(r2(cur))} to ${fmtRaw(v)}`, image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString() };
-        if (excludeFromReport) record.excludeFromReport = true;
+        if (canSetReportExclusion()) record.excludeFromReport = true;
         up('Records', record);
       }
     }
@@ -3566,10 +3567,12 @@ ACT.statsel = t => go('stats', { stat: t.dataset.s });
 function sBalance() {
   const rg = periodRange(UI.periods.stats);
   const accs = activeAccounts().filter(a => !a.excluded), ids = new Set(accs.map(a => a.id));
-  const base = accs.reduce((s, a) => s + (isCredit(a) ? -num(a.initial) : num(a.initial)), 0), evs = [];
+  // Balance adjustments are corrections, not money moving on a day: they count toward the
+  // starting balance, so the line has no jump and still ends at the real balance.
+  let base = accs.reduce((s, a) => s + (isCredit(a) ? -num(a.initial) : num(a.initial)), 0); const evs = [];
   DB.records.forEach(r => {
     const am = num(r.amount); let d = 0;
-    if (r.type === 'income' && ids.has(r.accountId)) d = am; else if (r.type === 'expense' && ids.has(r.accountId)) d = -am; else if (r.type === 'adjust' && ids.has(r.accountId)) d = am;
+    if (r.type === 'income' && ids.has(r.accountId)) d = am; else if (r.type === 'expense' && ids.has(r.accountId)) d = -am; else if (r.type === 'adjust') { if (ids.has(r.accountId)) base += am; }
     else if (r.type === 'transfer') { if (ids.has(r.accountId)) d -= am; if (ids.has(r.toAccountId)) d += am; }
     if (d) evs.push([r.date, d]);
   });
