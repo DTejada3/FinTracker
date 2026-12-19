@@ -509,6 +509,15 @@ b,strong{font-weight:700}
 /* Press and hold an account tile to open its details. */
 .achip[data-act="selacc"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;transition:transform .15s ease}
 .achip.holding{transform:scale(.96)}
+/* A selected credit card's tile holds its "Make a payment" button. The button sits over the tile
+   rather than inside its <button>, so tapping it never toggles the selection. */
+.atile{position:relative;display:grid;container-type:inline-size}
+.achip.paysp{padding-bottom:54px}
+.tpay{position:absolute;left:9px;right:7px;bottom:8px;min-height:40px;border:0;border-radius:10px;background:#fff;color:#1D4ED8;font-weight:700;font-size:calc(14px*var(--fz,1));display:flex;align-items:center;justify-content:center;gap:6px;padding:0 6px;white-space:nowrap;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,.25)}
+.tpay .ic{flex:none}
+.tpay:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.tpay .tps{display:none}
+@container (max-width:160px){.tpay .tpl{display:none}.tpay .tps{display:inline}}
 .banner{background:#EFF6FF;border-color:#BFDBFE;color:var(--txt)}
 .dot{background:#64748B;text-shadow:0 1px 2px rgba(15,23,42,.55)}
 .amt{font-weight:700}
@@ -1847,7 +1856,9 @@ function vHome() {
   const chips = accs.map(a => {
     const cr = isCredit(a), owed = -b[a.id];
     const temp = cr && tempLimitOn(a);
-    return `<button class="achip ${cr ? 'cc' : ''} ${a.id === UI.selAcc ? 'sel' : ''} ${a.excluded ? 'exc' : ''}" data-act="selacc" data-id="${esc(a.id)}" style="--ac:${accColor(a.id)}"${temp ? ` title="${esc(tempLimitNote(a))}"` : ''}><div class="an">${ic(typeIcon(a.type), 18)}<span>${esc(a.name)}</span></div><div class="av">${cr ? `${fmt(owed)}<small>/ ${fmt0(cardLimit(a))}</small>` : fmt(b[a.id])}</div>${temp ? `<span class="tmpb" aria-label="${esc(tempLimitNote(a))}">Incl. temp · ${tempLimitDays(a)}d</span>` : ''}</button>`;
+    const pay = cr && a.id === UI.selAcc;
+    const tile = `<button class="achip ${cr ? 'cc' : ''} ${a.id === UI.selAcc ? 'sel' : ''} ${a.excluded ? 'exc' : ''} ${pay ? 'paysp' : ''}" data-act="selacc" data-id="${esc(a.id)}" style="--ac:${accColor(a.id)}"${temp ? ` title="${esc(tempLimitNote(a))}"` : ''}><div class="an">${ic(typeIcon(a.type), 18)}<span>${esc(a.name)}</span></div><div class="av">${cr ? `${fmt(owed)}<small>/ ${fmt0(cardLimit(a))}</small>` : fmt(b[a.id])}</div>${temp ? `<span class="tmpb" aria-label="${esc(tempLimitNote(a))}">Incl. temp · ${tempLimitDays(a)}d</span>` : ''}</button>`;
+    return pay ? `<div class="atile">${tile}<button type="button" class="tpay" data-act="cardpay" data-id="${esc(a.id)}" aria-label="Make a payment to ${esc(a.name)}">${ic('card', 18)}<span class="tpl">Make a payment</span><span class="tps">Pay</span></button></div>` : tile;
   }).join('');
   let selTop;
   if (sel) {
@@ -1865,7 +1876,6 @@ function vHome() {
    <div class="sumgrid"><div><span class="lbl">All non-excluded</span><b>${fmt(T.all)}</b></div><div><span class="lbl">Total owed</span><b class="${T.owed > 0 ? 'neg' : ''}">${fmt(T.owed)}</b></div><div><span class="lbl">Net after owed</span><b class="${T.net < 0 ? 'neg' : ''}">${fmt(T.net)}</b></div></div></div>
   <div style="text-align:center;padding:14px 0 6px;min-height:46px">${sel ? `<button class="link" data-act="clearsel">Clear selection (show all)</button>` : ''}</div>
   <div class="row pad" style="padding-bottom:8px"><button class="pillbtn" data-act="accdetail">Account Detail</button><button class="pillbtn" data-act="recfor">${ic('list', 22, '')}Records</button></div>
-  ${sel && isCredit(sel) ? `<div class="pad" style="padding-bottom:8px"><button class="btn pri cardpay" style="width:100%" data-act="cardpay" data-id="${esc(sel.id)}">${ic('card', 20)}Make a payment</button></div>` : ''}
   <div class="chips" style="margin-top:12px">
    <button class="chip" data-act="go" data-v="planned">${ic('clock', 24, 'or')}Planned payments${dueCount() ? `<span class="badge">${dueCount()}</span>` : ''}</button>
    <button class="chip" data-act="go" data-v="debts">${ic('debt', 24, 'rd')}Debts</button>
