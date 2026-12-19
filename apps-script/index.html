@@ -739,6 +739,21 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .fold-card.done .fold-hd{opacity:.62}
 .fold-card.rem-card.due{border-color:#f43f5e}
 .subtabs .badge{position:static;display:inline-grid;margin-left:6px;border:0;vertical-align:1px}
+.subtabs .subseg{margin-top:8px;background:none;border:0;padding:0;gap:8px}
+.subtabs .subseg button{border:1px solid var(--line,#334155);border-radius:10px;min-height:36px;font-size:calc(14px*var(--fz,1))}
+.bday-av{background:#db2777;font-size:calc(16px*var(--fz,1))}.bday-av img{width:100%;height:100%;object-fit:cover;display:block}
+.bday-av.md{width:56px;height:56px}.bday-av.lg{width:120px;height:120px;font-size:calc(36px*var(--fz,1))}
+.bday-photo{display:flex;justify-content:center;margin:2px 0 10px}
+.bday-note{margin-top:10px}.bday-note div{margin-top:4px}
+.bday-date{display:grid;grid-template-columns:1.4fr 1fr 1.1fr;gap:8px}.bday-date .fld{margin-bottom:4px}
+.bday-hint{display:block;min-height:1.4em;margin:0 0 12px;color:var(--blue2,#2563eb)}
+.bday-pick{display:flex;align-items:center;gap:12px}.bday-pick .filebtn{flex:1}
+.bday-crop{display:grid;justify-items:center;gap:8px;margin-top:10px}.bday-crop[hidden]{display:none}
+.bday-crop .row{width:min(240px,70vw)}.bday-crop .row .btn{flex:1;white-space:nowrap}#bd-rmimg[hidden]{display:none}
+.bday-frame{position:relative;width:min(240px,70vw);aspect-ratio:1;border-radius:16px;overflow:hidden;background:#000;touch-action:none;cursor:grab}
+.bday-frame canvas{width:100%;height:100%;display:block}
+.bday-frame::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 999px rgba(0,0,0,.55);border:2px solid rgba(255,255,255,.7);pointer-events:none}
+.bday-zoom{display:flex;align-items:center;gap:8px;width:min(240px,70vw);font-size:calc(13px*var(--fz,1))}.bday-zoom input{flex:1}
 .note-pin{display:inline-grid;margin-left:6px;color:var(--mut);vertical-align:-1px}
 .note-text{line-height:1.5;overflow-wrap:anywhere}
 .note-ul{margin:0;padding-left:22px;line-height:1.7}
@@ -1664,7 +1679,7 @@ ACT.pmode = t => { pOf(t).mode = t.dataset.m; render(); };
 ACT.pnav = t => { const p = pOf(t), d = +t.dataset.d; if (p.mode === 'year') p.year += d; else { p.month += d; if (p.month < 0) { p.month = 11; p.year--; } if (p.month > 11) { p.month = 0; p.year++; } } render(); };
 CHG.pdate = t => { pOf(t)[t.dataset.f] = t.value; render(); };
 
-const TITLES = { home: 'Home', records: 'Records', planned: 'Planned payments', debts: 'Debts', stats: 'Statistics', settings: 'Settings', receipts: 'Receipts', reminders: 'Reminders', notes: 'Notes' };
+const TITLES = { home: 'Home', records: 'Records', planned: 'Planned payments', debts: 'Debts', stats: 'Statistics', settings: 'Settings', receipts: 'Receipts', reminders: 'Reminders', birthdays: 'Birthdays', notes: 'Notes' };
 // The status line under the page title: Synced, Syncing, Offline, Waiting or Sync error.
 function syncStatus() {
   if (!hasConnection()) return { cls: '', text: 'On this device' };
@@ -1718,7 +1733,7 @@ function render() {
   const started = performance.now();
   CUR = DB.settings.currency || '₱';
   renderHeader();
-  const v = { home: vHome, records: vRecords, planned: vPlanned, debts: vDebts, stats: vStats, settings: vSettings, receipts: vReceipts, reminders: vReminders, notes: vNotes }[UI.view];
+  const v = { home: vHome, records: vRecords, planned: vPlanned, debts: vDebts, stats: vStats, settings: vSettings, receipts: vReceipts, reminders: vReminders, birthdays: vBirthdays, notes: vNotes }[UI.view];
   $('#view').innerHTML = v();
   if (UI.view === 'home') fitTileNames();
   if (UI.view === 'records') bindRecords();
@@ -2026,18 +2041,21 @@ function remDoneThrough(r) {
   const legacy = addDays(REM_DONE_BEFORE, -1), d = /^\d{4}-\d{2}-\d{2}$/.test(r.doneThrough || '') ? r.doneThrough : '';
   return d > legacy ? d : legacy;
 }
+// The day of the month a repeating reminder falls on. Birthdays store it, so 29 February comes back in leap years.
+const remAnchor = r => Math.round(num(r.anchor)) || parseD(r.due).getDate();
 const remStep = r => r.repeat === 'daily' ? 1 : r.repeat === 'weekly' ? 7 : r.repeat === 'custom' ? remEvery(r) : 0;
 // The latest due date that has come (on or before `day`) and isn't marked done, or null.
 function remPendingDue(r, day = today()) {
   if (r.active === false || !/^\d{4}-\d{2}-\d{2}$/.test(r.due || '')) return null;
-  const done = remDoneThrough(r), anchor = parseD(r.due).getDate(), step = remStep(r);
+  const done = remDoneThrough(r), anchor = remAnchor(r), step = remStep(r);
   let d = r.due, hit = null;
   if (step) { const k = Math.floor(daysBetween(d, day) / step) - 1; if (k > 0) d = addDays(d, k * step); }
   for (let i = 0; i < 2000 && d && d <= day; i++) { if (d > done) hit = d; d = remNextDue(r, d, anchor); }
   return hit;
 }
 // Reminders that are due and not marked done: the count on the Reminders badge.
-const remDueCount = () => reminders().filter(r => remPendingDue(r)).length;
+const remDueCount = (kind) => reminders().filter(r => (!kind || (kind === 'birthday') === isBirthday(r)) && remPendingDue(r)).length;
+const isBirthday = r => r.kind === 'birthday';
 function remAt(r, day) { const [h, m] = remTime(r).split(':').map(Number); const x = parseD(day); x.setHours(h, m, 0, 0); return x.getTime(); }
 function remNextDue(r, d, anchor) {
   switch (r.repeat) {
@@ -2060,7 +2078,7 @@ function remAlertsOf(r, due) {
 function remWalk(r, from, fn) {
   let d = /^\d{4}-\d{2}-\d{2}$/.test(r.due || '') ? r.due : null;
   if (!d) return;
-  const anchor = parseD(d).getDate(), step = remStep(r), done = remDoneThrough(r);
+  const anchor = remAnchor(r), step = remStep(r), done = remDoneThrough(r);
   if (step) { const k = Math.floor((daysBetween(d, ymd(new Date(from))) - remBefore(r) - 2) / step); if (k > 0) d = addDays(d, k * step); }
   for (let i = 0; i < 2000 && d; i++) {
     // Dates marked done send nothing.
@@ -2094,7 +2112,7 @@ function remTimingLabel(r) {
 }
 function fmtClock(hm) { const [h, m] = hm.split(':').map(Number); return `${(h % 12) || 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; }
 const fmtWhen = ms => { const d = new Date(ms); return `${fmtDS(ymd(d))} · ${fmtClock(pad(d.getHours()) + ':' + pad(d.getMinutes()))}`; };
-const remAlertText = (r, a) => (a.kind === 'before' ? `Due in ${daysText(remBefore(r))}, on ${fmtD(a.due)}` : `Due today, ${fmtD(a.due)}`) + (r.note ? ' · ' + r.note : '');
+const remAlertText = (r, a) => isBirthday(r) ? bdayAlertText(r, a) : (a.kind === 'before' ? `Due in ${daysText(remBefore(r))}, on ${fmtD(a.due)}` : `Due today, ${fmtD(a.due)}`) + (r.note ? ' · ' + r.note : '');
 
 // The Android app adds a FinanceTrackerAndroid bridge. There, the phone's own alarms show app
 // reminders at their time, even when the app is closed (see syncNativeReminders).
@@ -2186,7 +2204,7 @@ function remDeliveryCard(s) {
     ${items.map(([k, t, sub, btn]) => `<div class="dlvrow"><span class="dlvic" aria-hidden="true">!</span><div class="mid">${t}<small>${sub}</small></div><button class="btn sm" data-act="dlvfix" data-k="${k}">${btn}</button></div>`).join('')}
     ${tipRow}${last}</div>`;
 }
-window.financeTrackerDeliveryChanged = () => { if (UI.view === 'reminders' && !document.querySelector('.layer')) render(); };
+window.financeTrackerDeliveryChanged = () => { if (REM_VIEWS.includes(UI.view) && !document.querySelector('.layer')) render(); };
 // Where an email reminder goes, or '' when this connection cannot send email.
 function remEmailTarget() {
   if (managedSession) return managedSession.email;
@@ -2195,7 +2213,7 @@ function remEmailTarget() {
 }
 
 function vReminders() {
-  const now = Date.now(), list = reminders().map(r => ({ r, next: remUpcoming(r, now), pend: remPendingDue(r) }));
+  const now = Date.now(), list = reminders().filter(r => !isBirthday(r)).map(r => ({ r, next: remUpcoming(r, now), pend: remPendingDue(r) }));
   // Due now: the due date has come and it isn't marked done. It stays here until it is.
   const dueNow = list.filter(x => x.pend).sort((a, b) => a.pend.localeCompare(b.pend));
   const upcoming = list.filter(x => !x.pend && x.next).sort((a, b) => a.next.when - b.next.when);
@@ -2211,11 +2229,7 @@ function vReminders() {
      ${r.note ? `<small style="display:block;margin:-4px 0 12px">${nl2br(r.note)}</small>` : ''}
      <div class="row">${pend || next ? `<button class="btn sm ${pend ? 'pri' : ''}" data-act="remdone" data-id="${esc(r.id)}">${ic('check', 18)}Mark as done</button>` : ''}<button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, pend ? 'rem-card due' : next ? 'rem-card' : 'rem-card done');
   };
-  const needsPush = live.some(x => x.r.channel !== 'email') && !pushReady();
-  const dlv = live.some(x => x.r.channel !== 'email') ? deliveryStatus() : null;
-  const warn = dlv ? remDeliveryCard(dlv) : needsPush ? `<div class="banner">${pushSupported() && notifPermission() !== 'denied'
-    ? `<b>Notifications are off on this device</b><br>Turn them on to get app reminders here. Until then they come by email.<div class="row"><button class="btn sm" data-act="rempush">Turn on notifications</button></div>`
-    : `<b>This device can't show app notifications</b><br>${pushSupported() ? 'Notifications are blocked in the browser settings. ' : ''}App reminders switch to email when they are due.`}</div>` : '';
+  const warn = remWarn(live.map(x => x.r));
   return `${remTabs()}<div class="sec"><h2>${upcoming.length && !dueNow.length ? upcoming.length + ' upcoming' : 'Reminders'}</h2><button class="btn sm pri" data-act="remnew">${ic('plus', 18)}Add reminder</button></div>
   <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Sorted by the next alert. Reminders don't add records. Use Planned for payments you want to log.</div>
   ${warn}
@@ -2223,9 +2237,27 @@ function vReminders() {
   ${upcoming.length ? upcoming.map(card).join('') : dueNow.length ? '' : `<div class="empty">No upcoming reminders.<br>Add one for a bill, a renewal or anything with a due date.</div>`}
   ${done.length ? `<div class="sec"><h2>Finished</h2></div>${done.map(card).join('')}` : ''}`;
 }
-// Reminders, Receipts and Notes share one tab in the bottom menu, with sub-tabs at the top.
-const REM_GROUP = ['reminders', 'receipts', 'notes'];
-const remTabs = () => { const n = remDueCount(); return `<div class="pad subtabs"><div class="seg">${[['reminders', 'Reminders'], ['receipts', 'Receipts'], ['notes', 'Notes']].map(([v, l]) => `<button type="button" class="${UI.view === v ? 'on' : ''}" data-act="go" data-v="${v}" aria-pressed="${UI.view === v}"${v === 'reminders' && n ? ` aria-label="Reminders, ${n} due"` : ''}>${l}${v === 'reminders' && n ? `<span class="badge" aria-hidden="true">${n}</span>` : ''}</button>`).join('')}</div></div>`; };
+// The delivery checklist (Android app) or notifications banner, while any of these use app notifications.
+function remWarn(rows) {
+  if (!rows.some(r => r.channel !== 'email')) return '';
+  const dlv = deliveryStatus();
+  if (dlv) return remDeliveryCard(dlv);
+  if (pushReady()) return '';
+  return `<div class="banner">${pushSupported() && notifPermission() !== 'denied'
+    ? `<b>Notifications are off on this device</b><br>Turn them on to get app reminders here. Until then they come by email.<div class="row"><button class="btn sm" data-act="rempush">Turn on notifications</button></div>`
+    : `<b>This device can't show app notifications</b><br>${pushSupported() ? 'Notifications are blocked in the browser settings. ' : ''}App reminders switch to email when they are due.`}</div>`;
+}
+// Reminders (with Personal and Birthdays under it), Notes and Receipts share one tab in the bottom
+// menu, with sub-tabs at the top.
+const REM_GROUP = ['reminders', 'birthdays', 'notes', 'receipts'];
+const REM_VIEWS = ['reminders', 'birthdays'];
+function remTabs() {
+  const inRem = REM_VIEWS.includes(UI.view);
+  const btn = (v, l, n, on) => `<button type="button" class="${on ? 'on' : ''}" data-act="go" data-v="${v}" aria-pressed="${on}"${n ? ` aria-label="${esc(l)}, ${n} due"` : ''}>${l}${n ? `<span class="badge" aria-hidden="true">${n}</span>` : ''}</button>`;
+  const top = `<div class="seg">${btn('reminders', 'Reminders', remDueCount(), inRem)}${btn('notes', 'Notes', 0, UI.view === 'notes')}${btn('receipts', 'Receipts', 0, UI.view === 'receipts')}</div>`;
+  const sub = inRem ? `<div class="seg subseg">${btn('reminders', 'Personal', remDueCount('personal'), UI.view === 'reminders')}${btn('birthdays', 'Birthdays', remDueCount('birthday'), UI.view === 'birthdays')}</div>` : '';
+  return `<div class="pad subtabs">${top}${sub}</div>`;
+}
 
 // Cards that fold: collapsed by default; the ones you open are remembered on this device.
 const openCardsKey = () => devicePrefKey('openCards');
@@ -2393,12 +2425,12 @@ function noteSheet(id) {
   };
 }
 ACT.remnew = () => reminderSheet();
-ACT.remedit = t => reminderSheet(t.dataset.id);
+ACT.remedit = t => { const x = reminders().find(r => r.id === t.dataset.id); return x && isBirthday(x) ? birthdaySheet(x.id) : reminderSheet(t.dataset.id); };
 // Marks the due date that has come, or else the next one, as done. Always asks first.
 ACT.remdone = t => {
   const r = reminders().find(x => x.id === t.dataset.id); if (!r) return;
   const pend = remPendingDue(r), day = pend || remUpcoming(r)?.due; if (!day) return;
-  const nextDue = remNextDue(r, day, parseD(r.due).getDate());
+  const nextDue = remNextDue(r, day, remAnchor(r));
   const msg = nextDue
     ? `Mark <b>${esc(r.title)}</b> as done for <b>${fmtD(day)}</b>?<br><small>Alerts left for that date won't be sent. Next due ${fmtD(nextDue)}.</small>`
     : `Mark <b>${esc(r.title)}</b> as done?<br><small>It moves to Finished and won't send any more alerts.</small>`;
@@ -2410,7 +2442,8 @@ ACT.remdone = t => {
 };
 ACT.remdel = t => {
   const r = reminders().find(x => x.id === t.dataset.id); if (!r) return;
-  confirmDlg(`Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast('Reminder deleted'); });
+  const bd = isBirthday(r);
+  confirmDlg(bd ? `Delete <b>${esc(r.name)}</b>'s birthday?` : `Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast(bd ? 'Birthday deleted' : 'Reminder deleted'); });
 };
 ACT.dlvfix = async el => {
   const k = el.dataset.k, n = nativeNotify(); if (!n) return;
@@ -2438,14 +2471,7 @@ function reminderSheet(id) {
   const g = sel => $(sel, d);
   const showChannel = () => {
     g('#rm-channel').querySelectorAll('button').forEach(b => { const on = b.dataset.ch === channel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    const mailTo = remEmailTarget(), mailNote = mailTo ? `Emailed to ${esc(mailTo)}.` : 'Email needs the Apps Script connection, which this device does not use. The reminder shows here when the app is open.';
-    let note;
-    if (channel === 'email') note = mailNote;
-    else if (!pushSupported()) note = `This device can't show app notifications, so this reminder will be sent by email. ${mailNote}`;
-    else if (notifPermission() === 'denied') note = `Notifications are blocked in this ${nativeNotify() ? 'phone' : 'browser'}'s settings, so this reminder will be sent by email. ${mailNote}`;
-    else note = nativeNotify() ? 'Shows on this phone at the alert time, even when the app is closed. If notifications are turned off, it is sent by email instead.'
-      : 'Shows on this device while the app is open or in the background. If notifications are turned off, it is sent by email instead.';
-    g('#rm-chnote').innerHTML = note;
+    g('#rm-chnote').innerHTML = remChannelNote(channel);
   };
   g('#rm-channel').addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (b) { channel = b.dataset.ch; showChannel(); } });
   g('#rm-repeat').addEventListener('change', e => { g('#rm-everyw').hidden = e.target.value !== 'custom'; });
@@ -2469,6 +2495,163 @@ function reminderSheet(id) {
     if (!next) return toast('Every alert for this date has already passed. Choose a later date or time.');
     saveReminder(row); closeLayer(d); render();
     toast(fell ? 'Notifications are not available, so this reminder will be emailed' : `Saved · next alert ${fmtWhen(next.when)}`);
+  };
+}
+
+// What the "Send it by" choice means on this device.
+function remChannelNote(channel) {
+  const mailTo = remEmailTarget(), mailNote = mailTo ? `Emailed to ${esc(mailTo)}.` : 'Email needs the Apps Script connection, which this device does not use. The reminder shows here when the app is open.';
+  if (channel === 'email') return mailNote;
+  if (!pushSupported()) return `This device can't show app notifications, so this reminder will be sent by email. ${mailNote}`;
+  if (notifPermission() === 'denied') return `Notifications are blocked in this ${nativeNotify() ? 'phone' : 'browser'}'s settings, so this reminder will be sent by email. ${mailNote}`;
+  return nativeNotify() ? 'Shows on this phone at the alert time, even when the app is closed. If notifications are turned off, it is sent by email instead.'
+    : 'Shows on this device while the app is open or in the background. If notifications are turned off, it is sent by email instead.';
+}
+
+/* Birthdays are reminders (Settings rows "rem:<id>") with kind: 'birthday', so they get phone alarms,
+ * emails, Due now, Mark as done and the badge like any reminder. Extra fields: name, bMonth (1-12),
+ * bDay, bYear ('' when unknown), photo (a 256 px JPEG data URL, or ''), anchor (= bDay, so a
+ * 29 February birthday comes back in leap years). title is "<name>'s birthday", repeat is yearly
+ * and due is the next birthday on or after the day it was saved. */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthDays = m => [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1] || 31;
+// The birthday in year y (29 February falls on the 28th in other years).
+const bdayIn = (m, d, y) => ymd(new Date(y, m - 1, Math.min(d, new Date(y, m, 0).getDate())));
+// The next birthday on or after day.
+function bdayNext(m, d, day = today()) { const y = parseD(day).getFullYear(), t = bdayIn(m, d, y); return t >= day ? t : bdayIn(m, d, y + 1); }
+// The age reached on the birthday dated due, or 0 when the year is unknown.
+const bdayTurns = (r, due) => { const y = Math.round(num(r.bYear)); return y ? parseD(due).getFullYear() - y : 0; };
+function bdayAlertText(r, a) {
+  const turns = bdayTurns(r, a.due), t = turns > 0 ? ` · turns ${turns}` : '';
+  return (a.kind === 'before' ? `In ${daysText(remBefore(r))}, on ${fmtD(a.due)}` : `Today, ${fmtD(a.due)}`) + t + (r.note ? ' · ' + r.note : '');
+}
+const bdayInitials = name => String(name || '').trim().split(/\s+/).map(w => w[0] || '').slice(0, 2).join('').toUpperCase() || '?';
+const bdayAvatar = (r, cls = '') => r.photo && /^data:image\/(jpeg|png|webp);base64,/.test(r.photo) ? `<div class="dot bday-av ${cls}"><img src="${esc(r.photo)}" alt=""></div>` : `<div class="dot bday-av ${cls}">${esc(bdayInitials(r.name))}</div>`;
+function vBirthdays() {
+  const now = Date.now(), day = today();
+  const list = reminders().filter(isBirthday).map(r => {
+    const pend = remPendingDue(r), m = Math.round(num(r.bMonth)), d = Math.round(num(r.bDay));
+    // While a birthday that has come isn't marked done, it counts as the next one.
+    let nextB = pend || (m && d ? bdayNext(m, d, day) : r.due);
+    // A birthday marked done moves on to the next year.
+    if (!pend && m && d && nextB <= remDoneThrough(r)) nextB = bdayNext(m, d, addDays(nextB, 1));
+    return { r, pend, nextB, next: remUpcoming(r, now) };
+  }).sort((a, b) => String(a.nextB).localeCompare(String(b.nextB)) || String(a.r.name).localeCompare(String(b.r.name)));
+  const card = ({ r, pend, nextB, next }) => {
+    const k = daysBetween(day, nextB), turns = bdayTurns(r, nextB), y = Math.round(num(r.bYear));
+    const isToday = k === 0, when = isToday ? 'today' : k < 0 ? daysText(-k) + ' ago' : 'in ' + daysText(k);
+    const month = MONTHS[r.bMonth - 1] || '', dateLabel = `${month} ${r.bDay}`;
+    const summary = pend ? `<span class="neg">Birthday ${isToday ? 'today' : esc(fmtDS(pend)) + ' · ' + when}${turns > 0 ? ' · turns ' + turns : ''}</span>`
+      : `${esc(fmtDS(nextB))} · ${when}${turns > 0 ? ' · turns ' + turns : ''}`;
+    const age = y ? (k <= 0 ? `Turns ${turns} ${isToday ? 'today' : 'on ' + fmtD(nextB)}` : `${turns - 1} now · turns ${turns} on ${fmtD(nextB)}`) : '';
+    const rows = [['Birthday', esc(dateLabel + (y ? ', ' + y : ''))], y ? ['Age', esc(age)] : ['Next birthday', esc(fmtD(nextB))], ['Alerts', esc(remTimingLabel(r)) + (r.channel === 'email' ? ' · Email' : '')], next ? ['Next alert', esc(fmtWhen(next.when))] : null].filter(Boolean);
+    return foldCard(REM_PREFIX + r.id, bdayAvatar(r), esc(r.name), summary, `
+      ${r.photo ? `<div class="bday-photo">${bdayAvatar(r, 'lg')}</div>` : ''}
+      ${rows.map(([kk, v]) => `<div class="subrow" style="padding-left:0"><span class="mut">${kk}</span><span style="text-align:right;max-width:65%">${v}</span></div>`).join('')}
+      ${r.note ? `<div class="bday-note"><small class="mut">Notes</small><div>${nl2br(r.note)}</div></div>` : ''}
+      <div class="row" style="margin-top:12px">${pend ? `<button class="btn sm pri" data-act="remdone" data-id="${esc(r.id)}">${ic('check', 18)}Mark as done</button>` : ''}<button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete ${esc(r.name)}'s birthday">${ic('trash', 18)}</button></div>`, pend ? 'rem-card due' : '');
+  };
+  return `${remTabs()}<div class="sec"><h2>${list.length ? plural(list.length, 'birthday', 'birthdays') : 'Birthdays'}</h2><button class="btn sm pri" data-act="bdaynew">${ic('plus', 18)}Add birthday</button></div>
+  <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Sorted by the next birthday.</div>
+  ${remWarn(list.map(x => x.r))}
+  ${list.length ? list.map(card).join('') : '<div class="empty">No birthdays yet.<br>Add the people you want to remember.</div>'}`;
+}
+ACT.bdaynew = () => birthdaySheet();
+function birthdaySheet(id) {
+  const x = id ? reminders().find(r => r.id === id && isBirthday(r)) : null;
+  const r = x ? { ...x } : { name: '', bMonth: '', bDay: '', bYear: '', before: 15, onDay: true, time: '09:00', note: '', photo: '', channel: pushSupported() ? 'push' : 'email' };
+  let channel = r.channel === 'email' ? 'email' : 'push', photo = r.photo || '';
+  const custom = remBefore(r) && remBefore(r) !== 15;
+  const thisYear = parseD(today()).getFullYear();
+  const body = fld('Name', `<input type="text" id="bd-name" maxlength="60" value="${esc(r.name)}" placeholder="e.g. Ana Cruz" autocomplete="off">`, 1)
+    + `<div class="bday-date">${fld('Month', `<select id="bd-mon"><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${i + 1}"${+r.bMonth === i + 1 ? ' selected' : ''}>${m}</option>`).join('')}</select>`, 1)}${fld('Day', '<select id="bd-day"></select>', 1)}${fld('Year', `<input type="number" id="bd-year" inputmode="numeric" min="1900" max="${thisYear}" step="1" value="${esc(r.bYear || '')}" placeholder="Optional">`)}</div>
+       <small class="bday-hint" id="bd-hint" aria-live="polite"></small>`
+    + `<div class="fld"><span>Remind me <i>*</i></span>
+       <div class="seg" id="bd-bsel"><button type="button" data-b="15">15 days before</button><button type="button" data-b="n">Custom days</button></div>
+       <div class="rem-days" id="bd-nw"${custom ? '' : ' hidden'}><input type="number" id="bd-n" inputmode="numeric" min="1" max="365" step="1" value="${esc(custom ? remBefore(r) : 7)}" aria-label="Days before the birthday"><span>days before</span></div>
+       <label class="chk"><input type="checkbox" role="switch" id="bd-onday"${r.onDay ? ' checked' : ''}><span>Also on the birthday</span></label></div>`
+    + fld('Alert time', `<input type="time" id="bd-time" value="${esc(remTime(r))}">`, 1)
+    + `<div class="fld"><span>Send it by</span><div class="seg" id="bd-channel"><button type="button" data-ch="push">${ic('bell', 18)}App notification</button><button type="button" data-ch="email">${ic('mail', 18)}Email</button></div><small id="bd-chnote" style="display:block;margin-top:6px"></small></div>`
+    + `<div class="fld"><span>Photo</span><div class="bday-pick"><div id="bd-prev"></div><label class="filebtn" for="bd-img">${ic('camera', 22)}<span id="bd-imglbl">Choose a photo</span></label><input type="file" id="bd-img" accept="image\x2f*" hidden></div>
+       <div class="bday-crop" id="bd-crop" hidden><div class="bday-frame" id="bd-frame"><canvas id="bd-cv" width="440" height="440"></canvas></div>
+       <label class="bday-zoom"><span>Zoom</span><input type="range" id="bd-zoom" min="1" max="4" step="0.01" value="1"></label>
+       <small class="mut">Drag the picture to place it inside the circle.</small>
+       <div class="row"><button type="button" class="btn sm pri" id="bd-use">${ic('check', 18)}Use this</button><button type="button" class="btn sm" id="bd-cancelcrop">Cancel</button></div></div>
+       <button type="button" class="btn sm" id="bd-rmimg" style="margin-top:8px"${photo ? '' : ' hidden'}>Remove photo</button></div>`
+    + fld('Notes', noteArea('id="bd-note" maxlength="1000"', r.note, 'Gift ideas, favourite cake…'));
+  const d = sheet(x ? 'Edit birthday' : 'New birthday', body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="bd-save">${ic('check', 18)}Save</button>`);
+  const g = sel => $(sel, d);
+  let before = custom ? 'n' : '15';
+  const showBefore = () => { g('#bd-bsel').querySelectorAll('button').forEach(b => { const on = b.dataset.b === before; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); g('#bd-nw').hidden = before !== 'n'; };
+  g('#bd-bsel').addEventListener('click', e => { const b = e.target.closest('[data-b]'); if (b) { before = b.dataset.b; showBefore(); } });
+  const showChannel = () => { g('#bd-channel').querySelectorAll('button').forEach(b => { const on = b.dataset.ch === channel; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); g('#bd-chnote').innerHTML = remChannelNote(channel); };
+  g('#bd-channel').addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (b) { channel = b.dataset.ch; showChannel(); } });
+  let dayPick = +r.bDay || 0;
+  const fillDays = () => {
+    const max = monthDays(+g('#bd-mon').value);
+    if (dayPick > max) dayPick = 0;
+    g('#bd-day').innerHTML = '<option value="">Day</option>' + Array.from({ length: max }, (_, i) => `<option value="${i + 1}"${dayPick === i + 1 ? ' selected' : ''}>${i + 1}</option>`).join('');
+  };
+  const hint = () => {
+    const m = +g('#bd-mon').value, dd = +g('#bd-day').value, y = Math.round(num(g('#bd-year').value)), day = today();
+    if (!m || !dd) { g('#bd-hint').textContent = ''; return; }
+    const nb = bdayNext(m, dd, day), k = daysBetween(day, nb);
+    let t = `Next birthday ${fmtD(nb)}${k ? ' · in ' + daysText(k) : ' (today)'}`;
+    if (y >= 1900 && y <= thisYear) { const turns = parseD(nb).getFullYear() - y; if (turns > 0) t += k ? ` · now ${turns - 1}, turns ${turns}` : ` · turns ${turns}`; }
+    g('#bd-hint').textContent = t;
+  };
+  g('#bd-mon').addEventListener('change', () => { fillDays(); hint(); });
+  g('#bd-day').addEventListener('change', () => { dayPick = +g('#bd-day').value; hint(); });
+  g('#bd-year').addEventListener('input', hint);
+  // Photo: pick, then place it in a circle with drag and zoom; saved as a 256 px square JPEG.
+  const cv = g('#bd-cv'), cx = cv.getContext('2d'), S = cv.width;
+  let img = null, zoom = 1, ox = 0, oy = 0, drag = null;
+  const showPhoto = () => {
+    g('#bd-prev').innerHTML = bdayAvatar({ name: g('#bd-name').value, photo }, 'md');
+    g('#bd-imglbl').textContent = photo ? 'Change photo' : 'Choose a photo';
+    g('#bd-rmimg').hidden = !photo;
+  };
+  const fit = () => Math.max(S / img.width, S / img.height);
+  const paint = () => {
+    const sc = fit() * zoom, w = img.width * sc, h = img.height * sc;
+    ox = Math.min(0, Math.max(S - w, ox)); oy = Math.min(0, Math.max(S - h, oy));
+    cx.fillStyle = '#000'; cx.fillRect(0, 0, S, S); cx.drawImage(img, ox, oy, w, h);
+  };
+  g('#bd-img').addEventListener('change', e => {
+    const file = e.target.files[0]; if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => { const im = new Image(); im.onload = () => { img = im; zoom = 1; g('#bd-zoom').value = 1; const sc = fit(); ox = (S - im.width * sc) / 2; oy = (S - im.height * sc) / 2; g('#bd-crop').hidden = false; paint(); }; im.onerror = () => toast('Could not read that image'); im.src = fr.result; };
+    fr.onerror = () => toast('Could not read that image'); fr.readAsDataURL(file);
+  });
+  g('#bd-zoom').addEventListener('input', e => { if (!img) return; const z = +e.target.value, k = z / zoom; ox = S / 2 - (S / 2 - ox) * k; oy = S / 2 - (S / 2 - oy) * k; zoom = z; paint(); });
+  const frame = g('#bd-frame'), scale = () => S / (frame.getBoundingClientRect().width || S);
+  frame.addEventListener('pointerdown', e => { if (!img) return; drag = { x: e.clientX, y: e.clientY, ox, oy }; frame.setPointerCapture(e.pointerId); });
+  frame.addEventListener('pointermove', e => { if (!drag) return; const k = scale(); ox = drag.ox + (e.clientX - drag.x) * k; oy = drag.oy + (e.clientY - drag.y) * k; paint(); });
+  const endDrag = () => { drag = null; }; frame.addEventListener('pointerup', endDrag); frame.addEventListener('pointercancel', endDrag);
+  g('#bd-use').onclick = () => { const o = document.createElement('canvas'); o.width = o.height = 256; o.getContext('2d').drawImage(cv, 0, 0, S, S, 0, 0, 256, 256); photo = o.toDataURL('image/jpeg', 0.8); img = null; g('#bd-crop').hidden = true; g('#bd-img').value = ''; showPhoto(); };
+  g('#bd-cancelcrop').onclick = () => { img = null; g('#bd-crop').hidden = true; g('#bd-img').value = ''; };
+  g('#bd-rmimg').onclick = () => { photo = ''; showPhoto(); };
+  g('#bd-name').addEventListener('input', () => { if (!photo) showPhoto(); });
+  fillDays(); hint(); showBefore(); showChannel(); showPhoto();
+  g('#bd-save').onclick = async () => {
+    const name = g('#bd-name').value.trim(), m = +g('#bd-mon').value, dd = +g('#bd-day').value, yRaw = g('#bd-year').value.trim(), y = Math.round(num(yRaw));
+    const n = before === 'n' ? Math.round(num(g('#bd-n').value)) : 15, onDay = g('#bd-onday').checked, time = g('#bd-time').value;
+    if (!name) return toast('Enter a name');
+    if (!m || !dd) return toast('Choose the birth month and day');
+    if (yRaw && !(y >= 1900 && y <= thisYear)) return toast('Enter a birth year from 1900 to this year, or leave it empty');
+    if (yRaw && m === 2 && dd === 29 && new Date(y, 1, 29).getMonth() !== 1) return toast(`${y} had no 29 February`);
+    if (yRaw && ymd(new Date(y, m - 1, dd)) > today()) return toast('That birthday is in the future');
+    if (!(n >= 1 && n <= 365)) return toast('Enter 1 to 365 days before');
+    if (!/^\d{2}:\d{2}$/.test(time)) return toast('Choose the alert time');
+    if (img) return toast('Tap “Use this” to keep the photo, or Cancel');
+    let ch = channel, fell = false;
+    if (ch === 'push' && !(await askPush())) { ch = 'email'; fell = true; }
+    const row = { id: x ? x.id : uid(), kind: 'birthday', name, title: `${name}'s birthday`, bMonth: m, bDay: dd, bYear: yRaw ? y : '', photo, note: g('#bd-note').value.trim(), due: bdayNext(m, dd), anchor: dd, time, repeat: 'yearly', every: 0, before: n, onDay, channel: ch, active: true, createdAt: x?.createdAt || Date.now(), updatedAt: Date.now() };
+    // Keep what was marked done while the birthday stays the same.
+    if (x?.doneThrough && +x.bMonth === m && +x.bDay === dd) row.doneThrough = x.doneThrough;
+    saveReminder(row); closeLayer(d); render();
+    const next = remUpcoming(row);
+    toast(fell ? 'Notifications are not available, so this birthday will be emailed' : next ? `Saved · next alert ${fmtWhen(next.when)}` : 'Saved');
   };
 }
 
@@ -2496,7 +2679,7 @@ async function deliverReminder(r, a) {
   if (!pushReady()) {
     // Notifications were turned off: hand this reminder to email. The trigger still sends this
     // alert because updatedAt is kept.
-    if (remEmailTarget()) { saveReminder({ ...r, channel: 'email' }); if (UI.view === 'reminders') render(); }
+    if (remEmailTarget()) { saveReminder({ ...r, channel: 'email' }); if (REM_VIEWS.includes(UI.view)) render(); }
     return;
   }
   if (nativeNotify()) return; // the phone's alarm already shows it

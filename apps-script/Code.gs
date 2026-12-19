@@ -845,12 +845,15 @@ function remindLedger_(props, ledger, tz, now) {
       if (!to) to = ownerEmail_(ss);
       if (!to) return;
       const dueText = Utilities.formatDate(Utilities.parseDate(a.due, tz, 'yyyy-MM-dd'), tz, 'EEEE, MMMM d, yyyy');
-      const when = a.kind === 'before' ? 'is due in ' + reminderDays_(a.before) + ', on ' + dueText : 'is due today, ' + dueText;
+      // Birthdays (kind 'birthday', title "<name>'s birthday") read "is in 15 days" and give the age when the year is known.
+      const bday = r.kind === 'birthday', turns = bday && Number(r.bYear) ? Number(a.due.slice(0, 4)) - Number(r.bYear) : 0;
+      const when = (a.kind === 'before' ? (bday ? 'is in ' : 'is due in ') + reminderDays_(a.before) + ', on ' + dueText : (bday ? 'is today, ' : 'is due today, ') + dueText) +
+        (turns > 0 ? ' (turns ' + turns + ')' : '');
       MailApp.sendEmail({
         to,
         subject: 'Reminder: ' + String(r.title || 'Finance Tracker'),
         body: String(r.title || 'Your reminder') + ' ' + when + '.' + (r.note ? '\n\n' + String(r.note) : '') +
-              '\n\nYou set this reminder in Finance Tracker. Edit or delete it on the Reminders tab.'
+              '\n\nYou set this reminder in Finance Tracker. Edit or delete it on the Reminders tab' + (r.kind === 'birthday' ? ', under Birthdays.' : '.')
       });
       sent[sentKey] = now;
       changed = true;
@@ -890,7 +893,8 @@ function reminderAlertsDue_(r, tz, now) {
   if (!before && !r.onDay) return out;
   const from = Math.max(now - 6 * 3600000, Number(r.updatedAt) || 0);
   const at = day => Utilities.parseDate(day + ' ' + time, tz, 'yyyy-MM-dd HH:mm').getTime();
-  const anchor = Number(d.slice(8, 10));
+  // Birthdays store their day of the month (anchor), so 29 February comes back in leap years.
+  const anchor = Math.round(Number(r.anchor)) || Number(d.slice(8, 10));
   const step = r.repeat === 'daily' ? 1 : r.repeat === 'weekly' ? 7 : r.repeat === 'custom' ? every : 0;
   if (step) {
     const todayStr = Utilities.formatDate(new Date(now), tz, 'yyyy-MM-dd');
