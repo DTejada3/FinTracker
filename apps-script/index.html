@@ -870,6 +870,7 @@ const ICONS = {
   clock: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
   bank: 'M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z',
   wallet: 'M21 18v1c0 1.1-.9 2-2 2H5c-1.11 0-2-.9-2-2V5c0-1.1.89-2 2-2h14c1.1 0 2 .9 2 2v1h-9c-1.11 0-2 .9-2 2v8c0 1.1.89 2 2 2h9zm-9-2h10V8H12v8zm4-2.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z',
+  copy: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
   card: 'M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z',
   coins: '<path d="M12 3a9 9 0 100 18 9 9 0 000-18zm0 2a7 7 0 110 14 7 7 0 010-14z"/><path d="M11 8h2v1h1.5v1.5H11a.5.5 0 000 1h2a2 2 0 010 4v1h-2v-1H9.5v-1.5H13a.5.5 0 000-1h-2a2 2 0 010-4V8z"/>',
   shield: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z',
@@ -2821,17 +2822,26 @@ function defaultAccount() {
   if (UI.selAcc && accById(UI.selAcc) && !accById(UI.selAcc).archived) return UI.selAcc;
   const a = activeAccounts(); return (a.find(x => /^cash$/i.test(x.name)) || a.find(x => x.type === 'cash') || a[0] || {}).id || '';
 }
-// Copy an expense into a new income form on a different account, e.g. a card bill paid from a
-// bank account and the matching repayment on the card. Nothing is saved until the person saves.
-function copyToIncome(r, amount) {
-  const from = accById(r.accountId), others = activeAccounts().filter(a => a.id !== r.accountId);
-  if (!others.length) return toast('Add another account first');
-  const to = (!isCredit(from) && others.find(isCredit)) || others[0];
-  const note = [r.item && r.item.trim(), r.note].filter(Boolean).join('\n');
-  openRecord({ type: 'income', accountId: to.id, copy: { amount: amount || num(r.amount), date: r.date, payee: r.payee || '', note } });
+// Duplicate: opens a new form filled in from a record, dated today. Nothing is saved until the
+// person saves. The receipt photo, expiry date and links to a debt or planned payment stay with
+// the original, so a copied debt payment never counts toward the debt twice.
+function duplicateRecord(r) {
+  const cp = cardPayInfo(r);
+  if (cp) {
+    const [x, c] = ['x', 'c'].map(k => DB.records.find(y => y.id === `cp_${cp.group}_${k}`));
+    if (!c) return toast('This card payment is missing its card side');
+    return cardPaySheet(c.accountId, null, x || null);
+  }
+  const parts = splitPartsOf(r), head = parts[0], split = parts.length > 1;
+  const live = id => { const a = accById(id); return a && !a.archived ? id : ''; };
+  const copy = { item: head.item || '', categoryId: head.categoryId || '', subCategoryId: head.subCategoryId || '', qty: head.qty || 1, unit: head.unitAmount || '',
+    amount: head.type === 'expense' ? '' : (num(head.amount) || ''), payee: head.payee || '', note: head.note || '', toAccountId: live(head.toAccountId), date: today() };
+  if (reportFlagged(head)) copy.excludeFromReport = true;
+  if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
+  openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
 // The "Make a payment" sheet for a credit card. With a group it edits that payment's two records.
-function cardPaySheet(cardId, group) {
+function cardPaySheet(cardId, group, copy) {
   const old = group ? cardPayParts(group) : [];
   const ox = old.find(r => cardPayInfo(r).side === 'x'), oc = old.find(r => cardPayInfo(r).side === 'c');
   const card = accById(oc ? oc.accountId : cardId);
@@ -2846,15 +2856,16 @@ function cardPaySheet(cardId, group) {
   if (!cats.length) return toast('Add an expense category first');
   const opts = cats.flatMap(c => [[c.id + '|', c.name], ...subsOf(c.id).map(x => [c.id + '|' + x.id, c.name + ' › ' + x.name])]);
   const find = re => (opts.find(([v, n]) => v.split('|')[1] && re.test(n.split(' › ')[1])) || opts.find(([, n]) => re.test(n)) || [])[0];
-  const pick = ox ? ox.categoryId + '|' + (ox.subCategoryId || '') : (find(/credit|card/i) || find(/bill/i) || opts[0][0]);
+  const src = ox || copy, srcPick = src && opts.find(([v]) => v === src.categoryId + '|' + (src.subCategoryId || ''));
+  const pick = srcPick ? srcPick[0] : (find(/credit|card/i) || find(/bill/i) || opts[0][0]);
   const inc = userCats('income'), incCat = oc ? oc.categoryId : ((inc.find(c => /card|payment|refund|transfer/i.test(c.name)) || inc[0] || {}).id || '');
-  const fromId = ox && accById(ox.accountId) ? ox.accountId : funds[0].id;
+  const fromId = src && funds.some(a => a.id === src.accountId) ? src.accountId : funds[0].id;
   const body = `<div class="mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Owed ${fmt(owed)} · available ${fmt(cardLimit(card) - owed)}</div>`
-    + fld('Amount', `<input type="number" id="cp-amt" inputmode="decimal" step="any" min="0" value="${oc ? num(oc.amount) : ''}" placeholder="0.00">`, 1)
+    + fld('Amount', `<input type="number" id="cp-amt" inputmode="decimal" step="any" min="0" value="${oc ? num(oc.amount) : copy ? num(copy.amount) : ''}" placeholder="0.00">`, 1)
     + (owed > 0 ? `<button type="button" class="btn sm" id="cp-full" style="margin:-6px 0 12px">Full balance ${fmt(owed)}</button>` : '')
     + fld('Pay from', `<select id="cp-from">${funds.map(a => `<option value="${esc(a.id)}" ${a.id === fromId ? 'selected' : ''}>${esc(a.name)} · ${fmt(fundBal(a))}</option>`).join('')}</select>`, 1)
     + `<div class="two">${fld('Date', `<input type="date" id="cp-date" value="${esc(ox ? ox.date : today())}">`)}${fld('Category', `<select id="cp-cat">${opts.map(([v, n]) => `<option value="${esc(v)}" ${v === pick ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`)}</div>`
-    + fld('Note', noteArea('id="cp-note"', ox ? ox.note : '', 'Statement Dec'));
+    + fld('Note', noteArea('id="cp-note"', src ? src.note : '', 'Statement Dec'));
   const d = sheet(group ? 'Edit card payment' : 'Pay ' + esc(card.name), body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="cp-ok">${group ? 'Save changes' : 'Pay'}</button>`);
   const full = $('#cp-full', d); if (full) full.onclick = () => { $('#cp-amt', d).value = owed; };
   $('#cp-ok', d).onclick = () => {
@@ -2878,9 +2889,12 @@ function openRecord(o = {}) {
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
   if (!ex && o.copy) Object.assign(F, o.copy);
-  F.splitOn = parts.length > 1;
-  F.split = F.splitOn ? parts.map(r => ({ accountId: r.accountId, amount: num(r.amount) })) : [];
-  F.initialReportExclusion = reportFlagged(F);
+  const copied = !ex && o.copy;
+  if (!(copied && o.copy.splitOn)) {
+    F.splitOn = parts.length > 1;
+    F.split = F.splitOn ? parts.map(r => ({ accountId: r.accountId, amount: num(r.amount) })) : [];
+  }
+  F.initialReportExclusion = copied ? false : reportFlagged(F);
   if (F.type === 'transfer' && !F.toAccountId) F.toAccountId = (activeAccounts().find(a => a.id !== F.accountId) || {}).id || '';
   FL = openLayer(`<div class="rec"><div class="rec-top"><button class="hbtn" data-act="lclose">${ic('close', 28)}</button><span id="rtitle"></span><button class="hbtn" data-act="rsave">${ic('check', 30)}</button></div>
     <div class="rtabs" id="rtabs"></div><div class="rec-amt"><span class="sign" id="rsign"></span><span class="num" id="rnum">0</span><span class="cur">${CUR === '₱' ? 'PHP' : esc(CUR)}</span></div><button class="tplbar" id="tplbar" data-act="tplopen">TEMPLATES</button><div class="rec-body" id="rbody"></div></div>`, 'full t-' + F.type);
@@ -3126,7 +3140,7 @@ function recDetail(id) {
   const body = `${r.image ? `<img src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;margin-bottom:12px" alt="">` : ''}
    <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
-  const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button>${r.type === 'expense' && !cp ? `<button class="btn" id="rd-copyinc">${ic('copy', 18)}Copy to income</button>` : ''}<button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
+  const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn" id="rd-dup">${ic('copy', 18)}Duplicate</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
   const saveReport = $('#rd-save-report', d);
   if (saveReport) saveReport.onclick = () => {
     const current = DB.records.find(record => record.id === id);
@@ -3145,7 +3159,7 @@ function recDetail(id) {
     render(); toast(payment ? 'Payment deleted · debt updated' : 'Deleted');
   }); };
   const e = $('#rd-edit', d); if (e) e.onclick = () => { closeLayer(d); openRecord({ id: r.id }); };
-  const ci = $('#rd-copyinc', d); if (ci) ci.onclick = () => { closeLayer(d); copyToIncome(r, shownAmount); };
+  const dup = $('#rd-dup', d); if (dup) dup.onclick = () => { closeLayer(d); duplicateRecord(r); };
 }
 
 function accountSheet(id) {
@@ -4061,6 +4075,7 @@ debtSheet = gate(debtSheet, id => id);
 debtPay = gate(debtPay);
 debtPayAll = gate(debtPayAll);
 cardPaySheet = gate(cardPaySheet);
+duplicateRecord = gate(duplicateRecord);
 templateSheet = gate(templateSheet, id => id);
 receiptSheet = gate(receiptSheet, id => id);
 applyTemplate = gate(applyTemplate);
