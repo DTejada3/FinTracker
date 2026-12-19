@@ -1999,7 +1999,7 @@ function reminders() {
     try { const r = JSON.parse(v); return r && typeof r === 'object' ? [{ ...r, id: k.slice(REM_PREFIX.length) }] : []; } catch (e) { return []; }
   });
 }
-const saveReminder = r => { const { id, ...rest } = r; setSetting(REM_PREFIX + id, JSON.stringify(rest)); };
+const saveReminder = r => { const { id, ...rest } = r; setSetting(REM_PREFIX + id, JSON.stringify(rest)); setTimeout(() => syncNativeReminders(), 0); };
 const remEvery = r => Math.max(1, Math.round(num(r.every)) || 1);
 const remBefore = r => Math.max(0, Math.round(num(r.before)));
 const remTime = r => /^\d{2}:\d{2}$/.test(r.time || '') ? r.time : '09:00';
@@ -2059,13 +2059,51 @@ function fmtClock(hm) { const [h, m] = hm.split(':').map(Number); return `${(h %
 const fmtWhen = ms => { const d = new Date(ms); return `${fmtDS(ymd(d))} · ${fmtClock(pad(d.getHours()) + ':' + pad(d.getMinutes()))}`; };
 const remAlertText = (r, a) => (a.kind === 'before' ? `Due in ${daysText(remBefore(r))}, on ${fmtD(a.due)}` : `Due today, ${fmtD(a.due)}`) + (r.note ? ' · ' + r.note : '');
 
-const pushSupported = () => 'Notification' in window && window.isSecureContext && !inAndroidWebView;
-const pushReady = () => pushSupported() && Notification.permission === 'granted';
+// The Android app adds a FinanceTrackerAndroid bridge. There, the phone's own alarms show app
+// reminders at their time, even when the app is closed (see syncNativeReminders).
+const nativeNotify = () => inAndroidWebView && typeof window.FinanceTrackerAndroid?.scheduleReminders === 'function' ? window.FinanceTrackerAndroid : null;
+// 'granted', 'denied' or 'default' (not asked yet), for the browser or the Android app.
+function notifPermission() {
+  const n = nativeNotify();
+  if (n) { try { return String(n.notificationPermission()); } catch (e) { return 'denied'; } }
+  return 'Notification' in window ? Notification.permission : 'denied';
+}
+const pushSupported = () => !!nativeNotify() || ('Notification' in window && window.isSecureContext && !inAndroidWebView);
+const pushReady = () => pushSupported() && notifPermission() === 'granted';
+let nativePermWait = null;
+window.financeTrackerNotifyPermission = state => { const w = nativePermWait; nativePermWait = null; if (w) w(String(state)); };
 async function askPush() {
   if (!pushSupported()) return false;
+  const n = nativeNotify();
+  if (n) {
+    if (notifPermission() === 'default') await new Promise(done => {
+      nativePermWait = done;
+      try { n.requestNotifications(); } catch (e) { nativePermWait = null; done('denied'); }
+      setTimeout(() => { if (nativePermWait === done) { nativePermWait = null; done(notifPermission()); } }, 120000);
+    });
+    syncNativeReminders(true);
+    return notifPermission() === 'granted';
+  }
   if (Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) { } }
   return Notification.permission === 'granted';
 }
+// Hands the next 60 days of app-reminder alerts to the Android app, which sets an alarm for each.
+// An empty list clears them. Sent again only when something changed.
+const NATIVE_REM_DAYS = 60, NATIVE_REM_MAX = 300;
+let nativeRemSent = null;
+function syncNativeReminders(force) {
+  const n = nativeNotify(); if (!n) return;
+  if ((managedMode && !managedSession) || (driveProfile && !ledgerStore)) return;
+  const now = Date.now(), until = now + NATIVE_REM_DAYS * 864e5, list = [];
+  reminders().filter(r => r.active !== false && r.channel !== 'email').forEach(r => remDueAlerts(r, now, until).forEach(a =>
+    list.push({ id: r.id + '|' + a.due + '|' + a.kind, at: a.when, title: r.title || 'Reminder', body: remAlertText(r, a) })));
+  list.sort((a, b) => a.at - b.at);
+  const json = JSON.stringify(list.slice(0, NATIVE_REM_MAX));
+  if (!force && json === nativeRemSent) return;
+  try { n.scheduleReminders(json); nativeRemSent = json; } catch (e) { }
+}
+// A tapped Android notification opens this view.
+window.financeTrackerOpen = view => { if (view === 'reminders') go('reminders'); };
 // Where an email reminder goes, or '' when this connection cannot send email.
 function remEmailTarget() {
   if (managedSession) return managedSession.email;
@@ -2086,7 +2124,7 @@ function vReminders() {
      <div class="row"><button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, next ? 'rem-card' : 'rem-card done');
   };
   const needsPush = upcoming.some(x => x.r.channel !== 'email') && !pushReady();
-  const warn = needsPush ? `<div class="banner">${pushSupported() && Notification.permission !== 'denied'
+  const warn = needsPush ? `<div class="banner">${pushSupported() && notifPermission() !== 'denied'
     ? `<b>Notifications are off on this device</b><br>Turn them on to get app reminders here. Until then they come by email.<div class="row"><button class="btn sm" data-act="rempush">Turn on notifications</button></div>`
     : `<b>This device can't show app notifications</b><br>${pushSupported() ? 'Notifications are blocked in the browser settings. ' : ''}App reminders switch to email when they are due.`}</div>` : '';
   return `${remTabs()}<div class="sec"><h2>${upcoming.length ? upcoming.length + ' upcoming' : 'Reminders'}</h2><button class="btn sm pri" data-act="remnew">${ic('plus', 18)}Add reminder</button></div>
@@ -2268,7 +2306,7 @@ ACT.remnew = () => reminderSheet();
 ACT.remedit = t => reminderSheet(t.dataset.id);
 ACT.remdel = t => {
   const r = reminders().find(x => x.id === t.dataset.id); if (!r) return;
-  confirmDlg(`Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { del('Settings', REM_PREFIX + r.id); render(); toast('Reminder deleted'); });
+  confirmDlg(`Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast('Reminder deleted'); });
 };
 ACT.rempush = async () => { const ok = await askPush(); render(); toast(ok ? 'Notifications are on' : 'Notifications are still off'); };
 
@@ -2295,8 +2333,9 @@ function reminderSheet(id) {
     let note;
     if (channel === 'email') note = mailNote;
     else if (!pushSupported()) note = `This device can't show app notifications, so this reminder will be sent by email. ${mailNote}`;
-    else if (Notification.permission === 'denied') note = `Notifications are blocked in this browser's settings, so this reminder will be sent by email. ${mailNote}`;
-    else note = 'Shows on this device while the app is open or in the background. If notifications are turned off, it is sent by email instead.';
+    else if (notifPermission() === 'denied') note = `Notifications are blocked in this ${nativeNotify() ? 'phone' : 'browser'}'s settings, so this reminder will be sent by email. ${mailNote}`;
+    else note = nativeNotify() ? 'Shows on this phone at the alert time, even when the app is closed. If notifications are turned off, it is sent by email instead.'
+      : 'Shows on this device while the app is open or in the background. If notifications are turned off, it is sent by email instead.';
     g('#rm-chnote').innerHTML = note;
   };
   g('#rm-channel').addEventListener('click', e => { const b = e.target.closest('[data-ch]'); if (b) { channel = b.dataset.ch; showChannel(); } });
@@ -2327,6 +2366,7 @@ const remShownKey = () => devicePrefKey('remShown');
 const REM_CATCHUP_MS = 2 * 864e5;   // alerts missed while the app was closed still show for 2 days
 function checkReminders() {
   if ((managedMode && !managedSession) || (driveProfile && !ledgerStore)) return;
+  syncNativeReminders();
   const list = reminders().filter(r => r.active !== false && r.channel !== 'email');
   if (!list.length) return;
   const now = Date.now(), shown = LS.get(remShownKey(), {}), fresh = [];
@@ -2348,6 +2388,7 @@ async function deliverReminder(r, a) {
     if (remEmailTarget()) { saveReminder({ ...r, channel: 'email' }); if (UI.view === 'reminders') render(); }
     return;
   }
+  if (nativeNotify()) return; // the phone's alarm already shows it
   const options = { body: text, tag: 'ft-rem-' + r.id + '-' + a.due + '-' + a.kind, renotify: true, data: { url: location.href } };
   try { options.icon = new URL('apps-script/icon-192.png', driveAssets()).href; } catch (e) { }
   try {
