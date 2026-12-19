@@ -737,6 +737,8 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .fold-bd{display:none;padding:12px 14px 14px;border-top:1px solid var(--line)}
 .fold-card.open .fold-bd{display:block}
 .fold-card.done .fold-hd{opacity:.62}
+.fold-card.rem-card.due{border-color:#f43f5e}
+.subtabs .badge{position:static;display:inline-grid;margin-left:6px;border:0;vertical-align:1px}
 .note-pin{display:inline-grid;margin-left:6px;color:var(--mut);vertical-align:-1px}
 .note-text{line-height:1.5;overflow-wrap:anywhere}
 .note-ul{margin:0;padding-left:22px;line-height:1.7}
@@ -1753,9 +1755,10 @@ ACT.syncnow = () => sync(true);
 const STAT_TABS = [['balance', 'Balance', 'chart'], ['outlook', 'Outlook', 'eye'], ['cashflow', 'Cash-flow', 'bars'], ['spending', 'Spending', 'pie'], ['credit', 'Credit', 'percent'], ['reports', 'Reports', 'doc'], ['assets', 'Assets', 'trend'], ['breakdown', 'Income & Expense', 'swap'], ['tips', 'Good to know', 'bulb']];
 const NAV = [['home', 'Home', 'home'], ['records', 'Records', 'search'], ['reminders', 'Reminders', 'remind'], ['planned', 'Planned', 'clock'], ['debts', 'Debts', 'debt'], ['stats', 'Stats', 'line'], ['settings', 'Settings', 'gear']];
 function renderNav() {
-  const n = dueCount();
+  const n = dueCount(), rn = remDueCount();
   const on = REM_GROUP.includes(UI.view) ? 'reminders' : UI.view;
-  $('#nav').innerHTML = NAV.map(([v, l, i]) => `<button class="ntile ${on === v ? 'on' : ''}" data-act="go" data-v="${v}">${ic(i, 26)}<span>${l}</span>${v === 'planned' && n ? `<i class="badge">${n}</i>` : ''}</button>`).join('');
+  const count = v => v === 'planned' ? n : v === 'reminders' ? rn : 0;
+  $('#nav').innerHTML = NAV.map(([v, l, i]) => `<button class="ntile ${on === v ? 'on' : ''}" data-act="go" data-v="${v}"${v === 'reminders' && rn ? ` aria-label="Reminders, ${rn} due"` : ''}>${ic(i, 26)}<span>${l}</span>${count(v) ? `<i class="badge">${count(v)}</i>` : ''}</button>`).join('');
 }
 ACT.gostat = t => go('stats', { stat: t.dataset.s });
 
@@ -1998,6 +2001,7 @@ ACT.recmore = () => { UI.rec.limit += 100; $('#rlist').innerHTML = recBody(); };
  * Each reminder is a Settings row "rem:<id>" whose value is JSON, so it syncs through every
  * connection without a new Sheet tab. Fields: title, note, due (first due date), time (HH:MM),
  * repeat, every (days, for custom), before (days, 0 = off), onDay, channel (push | email),
+ * doneThrough (the last due date marked done; alerts for it and earlier dates are skipped),
  * active, createdAt, updatedAt. Alerts dated before updatedAt are never sent, so saving a
  * reminder does not fire alerts that are already past.
  * App notifications are shown by this device (it remembers which ones it showed). Email is sent
@@ -2014,6 +2018,24 @@ const saveReminder = r => { const { id, ...rest } = r; setSetting(REM_PREFIX + i
 const remEvery = r => Math.max(1, Math.round(num(r.every)) || 1);
 const remBefore = r => Math.max(0, Math.round(num(r.before)));
 const remTime = r => /^\d{2}:\d{2}$/.test(r.time || '') ? r.time : '09:00';
+// Due dates before this feature shipped count as done, so old reminders don't all show as due.
+const REM_DONE_BEFORE = '2026-12-19';
+function remDoneThrough(r) {
+  const legacy = addDays(REM_DONE_BEFORE, -1), d = /^\d{4}-\d{2}-\d{2}$/.test(r.doneThrough || '') ? r.doneThrough : '';
+  return d > legacy ? d : legacy;
+}
+const remStep = r => r.repeat === 'daily' ? 1 : r.repeat === 'weekly' ? 7 : r.repeat === 'custom' ? remEvery(r) : 0;
+// The latest due date that has come (on or before `day`) and isn't marked done, or null.
+function remPendingDue(r, day = today()) {
+  if (r.active === false || !/^\d{4}-\d{2}-\d{2}$/.test(r.due || '')) return null;
+  const done = remDoneThrough(r), anchor = parseD(r.due).getDate(), step = remStep(r);
+  let d = r.due, hit = null;
+  if (step) { const k = Math.floor(daysBetween(d, day) / step) - 1; if (k > 0) d = addDays(d, k * step); }
+  for (let i = 0; i < 2000 && d && d <= day; i++) { if (d > done) hit = d; d = remNextDue(r, d, anchor); }
+  return hit;
+}
+// Reminders that are due and not marked done: the count on the Reminders badge.
+const remDueCount = () => reminders().filter(r => remPendingDue(r)).length;
 function remAt(r, day) { const [h, m] = remTime(r).split(':').map(Number); const x = parseD(day); x.setHours(h, m, 0, 0); return x.getTime(); }
 function remNextDue(r, d, anchor) {
   switch (r.repeat) {
@@ -2036,9 +2058,11 @@ function remAlertsOf(r, due) {
 function remWalk(r, from, fn) {
   let d = /^\d{4}-\d{2}-\d{2}$/.test(r.due || '') ? r.due : null;
   if (!d) return;
-  const anchor = parseD(d).getDate(), step = r.repeat === 'daily' ? 1 : r.repeat === 'weekly' ? 7 : r.repeat === 'custom' ? remEvery(r) : 0;
+  const anchor = parseD(d).getDate(), step = remStep(r), done = remDoneThrough(r);
   if (step) { const k = Math.floor((daysBetween(d, ymd(new Date(from))) - remBefore(r) - 2) / step); if (k > 0) d = addDays(d, k * step); }
   for (let i = 0; i < 2000 && d; i++) {
+    // Dates marked done send nothing.
+    if (d <= done) { d = remNextDue(r, d, anchor); continue; }
     const alerts = remAlertsOf(r, d);
     if (!alerts.length || fn(alerts) === false) return;
     d = remNextDue(r, d, anchor);
@@ -2169,31 +2193,37 @@ function remEmailTarget() {
 }
 
 function vReminders() {
-  const now = Date.now(), list = reminders().map(r => ({ r, next: remUpcoming(r, now) }));
-  const upcoming = list.filter(x => x.next).sort((a, b) => a.next.when - b.next.when);
-  const done = list.filter(x => !x.next).sort((a, b) => String(b.r.due).localeCompare(String(a.r.due)));
-  const card = ({ r, next }) => {
-    const due = next ? next.due : r.due, d = daysBetween(today(), due), mail = r.channel === 'email';
-    return foldCard(REM_PREFIX + r.id, `<div class="dot" style="background:${mail ? 'var(--orange)' : 'var(--blue2)'}">${ic('remind', 22)}</div>`, esc(r.title), next ? 'Next alert ' + esc(fmtWhen(next.when)) : 'Finished', `
-     <div class="item" style="border:0;padding:0 0 10px"><div class="mid"><small>${esc(remRepeatLabel(r))} · ${esc(remTimingLabel(r))}</small></div><span class="tag ${mail ? 'or' : ''}" style="flex:none">${mail ? 'Email' : 'App'}</span></div>
-     <div class="row" style="margin:2px 0 12px"><div><small>${next ? 'Next due' : 'Last due'}</small><br><b>${fmtD(due)}</b> ${next ? `<small>· ${d === 0 ? 'today' : d > 0 ? 'in ' + daysText(d) : daysText(-d) + ' ago'}</small>` : ''}</div><div style="text-align:right;flex:none"><small>Next alert</small><br>${next ? esc(fmtWhen(next.when)) : 'Finished'}</div></div>
+  const now = Date.now(), list = reminders().map(r => ({ r, next: remUpcoming(r, now), pend: remPendingDue(r) }));
+  // Due now: the due date has come and it isn't marked done. It stays here until it is.
+  const dueNow = list.filter(x => x.pend).sort((a, b) => a.pend.localeCompare(b.pend));
+  const upcoming = list.filter(x => !x.pend && x.next).sort((a, b) => a.next.when - b.next.when);
+  const done = list.filter(x => !x.pend && !x.next).sort((a, b) => String(b.r.due).localeCompare(String(a.r.due)));
+  const live = [...dueNow, ...upcoming];
+  const card = ({ r, next, pend }) => {
+    const due = pend || (next ? next.due : r.due), d = daysBetween(today(), due), mail = r.channel === 'email';
+    const when = d === 0 ? 'today' : d > 0 ? 'in ' + daysText(d) : daysText(-d) + ' ago';
+    const summary = pend ? `<span class="neg">Due ${d === 0 ? 'today' : esc(fmtDS(pend)) + ' · ' + when}</span>` : next ? 'Next alert ' + esc(fmtWhen(next.when)) : 'Finished';
+    return foldCard(REM_PREFIX + r.id, `<div class="dot" style="background:${pend ? 'var(--red, #e11d48)' : mail ? 'var(--orange)' : 'var(--blue2)'}">${ic('remind', 22)}</div>`, esc(r.title), summary, `
+     <div class="item" style="border:0;padding:0 0 10px"><div class="mid"><small>${esc(remRepeatLabel(r))} · ${esc(remTimingLabel(r))}</small></div>${pend ? '<span class="tag red" style="flex:none">Due</span>' : ''}<span class="tag ${mail ? 'or' : ''}" style="flex:none">${mail ? 'Email' : 'App'}</span></div>
+     <div class="row" style="margin:2px 0 12px"><div><small>${pend ? 'Due' : next ? 'Next due' : 'Last due'}</small><br><b>${fmtD(due)}</b> ${pend || next ? `<small>· ${when}</small>` : ''}</div><div style="text-align:right;flex:none"><small>Next alert</small><br>${next ? esc(fmtWhen(next.when)) : 'Finished'}</div></div>
      ${r.note ? `<small style="display:block;margin:-4px 0 12px">${nl2br(r.note)}</small>` : ''}
-     <div class="row"><button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, next ? 'rem-card' : 'rem-card done');
+     <div class="row">${pend || next ? `<button class="btn sm ${pend ? 'pri' : ''}" data-act="remdone" data-id="${esc(r.id)}">${ic('check', 18)}Mark as done</button>` : ''}<button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, pend ? 'rem-card due' : next ? 'rem-card' : 'rem-card done');
   };
-  const needsPush = upcoming.some(x => x.r.channel !== 'email') && !pushReady();
-  const dlv = upcoming.some(x => x.r.channel !== 'email') ? deliveryStatus() : null;
+  const needsPush = live.some(x => x.r.channel !== 'email') && !pushReady();
+  const dlv = live.some(x => x.r.channel !== 'email') ? deliveryStatus() : null;
   const warn = dlv ? remDeliveryCard(dlv) : needsPush ? `<div class="banner">${pushSupported() && notifPermission() !== 'denied'
     ? `<b>Notifications are off on this device</b><br>Turn them on to get app reminders here. Until then they come by email.<div class="row"><button class="btn sm" data-act="rempush">Turn on notifications</button></div>`
     : `<b>This device can't show app notifications</b><br>${pushSupported() ? 'Notifications are blocked in the browser settings. ' : ''}App reminders switch to email when they are due.`}</div>` : '';
-  return `${remTabs()}<div class="sec"><h2>${upcoming.length ? upcoming.length + ' upcoming' : 'Reminders'}</h2><button class="btn sm pri" data-act="remnew">${ic('plus', 18)}Add reminder</button></div>
+  return `${remTabs()}<div class="sec"><h2>${upcoming.length && !dueNow.length ? upcoming.length + ' upcoming' : 'Reminders'}</h2><button class="btn sm pri" data-act="remnew">${ic('plus', 18)}Add reminder</button></div>
   <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Sorted by the next alert. Reminders don't add records. Use Planned for payments you want to log.</div>
   ${warn}
-  ${upcoming.length ? upcoming.map(card).join('') : `<div class="empty">No upcoming reminders.<br>Add one for a bill, a renewal or anything with a due date.</div>`}
+  ${dueNow.length ? `<div class="sec"><h2>Due now · ${dueNow.length}</h2></div>${dueNow.map(card).join('')}${upcoming.length ? '<div class="sec"><h2>Upcoming</h2></div>' : ''}` : ''}
+  ${upcoming.length ? upcoming.map(card).join('') : dueNow.length ? '' : `<div class="empty">No upcoming reminders.<br>Add one for a bill, a renewal or anything with a due date.</div>`}
   ${done.length ? `<div class="sec"><h2>Finished</h2></div>${done.map(card).join('')}` : ''}`;
 }
 // Reminders, Receipts and Notes share one tab in the bottom menu, with sub-tabs at the top.
 const REM_GROUP = ['reminders', 'receipts', 'notes'];
-const remTabs = () => `<div class="pad subtabs"><div class="seg">${[['reminders', 'Reminders'], ['receipts', 'Receipts'], ['notes', 'Notes']].map(([v, l]) => `<button type="button" class="${UI.view === v ? 'on' : ''}" data-act="go" data-v="${v}" aria-pressed="${UI.view === v}">${l}</button>`).join('')}</div></div>`;
+const remTabs = () => { const n = remDueCount(); return `<div class="pad subtabs"><div class="seg">${[['reminders', 'Reminders'], ['receipts', 'Receipts'], ['notes', 'Notes']].map(([v, l]) => `<button type="button" class="${UI.view === v ? 'on' : ''}" data-act="go" data-v="${v}" aria-pressed="${UI.view === v}"${v === 'reminders' && n ? ` aria-label="Reminders, ${n} due"` : ''}>${l}${v === 'reminders' && n ? `<span class="badge" aria-hidden="true">${n}</span>` : ''}</button>`).join('')}</div></div>`; };
 
 // Cards that fold: collapsed by default; the ones you open are remembered on this device.
 const openCardsKey = () => devicePrefKey('openCards');
@@ -2362,6 +2392,20 @@ function noteSheet(id) {
 }
 ACT.remnew = () => reminderSheet();
 ACT.remedit = t => reminderSheet(t.dataset.id);
+// Marks the due date that has come, or else the next one, as done. Always asks first.
+ACT.remdone = t => {
+  const r = reminders().find(x => x.id === t.dataset.id); if (!r) return;
+  const pend = remPendingDue(r), day = pend || remUpcoming(r)?.due; if (!day) return;
+  const nextDue = remNextDue(r, day, parseD(r.due).getDate());
+  const msg = nextDue
+    ? `Mark <b>${esc(r.title)}</b> as done for <b>${fmtD(day)}</b>?<br><small>Alerts left for that date won't be sent. Next due ${fmtD(nextDue)}.</small>`
+    : `Mark <b>${esc(r.title)}</b> as done?<br><small>It moves to Finished and won't send any more alerts.</small>`;
+  confirmDlg(msg, 'Mark as done', () => {
+    saveReminder({ ...r, doneThrough: day, updatedAt: Date.now() });
+    render();
+    toast(nextDue ? `Done · next due ${fmtD(nextDue)}` : 'Reminder finished');
+  }, false);
+};
 ACT.remdel = t => {
   const r = reminders().find(x => x.id === t.dataset.id); if (!r) return;
   confirmDlg(`Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast('Reminder deleted'); });
@@ -2417,6 +2461,8 @@ function reminderSheet(id) {
     let ch = channel, fell = false;
     if (ch === 'push' && !(await askPush())) { ch = 'email'; fell = true; }
     const row = { id: x ? x.id : uid(), title, note: g('#rm-note').value.trim(), due, time, repeat, every: repeat === 'custom' ? every : 0, before: beforeOn ? before : 0, onDay, channel: ch, active: true, createdAt: x?.createdAt || Date.now(), updatedAt: Date.now() };
+    // Keep what was marked done while the schedule stays the same.
+    if (x?.doneThrough && x.due === due && x.repeat === repeat && (repeat !== 'custom' || remEvery(x) === every)) row.doneThrough = x.doneThrough;
     const next = remUpcoming(row);
     if (!next) return toast('Every alert for this date has already passed. Choose a later date or time.');
     saveReminder(row); closeLayer(d); render();

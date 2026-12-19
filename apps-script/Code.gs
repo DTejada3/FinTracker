@@ -792,7 +792,8 @@ function readManagedImage_(props, user, id) {
 
 /* ---------- Reminder emails ----------
  * The app saves each reminder as a Settings row "rem:<id>" whose value is JSON:
- * { title, note, due (yyyy-MM-dd), time (HH:mm), repeat, every, before, onDay, channel, active, updatedAt }.
+ * { title, note, due (yyyy-MM-dd), time (HH:mm), repeat, every, before, onDay, channel, active, doneThrough, updatedAt }.
+ * doneThrough is the last due date marked done in the app; its alerts and earlier ones are skipped.
  * Every 15 minutes this sends the email alerts that have come due, in the script's time zone.
  * Alerts dated before the reminder was last saved are skipped, and each alert is sent once. */
 
@@ -835,6 +836,8 @@ function remindLedger_(props, ledger, tz, now) {
     try { r = JSON.parse(String(value)); } catch (e) { return; }
     if (!r || typeof r !== 'object' || r.active === false || r.channel !== 'email') return;
     reminderAlertsDue_(r, tz, now).forEach(a => {
+      // The app's Mark as done skips this due date and every earlier one.
+      if (r.doneThrough && a.due <= String(r.doneThrough)) return;
       const sentKey = id.slice(4) + '|' + a.due + '|' + a.kind;
       if (sent[sentKey]) return;
       if (!to) to = ownerEmail_(ss);
