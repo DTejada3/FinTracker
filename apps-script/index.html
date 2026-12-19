@@ -1678,8 +1678,9 @@ function renderHeader() {
    <button class="hbtn" data-act="go" data-v="planned" aria-label="Planned payments">${ic('bell', 28)}${n ? `<span class="badge">${n}</span>` : ''}</button>${managedMode && managedSession ? `
    <button class="hbtn logout" data-act="logout" title="Log out to switch accounts" aria-label="Log out">${ic('logout', 24)}</button>` : ''}`;
   renderSyncBtn();
-  // The floating + is on every tab. It asks whether to add Income, an Expense or a Transfer.
-  $('#fab').hidden = false;
+  // The floating + shows only on Home and Records. It asks whether to add Income, an Expense or a Transfer.
+  const fabOn = UI.view === 'home' || UI.view === 'records';
+  $('#fab').hidden = !fabOn; if (!fabOn) fabMenu(false);
   document.title = (n ? `(${n}) ` : '') + 'Finance Tracker';
 }
 // Shrink each account tile's name until it fits on one line (down to a readable minimum).
