@@ -2455,7 +2455,7 @@ ACT.rempush = async () => { const ok = await askPush(); render(); toast(ok ? 'No
 
 function reminderSheet(id) {
   const x = id ? reminders().find(r => r.id === id) : null;
-  const r = x ? { ...x } : { title: '', note: '', due: today(), time: '09:00', repeat: 'once', every: 30, before: 1, onDay: true, channel: pushSupported() ? 'push' : 'email' };
+  const r = x ? { ...x } : { title: '', note: '', due: today(), time: '00:00', repeat: 'once', every: 30, before: 1, onDay: true, channel: pushSupported() ? 'push' : 'email' };
   let channel = r.channel === 'email' ? 'email' : 'push';
   const body = fld('Reminder', `<input type="text" id="rm-title" maxlength="80" value="${esc(r.title)}" placeholder="e.g. Pay the electricity bill" autocomplete="off">`, 1)
     + `<div class="two">${fld('Due date', `<input type="date" id="rm-due" value="${esc(r.due || today())}">`, 1)}${fld('Alert time', `<input type="time" id="rm-time" value="${esc(remTime(r))}">`, 1)}</div>`
@@ -2560,7 +2560,7 @@ function vBirthdays() {
 ACT.bdaynew = () => birthdaySheet();
 function birthdaySheet(id) {
   const x = id ? reminders().find(r => r.id === id && isBirthday(r)) : null;
-  const r = x ? { ...x } : { name: '', bMonth: '', bDay: '', bYear: '', before: 15, onDay: true, time: '09:00', note: '', photo: '', channel: pushSupported() ? 'push' : 'email' };
+  const r = x ? { ...x } : { name: '', bMonth: '', bDay: '', bYear: '', before: 15, onDay: true, time: '00:00', note: '', photo: '', channel: pushSupported() ? 'push' : 'email' };
   let channel = r.channel === 'email' ? 'email' : 'push', photo = r.photo || '';
   const custom = remBefore(r) && remBefore(r) !== 15;
   const thisYear = parseD(today()).getFullYear();
