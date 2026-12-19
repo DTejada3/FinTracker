@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -61,6 +63,8 @@ private fun isTrackerPage(url: String?): Boolean {
 class MainActivity : ComponentActivity() {
     var webView: WebView? = null
     val bridge by lazy { NotifyBridge(this, this) }
+    // Registered before the activity starts, as Android requires for result launchers.
+    val pictureChooser = PictureChooser(this)
     private var pendingOpenView: String? = null
     private var pageReady = false
 
@@ -283,6 +287,14 @@ fun FinanceWebApp(activity: MainActivity, onExit: () -> Unit, modifier: Modifier
                     WebView.setWebContentsDebuggingEnabled(true)
                 }
                 addJavascriptInterface(activity.bridge, NotifyBridge.NAME)
+                webChromeClient = object : WebChromeClient() {
+                    override fun onShowFileChooser(
+                        view: WebView, filePathCallback: ValueCallback<Array<Uri>>, params: FileChooserParams
+                    ): Boolean {
+                        if (!isTrackerPage(view.url)) { filePathCallback.onReceiveValue(null); return true }
+                        return activity.pictureChooser.show(filePathCallback, params)
+                    }
+                }
                 webViewClient = object : WebViewClient() {
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                         activity.bridge.pageUrl = url
