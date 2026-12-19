@@ -1753,6 +1753,12 @@ function splitParts(group) {
   return DB.records.filter(r => r.id.startsWith(prefix) && splitInfo(r)?.group === group).sort((a, b) => splitInfo(a).index - splitInfo(b).index);
 }
 const splitPartsOf = r => { const info = splitInfo(r); const parts = info ? splitParts(info.group) : []; return parts.length ? parts : [r]; };
+// A card payment is two linked records: an expense on the funding account ("cp_<group>_x") and an
+// income on the credit card ("cp_<group>_c"), which isCardIncome leaves out of reports. Editing or
+// deleting either one changes both, so both balances stay in step.
+const CARDPAY_ID = /^cp_([a-z0-9]+)_([xc])$/i;
+const cardPayInfo = r => { const m = CARDPAY_ID.exec(r?.id || ''); return m ? { group: m[1], side: m[2] } : null; };
+const cardPayParts = group => ['x', 'c'].map(k => DB.records.find(r => r.id === `cp_${group}_${k}`)).filter(Boolean);
 // Shows each split payment once, with its full amount, in place of its per-account parts.
 function collapseSplits(list) {
   const groups = new Map(), out = [];
@@ -1784,7 +1790,7 @@ function recRow(r) {
     cls = r.type === 'income' ? 'inc' : 'exp'; sign = r.type === 'income' ? '+' : '-';
   }
   const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" alt=""></div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
-  const badge = (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
+  const badge = (cardPayInfo(r) ? '<span class="report-badge split-badge">Card payment</span>' : '') + (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
     + (excludedFromReport(r) && r.type !== 'transfer' && r.type !== 'adjust' ? '<span class="report-badge">Excluded from report</span>' : '');
   return `<div class="item coded" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${esc(title)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div></div>`;
 }
@@ -1859,6 +1865,7 @@ function vHome() {
    <div class="sumgrid"><div><span class="lbl">All non-excluded</span><b>${fmt(T.all)}</b></div><div><span class="lbl">Total owed</span><b class="${T.owed > 0 ? 'neg' : ''}">${fmt(T.owed)}</b></div><div><span class="lbl">Net after owed</span><b class="${T.net < 0 ? 'neg' : ''}">${fmt(T.net)}</b></div></div></div>
   <div style="text-align:center;padding:14px 0 6px;min-height:46px">${sel ? `<button class="link" data-act="clearsel">Clear selection (show all)</button>` : ''}</div>
   <div class="row pad" style="padding-bottom:8px"><button class="pillbtn" data-act="accdetail">Account Detail</button><button class="pillbtn" data-act="recfor">${ic('list', 22, '')}Records</button></div>
+  ${sel && isCredit(sel) ? `<div class="pad" style="padding-bottom:8px"><button class="btn pri cardpay" style="width:100%" data-act="cardpay" data-id="${esc(sel.id)}">${ic('card', 20)}Make a payment</button></div>` : ''}
   <div class="chips" style="margin-top:12px">
    <button class="chip" data-act="go" data-v="planned">${ic('clock', 24, 'or')}Planned payments${dueCount() ? `<span class="badge">${dueCount()}</span>` : ''}</button>
    <button class="chip" data-act="go" data-v="debts">${ic('debt', 24, 'rd')}Debts</button>
@@ -2812,8 +2819,49 @@ function copyToIncome(r, amount) {
   const note = [r.item && r.item.trim(), r.note].filter(Boolean).join('\n');
   openRecord({ type: 'income', accountId: to.id, copy: { amount: amount || num(r.amount), date: r.date, payee: r.payee || '', note } });
 }
+// The "Make a payment" sheet for a credit card. With a group it edits that payment's two records.
+function cardPaySheet(cardId, group) {
+  const old = group ? cardPayParts(group) : [];
+  const ox = old.find(r => cardPayInfo(r).side === 'x'), oc = old.find(r => cardPayInfo(r).side === 'c');
+  const card = accById(oc ? oc.accountId : cardId);
+  if (!card || !isCredit(card)) return toast('Select a credit card first');
+  const bal = balances(), back = oc ? num(oc.amount) : 0, owed = r2(-num(bal[card.id]) + back);
+  const fundBal = a => r2(num(bal[a.id]) + (ox && ox.accountId === a.id ? num(ox.amount) : 0));
+  const funds = activeAccounts().filter(a => !isCredit(a));
+  if (ox && accById(ox.accountId) && !funds.some(a => a.id === ox.accountId)) funds.push(accById(ox.accountId));
+  funds.sort((a, b) => fundBal(b) - fundBal(a));
+  if (!funds.length) return toast('Add a cash or bank account to pay from');
+  const cats = userCats('expense');
+  if (!cats.length) return toast('Add an expense category first');
+  const opts = cats.flatMap(c => [[c.id + '|', c.name], ...subsOf(c.id).map(x => [c.id + '|' + x.id, c.name + ' › ' + x.name])]);
+  const find = re => (opts.find(([v, n]) => v.split('|')[1] && re.test(n.split(' › ')[1])) || opts.find(([, n]) => re.test(n)) || [])[0];
+  const pick = ox ? ox.categoryId + '|' + (ox.subCategoryId || '') : (find(/credit|card/i) || find(/bill/i) || opts[0][0]);
+  const inc = userCats('income'), incCat = oc ? oc.categoryId : ((inc.find(c => /card|payment|refund|transfer/i.test(c.name)) || inc[0] || {}).id || '');
+  const fromId = ox && accById(ox.accountId) ? ox.accountId : funds[0].id;
+  const body = `<div class="mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Owed ${fmt(owed)} · available ${fmt(cardLimit(card) - owed)}</div>`
+    + fld('Amount', `<input type="number" id="cp-amt" inputmode="decimal" step="any" min="0" value="${oc ? num(oc.amount) : ''}" placeholder="0.00">`, 1)
+    + (owed > 0 ? `<button type="button" class="btn sm" id="cp-full" style="margin:-6px 0 12px">Full balance ${fmt(owed)}</button>` : '')
+    + fld('Pay from', `<select id="cp-from">${funds.map(a => `<option value="${esc(a.id)}" ${a.id === fromId ? 'selected' : ''}>${esc(a.name)} · ${fmt(fundBal(a))}</option>`).join('')}</select>`, 1)
+    + `<div class="two">${fld('Date', `<input type="date" id="cp-date" value="${esc(ox ? ox.date : today())}">`)}${fld('Category', `<select id="cp-cat">${opts.map(([v, n]) => `<option value="${esc(v)}" ${v === pick ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`)}</div>`
+    + fld('Note', noteArea('id="cp-note"', ox ? ox.note : '', 'Statement Dec'));
+  const d = sheet(group ? 'Edit card payment' : 'Pay ' + esc(card.name), body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="cp-ok">${group ? 'Save changes' : 'Pay'}</button>`);
+  const full = $('#cp-full', d); if (full) full.onclick = () => { $('#cp-amt', d).value = owed; };
+  $('#cp-ok', d).onclick = () => {
+    const amt = r2(num($('#cp-amt', d).value)), from = accById($('#cp-from', d).value);
+    if (!(amt > 0)) return toast('Enter the payment amount');
+    if (amt > owed + 0.004) return toast(`That’s more than the ${fmt(owed)} owed on ${card.name}`);
+    if (!from) return toast('Select the account to pay from');
+    const [catId, subId] = $('#cp-cat', d).value.split('|'), g = group || uid(), now = new Date().toISOString();
+    const base = { date: $('#cp-date', d).value || today(), toAccountId: '', qty: 1, unitAmount: amt, amount: amt, note: $('#cp-note', d).value.trim(), plannedId: '', debtId: '', expiryDate: '', expiryStatus: '', remindOn: '' };
+    up('Records', { ...(ox || {}), ...base, id: `cp_${g}_x`, type: 'expense', accountId: from.id, item: `Payment to ${card.name}`, categoryId: catId, subCategoryId: subId || '', payee: card.name, image: ox?.image || '', createdAt: ox?.createdAt || now });
+    up('Records', { ...(oc || {}), ...base, id: `cp_${g}_c`, type: 'income', accountId: card.id, item: `Payment from ${from.name}`, categoryId: incCat, subCategoryId: '', payee: from.name, image: '', createdAt: oc?.createdAt || now });
+    closeLayer(d); toast(group ? 'Card payment updated' : `Paid ${fmt(amt)} to ${card.name}`); render();
+  };
+}
+ACT.cardpay = t => cardPaySheet(t.dataset.id || UI.selAcc);
 function openRecord(o = {}) {
   const found = o.id && DB.records.find(r => r.id === o.id);
+  if (found && cardPayInfo(found)) return cardPaySheet(null, cardPayInfo(found).group);
   const parts = found ? splitPartsOf(found) : [], ex = parts.length > 1 ? parts[0] : found;
   if (ex && ex.type === 'adjust') return accountSheet(ex.accountId);
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
@@ -3046,6 +3094,7 @@ function adjustDebtPaid(r, delta) {
 function recDetail(id) {
   const found = DB.records.find(x => x.id === id); if (!found) return;
   const parts = splitPartsOf(found), r = parts[0], split = parts.length > 1;
+  const cp = cardPayInfo(found), cpParts = cp ? cardPayParts(cp.group) : [], cpX = cpParts.find(x => cardPayInfo(x).side === 'x'), cpC = cpParts.find(x => cardPayInfo(x).side === 'c');
   const shownAmount = split ? r2(parts.reduce((t, x) => t + num(x.amount), 0)) : num(r.amount);
   const rows = [];
   const add = (k, v) => { if (v) rows.push(`<div class="subrow" style="padding-left:0"><span class="mut">${k}</span><span style="text-align:right;max-width:65%">${v}</span></div>`); };
@@ -3058,13 +3107,15 @@ function recDetail(id) {
   if (split) add('Paid from', parts.map(x => `${accTag(x.accountId)} ${fmt(num(x.amount))}`).join('<br>'));
   else add(r.type === 'transfer' ? 'From' : 'Account', accTag(r.accountId));
   if (r.type === 'transfer') add('To', accTag(r.toAccountId));
-  if (r.type === 'expense') add('Quantity', `${r.qty} × ${fmt(r.unitAmount)}`);
+  if (cp && cp.side === 'x' && cpC) add('Paid to card', accTag(cpC.accountId));
+  if (cp && cp.side === 'c' && cpX) add('Paid from', accTag(cpX.accountId));
+  if (r.type === 'expense' && !cp) add('Quantity', `${r.qty} × ${fmt(r.unitAmount)}`);
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
   add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', nl2br(r.note));
   const body = `${r.image ? `<img src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;margin-bottom:12px" alt="">` : ''}
-   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
+   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
-  const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button>${r.type === 'expense' ? `<button class="btn" id="rd-copyinc">${ic('copy', 18)}Copy to income</button>` : ''}<button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
+  const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button>${r.type === 'expense' && !cp ? `<button class="btn" id="rd-copyinc">${ic('copy', 18)}Copy to income</button>` : ''}<button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
   const saveReport = $('#rd-save-report', d);
   if (saveReport) saveReport.onclick = () => {
     const current = DB.records.find(record => record.id === id);
@@ -3075,7 +3126,9 @@ function recDetail(id) {
     closeLayer(d); render();
   };
   const rb = $('#rd-rc', d); if (rb) rb.onclick = () => { closeLayer(d); if (rc) receiptDetail(rc.id); else receiptSheet(null, { title: r.payee || r.item || catName(r), date: r.date, amount: r.amount, note: r.type === 'expense' ? r.item : '', recordId: r.id }); };
-  $('#rd-del', d).onclick = () => { closeLayer(d); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts? Each account's balance will update.` : isDebtPayment(r) ? `Delete this payment? ${fmt(num(r.amount))} goes back onto your debt ${debtOf(r).direction === 'owe' ? 'to' : 'from'} <b>${esc(debtOf(r).person)}</b>, and account balances will update.` : 'Delete this record? Account balances will update.', 'Delete', () => {
+  $('#rd-del', d).onclick = () => { closeLayer(d); if (cp) return confirmDlg(`Delete this card payment? Both linked records are deleted. ${fmt(num(r.amount))} goes back to <b>${esc(accById(cpX?.accountId)?.name || 'the funding account')}</b>, and <b>${esc(accById(cpC?.accountId)?.name || 'the card')}</b>’s amount owed goes back up by ${fmt(num(r.amount))}.`, 'Delete', () => {
+    cpParts.forEach(x => del('Records', x.id)); render(); toast('Card payment deleted');
+  }); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts? Each account's balance will update.` : isDebtPayment(r) ? `Delete this payment? ${fmt(num(r.amount))} goes back onto your debt ${debtOf(r).direction === 'owe' ? 'to' : 'from'} <b>${esc(debtOf(r).person)}</b>, and account balances will update.` : 'Delete this record? Account balances will update.', 'Delete', () => {
     const payment = isDebtPayment(r);
     parts.forEach(x => { adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); });
     render(); toast(payment ? 'Payment deleted · debt updated' : 'Deleted');
@@ -3151,7 +3204,8 @@ function accountDetail(id) {
    ${cr ? `<div class="pbar" style="margin:10px 0"><i style="width:${Math.min(100, Math.max(0, -b / (L || 1) * 100))}%;background:${-b / (L || 1) > .8 ? 'var(--red)' : 'var(--blue2)'}"></i></div>` : ''}</div>
    <div class="kpis" style="padding:0 0 10px"><div class="kpi"><span class="lbl">Total income</span><b class="pos">${fmt(inc)}</b></div><div class="kpi"><span class="lbl">Total expenses</span><b class="neg">${fmt(exp)}</b></div></div>
    <h3 style="font-size:calc(17px*var(--fz,1));font-weight:500;margin:10px 0 0">Latest records</h3>${recs.length ? recs.map(recRow).join('') : '<div class="empty">No records yet.</div>'}`;
-  const d = sheet(esc(a.name), body, `<button class="btn" id="ad-edit">${ic('edit', 18)}Edit</button><button class="btn pri" id="ad-all">All records</button>`);
+  const d = sheet(esc(a.name), body, `<button class="btn" id="ad-edit">${ic('edit', 18)}Edit</button>${cr ? `<button class="btn" id="ad-pay">${ic('card', 18)}Make a payment</button>` : ''}<button class="btn pri" id="ad-all">All records</button>`);
+  const pay = $('#ad-pay', d); if (pay) pay.onclick = () => { closeLayer(d); cardPaySheet(id); };
   $('#ad-edit', d).onclick = () => { closeLayer(d); accountSheet(id); };
   $('#ad-all', d).onclick = () => { UI.rec.acc = [id]; UI.rec.fopen = true; go('records'); };
 }
@@ -3995,6 +4049,7 @@ planConfirm = gate(planConfirm);
 debtSheet = gate(debtSheet, id => id);
 debtPay = gate(debtPay);
 debtPayAll = gate(debtPayAll);
+cardPaySheet = gate(cardPaySheet);
 templateSheet = gate(templateSheet, id => id);
 receiptSheet = gate(receiptSheet, id => id);
 applyTemplate = gate(applyTemplate);
