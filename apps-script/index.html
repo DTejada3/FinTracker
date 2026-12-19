@@ -3015,9 +3015,23 @@ function cardPaySheet(cardId, group, copy) {
     + (owed > 0 ? `<button type="button" class="btn sm" id="cp-full" style="margin:-6px 0 12px">Full balance ${fmt(owed)}</button>` : '')
     + fld('Pay from', `<select id="cp-from">${funds.map(a => `<option value="${esc(a.id)}" ${a.id === fromId ? 'selected' : ''}>${esc(a.name)} · ${fmt(fundBal(a))}</option>`).join('')}</select>`, 1)
     + `<div class="two">${fld('Date', `<input type="date" id="cp-date" value="${esc(ox ? ox.date : today())}">`)}${fld('Category', `<select id="cp-cat">${opts.map(([v, n]) => `<option value="${esc(v)}" ${v === pick ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`)}</div>`
-    + fld('Note', noteArea('id="cp-note"', src ? src.note : '', 'Statement Dec'));
+    + fld('Note', noteArea('id="cp-note"', src ? src.note : '', 'Statement Dec'))
+    + `<div class="fld"><span>Receipt (optional)</span><label class="filebtn" for="cp-img">${ic('camera', 24)}<span id="cp-imglbl">Take or choose a picture</span></label><input type="file" id="cp-img" accept="image\x2f*" hidden><div id="cp-imgwrap"></div></div>`;
   const d = sheet(group ? 'Edit card payment' : 'Pay ' + esc(card.name), body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="cp-ok">${group ? 'Save changes' : 'Pay'}</button>`);
   const full = $('#cp-full', d); if (full) full.onclick = () => { $('#cp-amt', d).value = owed; };
+  // Receipt picture: kept on the payment's expense record (cp_<group>_x) and uploaded to Drive on sync
+  // like item pictures. A duplicated payment (copy) starts without it.
+  let receipt = ox?.image || '';
+  const showReceipt = () => {
+    $('#cp-imgwrap', d).innerHTML = receipt ? `<div class="imgprev"><img src="${esc(receipt)}" alt="Receipt"><button type="button" id="cp-rmimg" aria-label="Remove receipt">${ic('close', 18)}</button></div>` : '';
+    $('#cp-imglbl', d).textContent = receipt ? 'Replace picture' : 'Take or choose a picture';
+    const rm = $('#cp-rmimg', d); if (rm) rm.onclick = () => { receipt = ''; $('#cp-img', d).value = ''; showReceipt(); };
+  };
+  $('#cp-img', d).addEventListener('change', async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try { receipt = await compressImage(file, 1600, 0.8); showReceipt(); } catch (x) { toast('Could not read that image'); }
+  });
+  showReceipt();
   $('#cp-ok', d).onclick = () => {
     const amt = r2(num($('#cp-amt', d).value)), from = accById($('#cp-from', d).value);
     if (!(amt > 0)) return toast('Enter the payment amount');
@@ -3025,7 +3039,7 @@ function cardPaySheet(cardId, group, copy) {
     if (!from) return toast('Select the account to pay from');
     const [catId, subId] = $('#cp-cat', d).value.split('|'), g = group || uid(), now = new Date().toISOString();
     const base = { date: $('#cp-date', d).value || today(), toAccountId: '', qty: 1, unitAmount: amt, amount: amt, note: $('#cp-note', d).value.trim(), plannedId: '', debtId: '', expiryDate: '', expiryStatus: '', remindOn: '' };
-    up('Records', { ...(ox || {}), ...base, id: `cp_${g}_x`, type: 'expense', accountId: from.id, item: `Payment to ${card.name}`, categoryId: catId, subCategoryId: subId || '', payee: card.name, image: ox?.image || '', createdAt: ox?.createdAt || now });
+    up('Records', { ...(ox || {}), ...base, id: `cp_${g}_x`, type: 'expense', accountId: from.id, item: `Payment to ${card.name}`, categoryId: catId, subCategoryId: subId || '', payee: card.name, image: receipt, createdAt: ox?.createdAt || now });
     up('Records', { ...(oc || {}), ...base, id: `cp_${g}_c`, type: 'income', accountId: card.id, item: `Payment from ${from.name}`, categoryId: incCat, subCategoryId: '', payee: from.name, image: '', createdAt: oc?.createdAt || now });
     closeLayer(d); toast(group ? 'Card payment updated' : `Paid ${fmt(amt)} to ${card.name}`); render();
   };
@@ -3287,7 +3301,9 @@ function recDetail(id) {
   if (r.type === 'expense' && !cp) add('Quantity', `${r.qty} × ${fmt(r.unitAmount)}`);
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
   add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', nl2br(r.note));
-  const body = `${r.image ? `<img src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" style="width:100%;max-height:300px;object-fit:cover;border-radius:14px;margin-bottom:12px" alt="">` : ''}
+  // A card payment's receipt is on its expense record; both sides show it.
+  const pic = cp ? (cpX?.image || '') : r.image;
+  const body = `${pic ? `<img src="${esc(pic)}" data-act="imgview" data-src="${esc(pic)}" style="width:100%;max-height:300px;object-fit:${cp ? 'contain;background:#000' : 'cover'};border-radius:14px;margin-bottom:12px" alt="${cp ? 'Receipt' : ''}">` : ''}
    <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
   const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn" id="rd-dup">${ic('copy', 18)}Duplicate</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);

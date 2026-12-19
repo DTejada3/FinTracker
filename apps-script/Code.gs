@@ -390,15 +390,17 @@ function runBatch_(ss, ops, timings = {}, user) {
         const row = op.row;
         const image = row.image && ['Records', 'Receipts'].includes(op.sheet) && String(row.image).indexOf('data:') === 0
           ? timed_(timings, 'image', () => {
+            // Receipts, and card payment receipts (record ids cp_<group>_x), are kept larger so text stays readable.
+            const size = op.sheet === 'Receipts' ? 2000 : /^cp_/.test(String(row.id)) ? 1600 : 1000;
             if (user) {
               if (!imageFolder) imageFolder = managedImageFolder_(PropertiesService.getScriptProperties(), user, true);
-              return 'managed:' + imageFolder.createFile(trackerImageBlob_(row.image, row.id, op.sheet === 'Receipts' ? 2000 : 1000)).getId();
+              return 'managed:' + imageFolder.createFile(trackerImageBlob_(row.image, row.id, size)).getId();
             }
             if (!imageFolder) {
               const folders = DriveApp.getFoldersByName(IMAGE_FOLDER);
               imageFolder = folders.hasNext() ? folders.next() : DriveApp.createFolder(IMAGE_FOLDER);
             }
-            return saveImage_(imageFolder, row.image, row.id, op.sheet === 'Receipts' ? 2000 : 1000);
+            return saveImage_(imageFolder, row.image, row.id, size);
           })
           : row.image;
         const values = cols.map(function (col) {
