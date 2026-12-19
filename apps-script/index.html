@@ -137,7 +137,7 @@ small{color:var(--mut);font-size:calc(12.5px*var(--fz,1))}
 .achip .an span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .achip .av{font-size:calc(17px*var(--fz,1));font-weight:600;white-space:nowrap}
 .achip .av small{display:block;font-size:calc(12px*var(--fz,1));font-weight:400;color:#d0d0d6;margin-top:-1px}
-.achip.cc .av{color:#ffd0d0}
+.achip.cc .av{color:#ffd0d0}.achip.cc.free .av{color:inherit}
 .achip.sel{background:var(--blue);color:#fff}.achip.sel .av small{color:#eef}
 .achip.exc{opacity:.65}
 .achip.add{background:transparent;border:1.5px solid #3a3a40;color:var(--blue);flex-direction:row;align-items:center;justify-content:space-between;padding:0 10px;font-size:calc(14.5px*var(--fz,1));line-height:1.1}
@@ -491,7 +491,7 @@ b,strong{font-weight:700}
 .achip .an{gap:4px}
 .achip .an .ic{width:16px;height:16px}
 .achip .av small{color:var(--mut)}
-.achip.cc .av{color:var(--red)}
+.achip.cc .av{color:var(--red)}.achip.cc.free .av{color:inherit}
 .achip.sel{background:var(--gloss-blue);color:#fff;border-color:#1D4ED8;box-shadow:inset 5px 0 0 var(--ac,transparent),var(--shadow-blue)}
 .achip.sel .av small{color:#DBEAFE}
 .achip.add{background:transparent;border:1.5px dashed #93C5FD;box-shadow:none;color:var(--blue)}
@@ -1871,9 +1871,11 @@ function vHome() {
   let sel = UI.selAcc && accById(UI.selAcc); if (!sel || sel.archived) { sel = null; UI.selAcc = null; }
   const chips = accs.map(a => {
     const cr = isCredit(a), owed = -b[a.id];
+    // A card with nothing owed shows its whole limit (temporary limit included) instead of a red zero.
+    const free = cr && Math.abs(owed) < 0.005;
     const temp = cr && tempLimitOn(a);
     const pay = cr && a.id === UI.selAcc;
-    const tile = `<button class="achip ${cr ? 'cc' : ''} ${a.id === UI.selAcc ? 'sel' : ''} ${a.excluded ? 'exc' : ''} ${pay ? 'paysp' : ''}" data-act="selacc" data-id="${esc(a.id)}" style="--ac:${accColor(a.id)}"${temp ? ` title="${esc(tempLimitNote(a))}"` : ''}><div class="an">${ic(typeIcon(a.type), 18)}<span>${esc(a.name)}</span></div><div class="av">${cr ? `${fmt(owed)}<small>/ ${fmt0(cardLimit(a))}</small>` : fmt(b[a.id])}</div>${temp ? `<span class="tmpb" aria-label="${esc(tempLimitNote(a))}">Incl. temp · ${tempLimitDays(a)}d</span>` : ''}</button>`;
+    const tile = `<button class="achip ${cr ? 'cc' : ''} ${free ? 'free' : ''} ${a.id === UI.selAcc ? 'sel' : ''} ${a.excluded ? 'exc' : ''} ${pay ? 'paysp' : ''}" data-act="selacc" data-id="${esc(a.id)}" style="--ac:${accColor(a.id)}"${temp ? ` title="${esc(tempLimitNote(a))}"` : ''}><div class="an">${ic(typeIcon(a.type), 18)}<span>${esc(a.name)}</span></div><div class="av">${free ? `${fmt0(cardLimit(a))}<small>Available limit</small>` : cr ? `${fmt(owed)}<small>/ ${fmt0(cardLimit(a))}</small>` : fmt(b[a.id])}</div>${temp ? `<span class="tmpb" aria-label="${esc(tempLimitNote(a))}">Incl. temp · ${tempLimitDays(a)}d</span>` : ''}</button>`;
     return pay ? `<div class="atile">${tile}<button type="button" class="tpay" data-act="cardpay" data-id="${esc(a.id)}" aria-label="Make a payment to ${esc(a.name)}">${ic('card', 18)}<span class="tpl">Make a payment</span><span class="tps">Pay</span></button></div>` : tile;
   }).join('');
   let selTop;
