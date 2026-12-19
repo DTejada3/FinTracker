@@ -31,7 +31,12 @@ object ReminderAlarms {
     private const val PREFS = "reminder_alarms"
     private const val KEY_LIST = "list"
     private const val KEY_IDS = "ids"
-    private const val MAX_ALERTS = 300
+    private const val KEY_SAVED_AT = "savedAt"
+    private const val KEY_STALE_FOR = "staleNoticeFor"
+    private const val MAX_ALERTS = 500
+    private const val STALE_NOTICE_ID = 0x5eed
+    // The web app sends 180 days of alerts. A week before they run out, ask to open the app.
+    private const val STALE_AFTER_MS = 173 * 24 * 60 * 60 * 1000L
     // Alerts missed while the phone was off still show after a restart, up to 2 days late.
     private const val CATCH_UP_MS = 2 * 24 * 60 * 60 * 1000L
 
@@ -59,18 +64,19 @@ object ReminderAlarms {
     fun save(context: Context, json: String) {
         if (json.length > 400_000) return
         val alerts = parse(json) ?: return
-        prefs(context).edit().putString(KEY_LIST, json).apply()
+        prefs(context).edit().putString(KEY_LIST, json).putLong(KEY_SAVED_AT, System.currentTimeMillis()).apply()
         schedule(context, alerts)
     }
 
     /**
      * Sets the saved alarms again, e.g. after a restart. An alert whose time passed while its alarm
-     * couldn't go off (the phone was off) shows now, if it is less than 2 days late.
+     * couldn't go off (the phone was off) shows now, if it is less than 2 days late. With
+     * [catchUp] false, missed alerts are only dropped.
      */
-    fun reschedule(context: Context) {
+    fun reschedule(context: Context, catchUp: Boolean = true) {
         val alerts = parse(prefs(context).getString(KEY_LIST, null) ?: return) ?: return
         val now = System.currentTimeMillis()
-        alerts.filter { it.at <= now && it.at > now - CATCH_UP_MS }.forEach { show(context, it.id, it.title, it.body) }
+        if (catchUp) alerts.filter { it.at <= now && it.at > now - CATCH_UP_MS }.forEach { show(context, it.id, it.title, it.body) }
         val upcoming = alerts.filter { it.at > now }
         if (upcoming.size != alerts.size) store(context, upcoming)
         schedule(context, upcoming)
@@ -81,6 +87,28 @@ object ReminderAlarms {
         val alerts = parse(prefs(context).getString(KEY_LIST, null) ?: return) ?: return
         val rest = alerts.filter { it.id != id }
         if (rest.size != alerts.size) store(context, rest)
+    }
+
+    /** True once the web app has handed over a list, even an empty one. */
+    fun hasList(context: Context) = prefs(context).contains(KEY_LIST)
+
+    /** How many alarms are set now. */
+    fun scheduledCount(context: Context) = prefs(context).getStringSet(KEY_IDS, emptySet())?.size ?: 0
+
+    /**
+     * When the alerts the web app sent are about to run out (it hasn't sent new ones for 173 days)
+     * and some are still waiting, shows one quiet notification asking to open the app.
+     */
+    fun checkStale(context: Context) {
+        val p = prefs(context)
+        val savedAt = p.getLong(KEY_SAVED_AT, 0L)
+        if (savedAt == 0L || System.currentTimeMillis() - savedAt < STALE_AFTER_MS) return
+        if (p.getLong(KEY_STALE_FOR, 0L) == savedAt) return
+        if ((parse(p.getString(KEY_LIST, null) ?: return) ?: return).isEmpty()) return
+        p.edit().putLong(KEY_STALE_FOR, savedAt).apply()
+        show(context, "stale", "Open Finance Tracker",
+            "Open the app to keep your reminders coming. Its alerts run out in about a week.",
+            notificationId = STALE_NOTICE_ID, quiet = true)
     }
 
     private fun store(context: Context, alerts: List<Alert>) {
@@ -136,7 +164,7 @@ object ReminderAlarms {
         prefs(context).edit().putStringSet(KEY_IDS, ids).apply()
     }
 
-    fun show(context: Context, id: String, title: String, body: String) {
+    fun show(context: Context, id: String, title: String, body: String, notificationId: Int = id.hashCode(), quiet: Boolean = false) {
         if (!canNotify(context)) return
         ensureChannel(context)
         val open = Intent(context, MainActivity::class.java)
@@ -151,13 +179,14 @@ object ReminderAlarms {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
+            .setSilent(quiet)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(tap)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(id.hashCode(), notification)
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
         } catch (_: SecurityException) {
         }
     }
@@ -177,12 +206,19 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 }
 
+private const val ACTION_EXACT_ALARM_STATE = "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
+
 /** Sets the alarms again after a restart, an app update or a clock change (system broadcasts only). */
 class ReminderBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
-            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> ReminderAlarms.reschedule(context)
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {
+                ReminderAlarms.reschedule(context)
+                ReminderUpkeep.start(context)
+            }
+            // Exact alarms were allowed or taken away: set every alarm again in the right way.
+            ACTION_EXACT_ALARM_STATE -> ReminderAlarms.reschedule(context, catchUp = false)
         }
     }
 }

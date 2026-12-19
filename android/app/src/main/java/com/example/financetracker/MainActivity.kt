@@ -60,7 +60,7 @@ private fun isTrackerPage(url: String?): Boolean {
 
 class MainActivity : ComponentActivity() {
     var webView: WebView? = null
-    val bridge by lazy { NotifyBridge(this) }
+    val bridge by lazy { NotifyBridge(this, this) }
     private var pendingOpenView: String? = null
     private var pageReady = false
 
@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ReminderAlarms.ensureChannel(this)
+        ReminderUpkeep.start(this)
         pendingOpenView = openViewOf(intent)
         setContent {
             FinanceTrackerTheme {
@@ -82,6 +83,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() { super.onStart(); inForeground = true }
+    override fun onStop() { super.onStop(); inForeground = false }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from Android's settings: set alarms the right way and refresh the checklist.
+        ReminderAlarms.reschedule(this, catchUp = false)
+        webView?.evaluateJavascript("window.financeTrackerDeliveryChanged?.()", null)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -140,6 +151,55 @@ class MainActivity : ComponentActivity() {
         val state = notificationState()
         if (state == "granted") ReminderAlarms.reschedule(this)
         webView?.evaluateJavascript("window.financeTrackerNotifyPermission?.(\"$state\")", null)
+        // Right after notifications are allowed, ask once to lift battery limits on reminders.
+        if (state == "granted" && !notifyPrefs.getBoolean("askedBattery", false) &&
+            !ReminderHealth.batteryUnrestricted(this)
+        ) {
+            notifyPrefs.edit().putBoolean("askedBattery", true).apply()
+            requestBatteryExemption()
+        }
+    }
+
+    /** Opens the Android screen for one Reminder delivery checklist item. */
+    fun fixDelivery(kind: String) {
+        when (kind) {
+            "notifications" -> requestNotificationPermission()
+            "channel" -> openSettings(
+                if (Build.VERSION.SDK_INT >= 26) Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, ReminderAlarms.CHANNEL_ID)
+                else null
+            )
+            "battery" -> requestBatteryExemption()
+            "exact" -> openSettings(
+                if (Build.VERSION.SDK_INT >= 31) Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))
+                else null
+            )
+            else -> openSettings(null)
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun requestBatteryExemption() {
+        // A "Restricted" app stays restricted after this prompt, so send the person to its settings.
+        if (Build.VERSION.SDK_INT < 23 || ReminderHealth.backgroundRestricted(this)) return openSettings(null)
+        if (ReminderHealth.batteryUnrestricted(this)) return
+        openSettings(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+
+    /** Starts [intent], or this app's settings page when there is none or it can't open. */
+    private fun openSettings(intent: Intent?) {
+        val appPage = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+        try {
+            startActivity(intent ?: appPage)
+        } catch (_: Exception) {
+            try { startActivity(appPage) } catch (_: Exception) { }
+        }
+    }
+
+    companion object {
+        /** The app is on screen; background sync waits until it isn't. */
+        @Volatile var inForeground = false
     }
 }
 
