@@ -30,7 +30,7 @@ Receipt images uploaded by the app are stored on Drive and shared with anyone wh
 
 Reminders set to **Email** are sent by the `sendReminderEmails` function in [Code.gs](apps-script/Code.gs), which runs every 15 minutes. After you deploy the updated Code.gs, select `installReminderTrigger` in the Apps Script editor and click **Run** once. Running `setup` also installs the trigger. Emails go to the signed-in user's address in managed mode, or to the Sheet owner for a legacy connection. They are sent from the deploying account and count toward its daily MailApp quota. Google Drive mode has no server, so it cannot send email.
 
-Reminders set to **App notification** are shown by the device while the app is open or running in the background. If notifications are blocked or unavailable, the app switches the reminder to email.
+Reminders set to **App notification** are shown by the browser while the app is open or running in the background. In the Android app they are phone alarms instead, so they show even when the app is closed (see Android app below). If notifications are blocked or unavailable, the app switches the reminder to email.
 
 ## App structure notes
 
@@ -52,6 +52,16 @@ The app is one file, [index.html](apps-script/index.html). GitHub Pages serves i
 - **Card payments:** selecting a credit card on Home shows a "Make a payment" button inside that card's tile (also in the card's Account Detail). The button (`.tpay`) sits over the bottom of the tile in an `.atile` wrapper, not inside the tile's own button, so tapping it never toggles the selection; on tiles narrower than 160px it reads "Pay" (a container query). `cardPaySheet(cardId, group)` asks for the amount (at most the amount owed, with a Full balance shortcut), the account to pay from (non-card accounts, highest balance first), date, expense category and note. Saving writes two linked records that share an id pattern, so no Sheet column is needed: `cp_<group>_x`, an expense on the funding account that counts in stats, and `cp_<group>_c`, an income on the card that `isCardIncome()` leaves out of reports. Opening either one shows a "Card payment" badge; Edit reopens the payment sheet and updates both; Delete removes both, so both balances go back. The sheet is behind the amount PIN when amounts are hidden.
 - **Floating + button:** shown only on Home and Records (`renderHeader()` sets `#fab` hidden on every other view, and closes its menu). Other screens use their own add buttons.
 - **Text size:** every font size is multiplied by the CSS variable `--fz`, set from the Settings → Text size choice (8–15 pt; 12 pt is 1).
+
+## Android app
+
+The source is in [android/](android/) (Kotlin, package `com.example.financetracker`). It is a WebView wrapper that always loads the live site, `https://dtejada3.github.io/FinTracker/home/?webview=1&driveAuth=1`, so web changes reach the phone without a new APK. Only changes under `android/` need a rebuild.
+
+- **Build:** open `android/` in Android Studio, or run `gradlew assembleDebug` with `JAVA_HOME` set to Android Studio's `jbr` folder. The APK is `app/build/outputs/apk/debug/app-debug.apk`. Raise `versionCode` in `app/build.gradle.kts` for each release. Sign with the same certificate as before, or the Android OAuth client stops matching and the phone refuses to install over the old app. `local.properties` and `build/` stay out of git.
+- **Bridge:** the page sees `window.FinanceTrackerAndroid` (`NotifyBridge.kt`). It works only for https pages on `dtejada3.github.io` under `/FinTracker/`. Methods: `notificationPermission()` returns granted, denied or default; `requestNotifications()` opens Android's prompt (or the app's notification settings when Android won't ask again) and answers through `window.financeTrackerNotifyPermission(state)`; `scheduleReminders(json)` replaces the list of phone alarms.
+- **Reminder alarms:** in index.html, `syncNativeReminders()` sends every alert of active app-notification reminders for the next 60 days (at most 300) as `[{ id, at, title, body }]`, where `id` is `<reminder id>|<due>|<kind>`. It runs when a reminder is saved or deleted and with the 30-second reminder check, and sends only when the list changed. `ReminderAlarms.kt` stores the list and sets an exact alarm for each. An alarm that goes off shows the notification and drops that alert from the stored list. After a restart, an update, or a clock or time-zone change, the alarms are set again, and an alert missed while the phone was off shows then, if it is under 2 days late. In the app, `deliverReminder` shows no web notification, so nothing shows twice.
+- **Opening Reminders:** tapping a notification opens the app and calls `window.financeTrackerOpen('reminders')`.
+- Browsers never see the bridge, so the web version is unchanged.
 
 ## Release workflow
 

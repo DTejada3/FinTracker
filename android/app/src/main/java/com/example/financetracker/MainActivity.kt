@@ -1,0 +1,299 @@
+package com.example.financetracker
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import com.example.financetracker.ui.theme.FinanceTrackerTheme
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+import org.json.JSONObject
+
+internal const val TRACKER_HOST = "dtejada3.github.io"
+private const val TRACKER_URL = "https://$TRACKER_HOST/FinTracker/home/?webview=1&driveAuth=1"
+private const val HANDLE_WEB_BACK =
+    "typeof window.financeTrackerBack === 'function' && window.financeTrackerBack()"
+
+private const val DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+private val AUTH_REQUEST_ID = Regex("[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+private data class DriveAuthRequest(val view: WebView, val id: String)
+
+private fun isTrackerPage(url: String?): Boolean {
+    val uri = url?.let(Uri::parse) ?: return false
+    return uri.scheme == "https" && uri.host == TRACKER_HOST &&
+        (uri.port == -1 || uri.port == 443) && uri.path == "/FinTracker/home/" &&
+        uri.getQueryParameter("driveAuth") == "1"
+}
+
+class MainActivity : ComponentActivity() {
+    var webView: WebView? = null
+    val bridge by lazy { NotifyBridge(this) }
+    private var pendingOpenView: String? = null
+    private var pageReady = false
+
+    private val notificationPrompt =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { reportNotificationState() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ReminderAlarms.ensureChannel(this)
+        pendingOpenView = openViewOf(intent)
+        setContent {
+            FinanceTrackerTheme {
+                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+                    FinanceWebApp(
+                        activity = this,
+                        onExit = { finish() },
+                        modifier = Modifier.padding(innerPadding)
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openViewOf(intent)?.let { pendingOpenView = it; if (pageReady) flushOpenView() }
+    }
+
+    private fun openViewOf(intent: Intent?) =
+        intent?.getStringExtra(ReminderAlarms.EXTRA_OPEN_VIEW)?.takeIf { it == "reminders" }
+
+    /** Called when the tracker page has loaded; opens the view a tapped notification asked for. */
+    fun onTrackerPageReady() { pageReady = true; flushOpenView() }
+    fun onPageLeft() { pageReady = false }
+
+    private fun flushOpenView() {
+        val view = pendingOpenView ?: return
+        pendingOpenView = null
+        // The page finishes starting up just after it loads, so wait a moment before switching view.
+        webView?.postDelayed({
+            webView?.evaluateJavascript("window.financeTrackerOpen?.(\"$view\")", null)
+        }, 1200)
+    }
+
+    private val notifyPrefs get() = getSharedPreferences("notify", MODE_PRIVATE)
+
+    /** "granted", "denied", or "default" when Android can still show its prompt. */
+    fun notificationState(): String {
+        if (ReminderAlarms.canNotify(this)) return "granted"
+        val permission = NotifyBridge.PERMISSION ?: return "denied"
+        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) return "denied"
+        if (!notifyPrefs.getBoolean("asked", false)) return "default"
+        return if (shouldShowRequestPermissionRationale(permission)) "default" else "denied"
+    }
+
+    fun requestNotificationPermission() {
+        val permission = NotifyBridge.PERMISSION
+        when {
+            ReminderAlarms.canNotify(this) -> reportNotificationState()
+            permission != null && notificationState() == "default" -> {
+                notifyPrefs.edit().putBoolean("asked", true).apply()
+                notificationPrompt.launch(permission)
+            }
+            else -> {
+                // Android won't ask again: open this app's notification settings instead.
+                try {
+                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                } catch (_: Exception) {
+                }
+                reportNotificationState()
+            }
+        }
+    }
+
+    private fun reportNotificationState() {
+        val state = notificationState()
+        if (state == "granted") ReminderAlarms.reschedule(this)
+        webView?.evaluateJavascript("window.financeTrackerNotifyPermission?.(\"$state\")", null)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun FinanceWebApp(activity: MainActivity, onExit: () -> Unit, modifier: Modifier = Modifier) {
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var checkingBack by remember { mutableStateOf(false) }
+    var showExitDialog by remember { mutableStateOf(false) }
+
+    var pendingDriveAuth by remember { mutableStateOf<DriveAuthRequest?>(null) }
+
+    fun finishDriveAuth(token: String?, error: String? = null) {
+        val request = pendingDriveAuth ?: return
+        pendingDriveAuth = null
+        if (webView !== request.view || !isTrackerPage(request.view.url)) return
+        val tokenJson = token?.let(JSONObject::quote) ?: "null"
+        val errorJson = error?.let(JSONObject::quote) ?: "null"
+        val idJson = JSONObject.quote(request.id)
+        request.view.evaluateJavascript(
+            "window.financeTrackerDriveToken?.($idJson, $tokenJson, $errorJson)", null
+        )
+    }
+
+    fun useDriveToken(result: AuthorizationResult) {
+        val token = result.accessToken
+        if (token.isNullOrEmpty() || DRIVE_SCOPE !in result.grantedScopes) {
+            finishDriveAuth(null, "Google Drive access was not granted.")
+        } else finishDriveAuth(token)
+    }
+
+    val driveAuthorization = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        val request = pendingDriveAuth
+        if (request != null) {
+            val data = activityResult.data
+            if (activityResult.resultCode != Activity.RESULT_OK || data == null) {
+                finishDriveAuth(null, "Google sign-in was canceled.")
+            } else {
+                try {
+                    useDriveToken(Identity.getAuthorizationClient(request.view.context)
+                        .getAuthorizationResultFromIntent(data))
+                } catch (_: Exception) {
+                    finishDriveAuth(null, "Google sign-in could not be completed.")
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = !showExitDialog) {
+        if (checkingBack) return@BackHandler
+        val view = webView
+        fun goBackOrConfirmExit() {
+            if (view?.canGoBack() == true) view.goBack() else showExitDialog = true
+        }
+
+        val url = view?.url?.let(Uri::parse)
+        if (view != null && url?.scheme == "https" && url.host == TRACKER_HOST &&
+            url.path?.startsWith("/FinTracker/") == true
+        ) {
+            checkingBack = true
+            view.evaluateJavascript(HANDLE_WEB_BACK) { handled ->
+                checkingBack = false
+                if (webView === view && handled != "true") goBackOrConfirmExit()
+            }
+        } else {
+            goBackOrConfirmExit()
+        }
+    }
+
+    AndroidView(
+        modifier = modifier.fillMaxSize().imePadding(),
+        factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.useWideViewPort = true
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    WebView.setWebContentsDebuggingEnabled(true)
+                }
+                addJavascriptInterface(activity.bridge, NotifyBridge.NAME)
+                webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                        activity.bridge.pageUrl = url
+                        activity.onPageLeft()
+                    }
+
+                    override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                        activity.bridge.pageUrl = url
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String) {
+                        activity.bridge.pageUrl = view.url
+                        if (isTrackerPage(url) && isTrackerPage(view.url)) {
+                            view.evaluateJavascript("window.financeTrackerDriveReady?.()", null)
+                            activity.onTrackerPageReady()
+                        }
+                    }
+
+                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                        val uri = request.url
+                        if (uri.scheme != "fintracker-auth") return false
+                        val id = uri.lastPathSegment
+                        if (!request.isForMainFrame || !request.hasGesture() || !isTrackerPage(view.url) ||
+                            uri.host != "authorize" || id == null || !AUTH_REQUEST_ID.matches(id) ||
+                            pendingDriveAuth != null
+                        ) return true
+
+                        pendingDriveAuth = DriveAuthRequest(view, id)
+                        val authorization = AuthorizationRequest.builder()
+                            .setRequestedScopes(listOf(Scope(DRIVE_SCOPE)))
+                            .build()
+                        Identity.getAuthorizationClient(view.context).authorize(authorization)
+                            .addOnSuccessListener { result ->
+                                if (result.hasResolution()) {
+                                    val intent = result.pendingIntent
+                                    if (intent == null) finishDriveAuth(null, "Google sign-in could not start.")
+                                    else try {
+                                        driveAuthorization.launch(IntentSenderRequest.Builder(intent).build())
+                                    } catch (_: Exception) {
+                                        finishDriveAuth(null, "Google sign-in could not start.")
+                                    }
+                                } else useDriveToken(result)
+                            }
+                            .addOnFailureListener {
+                                finishDriveAuth(null, "Google sign-in could not start. Check the app’s Google Cloud configuration.")
+                            }
+                        return true
+                    }
+                }
+                webView = this
+                activity.webView = this
+                loadUrl(TRACKER_URL)
+            }
+        },
+        onRelease = { view ->
+            if (webView === view) webView = null
+            if (activity.webView === view) activity.webView = null
+            view.destroy()
+        }
+    )
+
+    if (showExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitDialog = false },
+            title = { Text("Leave Finance Tracker?") },
+            text = { Text("Any unsaved entry will be lost.") },
+            confirmButton = { TextButton(onClick = onExit) { Text("Exit") } },
+            dismissButton = {
+                TextButton(onClick = { showExitDialog = false }) { Text("Stay") }
+            }
+        )
+    }
+}
+
