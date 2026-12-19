@@ -155,6 +155,14 @@ small{color:var(--mut);font-size:calc(12.5px*var(--fz,1))}
 .chip .ic{color:var(--teal)}.chip .ic.or{color:var(--orange)}.chip .ic.rd{color:var(--red)}
 .chip .badge{position:static;border:0;margin-left:2px}
 .banner{margin:12px 16px 0;padding:14px 16px;border-radius:14px;background:#17313a;border:1px solid #1e5563;font-size:calc(14.5px*var(--fz,1));line-height:1.4}
+.dlv b{display:flex;align-items:center;gap:6px}
+.dlv small{display:block;opacity:.8;font-size:calc(13px*var(--fz,1))}
+.dlvrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid rgba(127,127,127,.25);margin-top:8px}
+.dlvrow .mid{flex:1;min-width:0}
+.dlvrow .btn{flex:none}
+.dlvic{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:#fee2e2;color:#b91c1c}
+.dlvtip{margin-top:10px}
+.dlvlast{margin-top:6px}
 .banner .row{margin-top:10px;gap:8px}.banner .row>*{flex:none}
 
 /* list rows */
@@ -1454,6 +1462,7 @@ async function sync(manual, block) {
     if (driveProfile) { showDriveLogin(); return; }
     seedIfNeeded(); ensureColors(); processPlanned(); render();
     if (manual) toast('Local mode: nothing to sync. Connect a Google Sheet in Settings.');
+    bgSyncDone('local');
     return;
   }
   if (GAS && !managedSession && !CFG.key) { setSync('err', 'Access key needed'); render(); keyPrompt(false); return; }
@@ -1463,6 +1472,7 @@ async function sync(manual, block) {
     processPlanned();
     if (manual) toast('You are offline. Changes are saved on this device and will sync when you reconnect.');
     if ((!managedMode || managedSession) && (!driveProfile || ledgerStore)) renderAfterSync();
+    bgSyncDone('offline');
     return;
   }
   const lock = !!(block || manual);
@@ -1506,6 +1516,7 @@ async function sync(manual, block) {
     logPerformance('Sync · total', performance.now() - started, status);
   }
   if ((!managedMode || managedSession) && (!driveProfile || ledgerStore)) renderAfterSync();
+  bgSyncDone(status === 'partial' ? 'ok' : status);
   if (repeatManualSync) {
     repeatManualSync = false;
     sync(true);
@@ -2087,9 +2098,9 @@ async function askPush() {
   if (Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) { } }
   return Notification.permission === 'granted';
 }
-// Hands the next 60 days of app-reminder alerts to the Android app, which sets an alarm for each.
+// Hands the next 180 days of app-reminder alerts to the Android app, which sets an alarm for each.
 // An empty list clears them. Sent again only when something changed.
-const NATIVE_REM_DAYS = 60, NATIVE_REM_MAX = 300;
+const NATIVE_REM_DAYS = 180, NATIVE_REM_MAX = 500;
 let nativeRemSent = null;
 function syncNativeReminders(force) {
   const n = nativeNotify(); if (!n) return;
@@ -2104,6 +2115,52 @@ function syncNativeReminders(force) {
 }
 // A tapped Android notification opens this view.
 window.financeTrackerOpen = view => { if (view === 'reminders') go('reminders'); };
+// The Android app opens this page out of sight every few hours (?bgsync=1) to pick up reminders
+// changed on other devices. It reports back once, after the first sync or when it can't sync.
+const BG_SYNC = (p => p.get('webview') === '1' && p.get('bgsync') === '1')(new URLSearchParams(location.search));
+let bgSyncReported = false;
+function bgSyncDone(status) {
+  if (!BG_SYNC || bgSyncReported) return;
+  bgSyncReported = true;
+  syncNativeReminders(true);
+  try { window.FinanceTrackerAndroid?.backgroundSyncDone(String(status)); } catch (e) { }
+}
+if (BG_SYNC) setTimeout(() => bgSyncDone('timeout'), 75000);
+// Reminder delivery checklist (Android app 3.0 and later).
+function deliveryStatus() {
+  const n = nativeNotify();
+  if (!n || typeof n.deliveryStatus !== 'function') return null;
+  try { const s = JSON.parse(n.deliveryStatus()); return typeof s.notifications === 'boolean' ? s : null; } catch (e) { return null; }
+}
+function brandTip(brand) {
+  const b = String(brand || '').toLowerCase();
+  if (b.includes('samsung')) return 'Samsung: Settings › Battery › Background usage limits. Make sure Finance Tracker isn\'t in Sleeping or Deep sleeping apps.';
+  if (/xiaomi|redmi|poco/.test(b)) return 'Xiaomi: in this app\'s settings, turn on Autostart and set Battery saver to No restrictions.';
+  if (/oppo|realme|oneplus/.test(b)) return 'In this app\'s settings › Battery usage, allow background activity and auto launch.';
+  if (/vivo|iqoo/.test(b)) return 'Vivo: Settings › Battery › Background power consumption, then allow Finance Tracker.';
+  if (/huawei|honor/.test(b)) return 'Settings › Battery › App launch: set Finance Tracker to Manage manually and allow all three options.';
+  return '';
+}
+function remDeliveryCard(s) {
+  const items = [];
+  if (!s.notifications) items.push(['notifications', 'Notifications', 'Blocked, so reminders can\'t show', 'Turn on']);
+  if (s.channel === 'off') items.push(['channel', 'Reminders alert type', 'Turned off in Android settings', 'Fix']);
+  else if (s.channel === 'low') items.push(['channel', 'Reminders alert type', 'Set to silent, so alerts don\'t pop up', 'Fix']);
+  if (s.restricted) items.push(['battery', 'Background activity', 'Set to Restricted in this app\'s battery settings', 'Fix']);
+  else if (!s.battery) items.push(['battery', 'Background activity', 'Battery saver may hold back alerts', 'Fix']);
+  if (!s.exact) items.push(['exact', 'Exact alarms', 'Alerts may come a few minutes late', 'Fix']);
+  const tip = brandTip(s.brand);
+  const ago = s.syncAt ? Math.max(0, Math.round((Date.now() - s.syncAt) / 60000)) : null;
+  const when = ago === null ? '' : ago < 60 ? (ago <= 1 ? 'just now' : ago + ' minutes ago') : ago < 2880 ? Math.round(ago / 60) + (Math.round(ago / 60) === 1 ? ' hour ago' : ' hours ago') : Math.round(ago / 1440) + ' days ago';
+  const note = { signin: ' It needs you to sign in again: open the app.', offline: ' The phone was offline.', timeout: ' It didn\'t finish in time.', failed: ' It couldn\'t reach your ledger.' }[s.syncStatus] || '';
+  const last = when ? `<small class="dlvlast">Last background check ${when}.${note}</small>` : '';
+  const tipRow = tip ? `<small class="dlvtip">${esc(tip)}</small><div class="row" style="margin-top:8px"><button class="btn sm" data-act="dlvfix" data-k="app">Open app settings</button></div>` : '';
+  if (!items.length) return `<div class="banner dlv"><b>${ic('check', 18)} Reminders will arrive even when the app is closed</b>${last}${tipRow}</div>`;
+  return `<div class="banner dlv"><b>Reminder delivery</b><small class="dlvlast" style="margin-top:2px">Fix these so reminders show while Finance Tracker is closed.</small>
+    ${items.map(([k, t, sub, btn]) => `<div class="dlvrow"><span class="dlvic" aria-hidden="true">!</span><div class="mid">${t}<small>${sub}</small></div><button class="btn sm" data-act="dlvfix" data-k="${k}">${btn}</button></div>`).join('')}
+    ${tipRow}${last}</div>`;
+}
+window.financeTrackerDeliveryChanged = () => { if (UI.view === 'reminders' && !document.querySelector('.layer')) render(); };
 // Where an email reminder goes, or '' when this connection cannot send email.
 function remEmailTarget() {
   if (managedSession) return managedSession.email;
@@ -2124,7 +2181,8 @@ function vReminders() {
      <div class="row"><button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, next ? 'rem-card' : 'rem-card done');
   };
   const needsPush = upcoming.some(x => x.r.channel !== 'email') && !pushReady();
-  const warn = needsPush ? `<div class="banner">${pushSupported() && notifPermission() !== 'denied'
+  const dlv = upcoming.some(x => x.r.channel !== 'email') ? deliveryStatus() : null;
+  const warn = dlv ? remDeliveryCard(dlv) : needsPush ? `<div class="banner">${pushSupported() && notifPermission() !== 'denied'
     ? `<b>Notifications are off on this device</b><br>Turn them on to get app reminders here. Until then they come by email.<div class="row"><button class="btn sm" data-act="rempush">Turn on notifications</button></div>`
     : `<b>This device can't show app notifications</b><br>${pushSupported() ? 'Notifications are blocked in the browser settings. ' : ''}App reminders switch to email when they are due.`}</div>` : '';
   return `${remTabs()}<div class="sec"><h2>${upcoming.length ? upcoming.length + ' upcoming' : 'Reminders'}</h2><button class="btn sm pri" data-act="remnew">${ic('plus', 18)}Add reminder</button></div>
@@ -2307,6 +2365,11 @@ ACT.remedit = t => reminderSheet(t.dataset.id);
 ACT.remdel = t => {
   const r = reminders().find(x => x.id === t.dataset.id); if (!r) return;
   confirmDlg(`Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast('Reminder deleted'); });
+};
+ACT.dlvfix = async el => {
+  const k = el.dataset.k, n = nativeNotify(); if (!n) return;
+  if (k === 'notifications' && notifPermission() === 'default') { await askPush(); render(); return; }
+  try { n.fixDelivery(k); } catch (e) { }
 };
 ACT.rempush = async () => { const ok = await askPush(); render(); toast(ok ? 'Notifications are on' : 'Notifications are still off'); };
 
@@ -4330,6 +4393,7 @@ async function initializeDrive() {
   }
 }
 function showManagedLogin(message = '') {
+  bgSyncDone('signin');
   $('#app').hidden = $('#nav').hidden = $('#drive-login').hidden = true;
   $('#managed-restore').hidden = true;
   $('#managed-login').hidden = false;
@@ -4755,8 +4819,11 @@ function registerOfflineShell() {
   installNavigation();
   installKeyboardScrolling();
   CUR = DB.settings.currency || '₱';
-  awayCheck();
-  window.addEventListener('pagehide', () => LS.set(devicePrefKey('left'), Date.now()));
+  // The hidden background-sync page leaves the away timer (hide amounts after a while) alone.
+  if (!BG_SYNC) {
+    awayCheck();
+    window.addEventListener('pagehide', () => LS.set(devicePrefKey('left'), Date.now()));
+  }
   // keep several open tabs of the app in agreement
   window.addEventListener('storage', e => {
     if (e.key === devicePrefKey('mask')) { let v = true; try { v = e.newValue === null ? true : JSON.parse(e.newValue) !== false; } catch (x) { } if (v !== MASK.on) { MASK.on = v; render(); } }
@@ -4777,6 +4844,7 @@ function registerOfflineShell() {
   setInterval(refreshVisible, SYNC_POLL_MS);
   setInterval(checkReminders, 30000); setTimeout(checkReminders, 1500);
   document.addEventListener('visibilitychange', () => {
+    if (BG_SYNC) return;
     if (document.visibilityState !== 'visible') { LS.set(devicePrefKey('left'), Date.now()); persistNow(); return; }
     checkReminders();
     const maskChanged = awayCheck();
