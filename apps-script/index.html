@@ -741,17 +741,17 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .subtabs .badge{position:static;display:inline-grid;margin-left:6px;border:0;vertical-align:1px}
 .subtabs .subseg{margin-top:8px;background:none;border:0;padding:0;gap:8px}
 .subtabs .subseg button{border:1px solid var(--line,#334155);border-radius:10px;min-height:36px;font-size:calc(14px*var(--fz,1))}
-.bday-av{background:#db2777;font-size:calc(16px*var(--fz,1))}.bday-av img{width:100%;height:100%;object-fit:cover;display:block}
+html .dot.bday-av{background:#db2777}.bday-av{font-size:calc(16px*var(--fz,1))}.bday-av img{width:100%;height:100%;object-fit:cover;display:block}
 .bday-av.md{width:56px;height:56px}.bday-av.lg{width:120px;height:120px;font-size:calc(36px*var(--fz,1))}
 .bday-photo{display:flex;justify-content:center;margin:2px 0 10px}
 .bday-note{margin-top:10px}.bday-note div{margin-top:4px}
 .bday-date{display:grid;grid-template-columns:1.4fr 1fr 1.1fr;gap:8px}.bday-date .fld{margin-bottom:4px}
-.bday-hint{display:block;min-height:1.4em;margin:0 0 12px;color:var(--blue2,#2563eb)}
+.bday-hint{display:block;min-height:1.4em;margin:2px 0 14px;line-height:1.4;color:var(--blue2,#2563eb)}
 .bday-pick{display:flex;align-items:center;gap:12px}.bday-pick .filebtn{flex:1}
 .bday-crop{display:grid;justify-items:center;gap:8px;margin-top:10px}.bday-crop[hidden]{display:none}
 .bday-crop .row{width:min(240px,70vw)}.bday-crop .row .btn{flex:1;white-space:nowrap}#bd-rmimg[hidden]{display:none}
 .bday-frame{position:relative;width:min(240px,70vw);aspect-ratio:1;border-radius:16px;overflow:hidden;background:#000;touch-action:none;cursor:grab}
-.bday-frame canvas{width:100%;height:100%;display:block}
+.bday-frame canvas{width:100%;height:100%;display:block;touch-action:none}
 .bday-frame::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 999px rgba(0,0,0,.55);border:2px solid rgba(255,255,255,.7);pointer-events:none}
 .bday-zoom{display:flex;align-items:center;gap:8px;width:min(240px,70vw);font-size:calc(13px*var(--fz,1))}.bday-zoom input{flex:1}
 .note-pin{display:inline-grid;margin-left:6px;color:var(--mut);vertical-align:-1px}
@@ -777,7 +777,8 @@ input[type=checkbox].tick:checked::before{transform:rotate(45deg) scale(1)}
 .note-edit-li .bul{width:22px;text-align:center;color:var(--mut)}
 #nt-type button{display:flex;align-items:center;justify-content:center;gap:6px}
 .rem-days{display:flex;align-items:center;gap:10px;margin:-6px 0 12px 56px}
-.rem-days input{width:96px;flex:none}
+.rem-days input{width:96px;flex:none}.rem-days[hidden]{display:none}
+.bday-days{margin:10px 0 0}
 #rm-channel button{display:flex;align-items:center;justify-content:center;gap:6px}
 input[type=checkbox]{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:44px;height:26px;margin:0;border-radius:13px;background:var(--switch-off);cursor:pointer;transition:background .18s;accent-color:auto}
 input[type=checkbox]::before{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(15,23,42,.35);transition:transform .18s}
@@ -2568,14 +2569,14 @@ function birthdaySheet(id) {
        <small class="bday-hint" id="bd-hint" aria-live="polite"></small>`
     + `<div class="fld"><span>Remind me <i>*</i></span>
        <div class="seg" id="bd-bsel"><button type="button" data-b="15">15 days before</button><button type="button" data-b="n">Custom days</button></div>
-       <div class="rem-days" id="bd-nw"${custom ? '' : ' hidden'}><input type="number" id="bd-n" inputmode="numeric" min="1" max="365" step="1" value="${esc(custom ? remBefore(r) : 7)}" aria-label="Days before the birthday"><span>days before</span></div>
+       <div class="rem-days bday-days" id="bd-nw"${custom ? '' : ' hidden'}><input type="number" id="bd-n" inputmode="numeric" min="1" max="365" step="1" value="${esc(custom ? remBefore(r) : 7)}" aria-label="Days before the birthday"><span>days before</span></div>
        <label class="chk"><input type="checkbox" role="switch" id="bd-onday"${r.onDay ? ' checked' : ''}><span>Also on the birthday</span></label></div>`
     + fld('Alert time', `<input type="time" id="bd-time" value="${esc(remTime(r))}">`, 1)
     + `<div class="fld"><span>Send it by</span><div class="seg" id="bd-channel"><button type="button" data-ch="push">${ic('bell', 18)}App notification</button><button type="button" data-ch="email">${ic('mail', 18)}Email</button></div><small id="bd-chnote" style="display:block;margin-top:6px"></small></div>`
     + `<div class="fld"><span>Photo</span><div class="bday-pick"><div id="bd-prev"></div><label class="filebtn" for="bd-img">${ic('camera', 22)}<span id="bd-imglbl">Choose a photo</span></label><input type="file" id="bd-img" accept="image\x2f*" hidden></div>
        <div class="bday-crop" id="bd-crop" hidden><div class="bday-frame" id="bd-frame"><canvas id="bd-cv" width="440" height="440"></canvas></div>
        <label class="bday-zoom"><span>Zoom</span><input type="range" id="bd-zoom" min="1" max="4" step="0.01" value="1"></label>
-       <small class="mut">Drag the picture to place it inside the circle.</small>
+       <small class="mut">Drag to move · pinch or slide to zoom</small>
        <div class="row"><button type="button" class="btn sm pri" id="bd-use">${ic('check', 18)}Use this</button><button type="button" class="btn sm" id="bd-cancelcrop">Cancel</button></div></div>
        <button type="button" class="btn sm" id="bd-rmimg" style="margin-top:8px"${photo ? '' : ' hidden'}>Remove photo</button></div>`
     + fld('Notes', noteArea('id="bd-note" maxlength="1000"', r.note, 'Gift ideas, favourite cake…'));
@@ -2605,7 +2606,9 @@ function birthdaySheet(id) {
   g('#bd-year').addEventListener('input', hint);
   // Photo: pick, then place it in a circle with drag and zoom; saved as a 256 px square JPEG.
   const cv = g('#bd-cv'), cx = cv.getContext('2d'), S = cv.width;
-  let img = null, zoom = 1, ox = 0, oy = 0, drag = null;
+  // Fresh crop state for each picture; pointers are tracked by id so drag and pinch never get stuck.
+  let img = null, zoom = 1, ox = 0, oy = 0, raf = 0, start = null;
+  const pts = new Map();
   const showPhoto = () => {
     g('#bd-prev').innerHTML = bdayAvatar({ name: g('#bd-name').value, photo }, 'md');
     g('#bd-imglbl').textContent = photo ? 'Change photo' : 'Choose a photo';
@@ -2613,23 +2616,50 @@ function birthdaySheet(id) {
   };
   const fit = () => Math.max(S / img.width, S / img.height);
   const paint = () => {
+    raf = 0; if (!img) return;
     const sc = fit() * zoom, w = img.width * sc, h = img.height * sc;
     ox = Math.min(0, Math.max(S - w, ox)); oy = Math.min(0, Math.max(S - h, oy));
     cx.fillStyle = '#000'; cx.fillRect(0, 0, S, S); cx.drawImage(img, ox, oy, w, h);
   };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(paint); };
+  const resetCrop = () => { img = null; zoom = 1; ox = oy = 0; pts.clear(); start = null; if (raf) cancelAnimationFrame(raf); raf = 0; g('#bd-zoom').value = 1; g('#bd-crop').hidden = true; g('#bd-img').value = ''; };
+  const setZoom = (z, px = S / 2, py = S / 2) => { z = Math.min(4, Math.max(1, z)); const k = z / zoom; ox = px - (px - ox) * k; oy = py - (py - oy) * k; zoom = z; g('#bd-zoom').value = z; schedule(); };
   g('#bd-img').addEventListener('change', e => {
     const file = e.target.files[0]; if (!file) return;
+    pts.clear(); start = null;
     const fr = new FileReader();
-    fr.onload = () => { const im = new Image(); im.onload = () => { img = im; zoom = 1; g('#bd-zoom').value = 1; const sc = fit(); ox = (S - im.width * sc) / 2; oy = (S - im.height * sc) / 2; g('#bd-crop').hidden = false; paint(); }; im.onerror = () => toast('Could not read that image'); im.src = fr.result; };
+    fr.onload = () => { const im = new Image(); im.onload = () => {
+      // Shrink large camera photos once, so each move redraws a small picture.
+      const k0 = Math.min(1, 1600 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(im.width * k0)); c.height = Math.max(1, Math.round(im.height * k0)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+      img = c; zoom = 1; g('#bd-zoom').value = 1; const sc = fit(); ox = (S - c.width * sc) / 2; oy = (S - c.height * sc) / 2; g('#bd-crop').hidden = false; paint(); }; im.onerror = () => toast('Could not read that image'); im.src = fr.result; };
     fr.onerror = () => toast('Could not read that image'); fr.readAsDataURL(file);
   });
-  g('#bd-zoom').addEventListener('input', e => { if (!img) return; const z = +e.target.value, k = z / zoom; ox = S / 2 - (S / 2 - ox) * k; oy = S / 2 - (S / 2 - oy) * k; zoom = z; paint(); });
-  const frame = g('#bd-frame'), scale = () => S / (frame.getBoundingClientRect().width || S);
-  frame.addEventListener('pointerdown', e => { if (!img) return; drag = { x: e.clientX, y: e.clientY, ox, oy }; frame.setPointerCapture(e.pointerId); });
-  frame.addEventListener('pointermove', e => { if (!drag) return; const k = scale(); ox = drag.ox + (e.clientX - drag.x) * k; oy = drag.oy + (e.clientY - drag.y) * k; paint(); });
-  const endDrag = () => { drag = null; }; frame.addEventListener('pointerup', endDrag); frame.addEventListener('pointercancel', endDrag);
-  g('#bd-use').onclick = () => { const o = document.createElement('canvas'); o.width = o.height = 256; o.getContext('2d').drawImage(cv, 0, 0, S, S, 0, 0, 256, 256); photo = o.toDataURL('image/jpeg', 0.8); img = null; g('#bd-crop').hidden = true; g('#bd-img').value = ''; showPhoto(); };
-  g('#bd-cancelcrop').onclick = () => { img = null; g('#bd-crop').hidden = true; g('#bd-img').value = ''; };
+  g('#bd-zoom').addEventListener('input', e => { if (img) setZoom(+e.target.value); });
+  const frame = g('#bd-frame');
+  const local = e => { const b = frame.getBoundingClientRect(), k = S / (b.width || S); return [(e.clientX - b.left) * k, (e.clientY - b.top) * k]; };
+  const gap = p => Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, mid = p => [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2];
+  const begin = () => { const p = [...pts.values()]; start = { ox, oy, zoom, p: p.map(q => [...q]) }; };
+  frame.addEventListener('pointerdown', e => {
+    if (!img) return; e.preventDefault();
+    if (e.isPrimary) pts.clear();
+    try { frame.setPointerCapture(e.pointerId); } catch (x) { }
+    pts.set(e.pointerId, local(e)); begin();
+  });
+  frame.addEventListener('pointermove', e => {
+    if (!img || !start || !pts.has(e.pointerId)) return; e.preventDefault();
+    pts.set(e.pointerId, local(e));
+    const p = [...pts.values()];
+    if (p.length > 1 && start.p.length > 1) {
+      const m = mid(p), m0 = mid(start.p);
+      ox = start.ox + m[0] - m0[0]; oy = start.oy + m[1] - m0[1]; zoom = start.zoom;
+      setZoom(start.zoom * gap(p) / gap(start.p), m[0], m[1]);
+    } else { ox = start.ox + p[0][0] - start.p[0][0]; oy = start.oy + p[0][1] - start.p[0][1]; schedule(); }
+  });
+  const endDrag = e => { if (!pts.delete(e.pointerId)) return; if (pts.size) begin(); else start = null; };
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => frame.addEventListener(t, endDrag));
+  g('#bd-use').onclick = () => { if (raf) paint(); const o = document.createElement('canvas'); o.width = o.height = 256; o.getContext('2d').drawImage(cv, 0, 0, S, S, 0, 0, 256, 256); photo = o.toDataURL('image/jpeg', 0.8); resetCrop(); showPhoto(); };
+  g('#bd-cancelcrop').onclick = resetCrop;
   g('#bd-rmimg').onclick = () => { photo = ''; showPhoto(); };
   g('#bd-name').addEventListener('input', () => { if (!photo) showPhoto(); });
   fillDays(); hint(); showBefore(); showChannel(); showPhoto();
