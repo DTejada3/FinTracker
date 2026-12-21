@@ -60,6 +60,41 @@ private fun isTrackerPage(url: String?): Boolean {
         uri.getQueryParameter("driveAuth") == "1"
 }
 
+// Schemes the WebView handles itself; every other scheme (fb:, mailto:, tel:, intent:...) belongs to another app.
+private val WEBVIEW_SCHEMES = setOf("http", "https", "about", "data", "blob", "javascript", "file")
+
+private fun onTrackerSite(url: String?): Boolean {
+    val uri = url?.let(Uri::parse) ?: return false
+    return uri.scheme == "https" && uri.host == TRACKER_HOST && uri.path?.startsWith("/FinTracker/") == true
+}
+
+/** Opens a link outside the app: in the app that handles it, else the browser. False when nothing can open it. */
+internal fun openExternally(activity: Activity, uri: Uri): Boolean {
+    val intent = try {
+        if (uri.scheme.equals("intent", ignoreCase = true)) {
+            // Only the target and data are kept, never a specific component, so a page can't open private screens.
+            val parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME)
+            val target = Intent(Intent.ACTION_VIEW, parsed.data).apply { parsed.getPackage()?.let { setPackage(it) } }
+            if (target.data == null) {
+                val fallback = parsed.getStringExtra("browser_fallback_url")?.let(Uri::parse)
+                if (fallback?.scheme == "https" || fallback?.scheme == "http") Intent(Intent.ACTION_VIEW, fallback) else return false
+            } else target
+        } else Intent(Intent.ACTION_VIEW, uri)
+    } catch (_: Exception) { return false }
+    intent.addCategory(Intent.CATEGORY_BROWSABLE)
+    intent.component = null
+    intent.selector = null
+    return try { activity.startActivity(intent); true } catch (_: Exception) {
+        // An intent: link whose app isn't installed can still name a web page to open instead.
+        val fallback = if (uri.scheme.equals("intent", ignoreCase = true)) try {
+            Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url")?.let(Uri::parse)
+        } catch (_: Exception) { null } else null
+        if (fallback != null && (fallback.scheme == "https" || fallback.scheme == "http")) try {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, fallback).addCategory(Intent.CATEGORY_BROWSABLE)); true
+        } catch (_: Exception) { false } else false
+    }
+}
+
 class MainActivity : ComponentActivity() {
     var webView: WebView? = null
     val bridge by lazy { NotifyBridge(this, this) }
@@ -315,7 +350,25 @@ fun FinanceWebApp(activity: MainActivity, onExit: () -> Unit, modifier: Modifier
 
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val uri = request.url
-                        if (uri.scheme != "fintracker-auth") return false
+                        val scheme = uri.scheme?.lowercase()
+                        if (scheme != "fintracker-auth") {
+                            // Links to other sites and apps open outside, so the tracker stays on screen behind them.
+                            if (scheme !in WEBVIEW_SCHEMES) {
+                                if (!openExternally(activity, uri) && request.isForMainFrame && request.hasGesture()) {
+                                    android.widget.Toast.makeText(view.context, "No app can open this link.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                return true
+                            }
+                            if ((scheme == "http" || scheme == "https") && uri.host != TRACKER_HOST &&
+                                request.isForMainFrame && onTrackerSite(view.url)
+                            ) {
+                                if (!openExternally(activity, uri)) {
+                                    android.widget.Toast.makeText(view.context, "No browser can open this link.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                return true
+                            }
+                            return false
+                        }
                         val id = uri.lastPathSegment
                         if (!request.isForMainFrame || !request.hasGesture() || !isTrackerPage(view.url) ||
                             uri.host != "authorize" || id == null || !AUTH_REQUEST_ID.matches(id) ||
