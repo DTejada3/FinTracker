@@ -206,6 +206,9 @@ svg text{font-family:inherit}
 /* search */
 .searchbar{display:flex;align-items:center;gap:8px;margin:12px 16px 0;background:#232326;border-radius:26px;padding:4px 6px 4px 16px}
 .searchbar input{flex:1;background:none;border:0;outline:0;font-size:calc(17px*var(--fz,1));padding:10px 0;min-width:0}
+.sclear{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(148,163,184,.22);color:inherit}
+.sclear[hidden]{display:none}.sclear:active{background:rgba(148,163,184,.4)}
+.searchbar>.sclear:last-child{margin-right:6px}
 .clearbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 16px 0;padding:6px 6px 6px 14px;border-radius:12px;background:rgba(37,99,235,.12);color:var(--blue);font-size:calc(14px*var(--fz,1));font-weight:600}
 .clearbar .btn{flex:none;gap:4px}
 .filters{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 16px 0}
@@ -2016,10 +2019,15 @@ function vRecords() {
    ${msel('rf.acc', 'All accounts', DB.accounts.map(a => [a.id, a.name]))}
    ${msel('rf.cat', 'All categories', cats.map(c => [c.id, c.name]))}
    ${msel('rf.payee', 'All payees', payees.map(p => [p, p]))}</div>` : '';
-  return `<div class="searchbar">${ic('search', 24, 'mut')}<input id="rq" type="text" data-sug="search" placeholder="Search item, payee, note…" value="${esc(f.q)}" autocomplete="off"><button class="hbtn" data-act="rfilt" style="${(f.type.length || f.acc.length || f.cat.length || f.payee.length) ? 'color:var(--blue)' : ''}">${ic('filter')}</button></div>
+  return `<div class="searchbar">${ic('search', 24, 'mut')}<input id="rq" type="text" data-sug="search" placeholder="Search item, payee, note…" value="${esc(f.q)}" autocomplete="off">${sclearBtn(f.q)}<button class="hbtn" data-act="rfilt" style="${(f.type.length || f.acc.length || f.cat.length || f.payee.length) ? 'color:var(--blue)' : ''}">${ic('filter')}</button></div>
   ${periodUI('rec')}${filt}<div id="rlist">${recBody()}</div>`;
 }
 function bindRecords() { const q = $('#rq'); if (q) q.addEventListener('input', () => { UI.rec.q = q.value; UI.rec.limit = 100; $('#rlist').innerHTML = recBody(); }); }
+// The × in a search box: shown only while the box has text. Clearing keeps the keypad open if it already was, and never opens it.
+const sclearBtn = q => `<button type="button" class="sclear" data-act="sclear" aria-label="Clear search" ${q ? '' : 'hidden'}>${ic('close', 18)}</button>`;
+document.addEventListener('input', e => { const b = e.target.closest && e.target.closest('.searchbar'); const x = b && b.querySelector('.sclear'); if (x) x.hidden = !e.target.value; });
+document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.sclear')) e.preventDefault(); });
+ACT.sclear = t => { const i = t.parentNode.querySelector('input'); if (!i) return; i.value = ''; sugMute = true; i.dispatchEvent(new Event('input', { bubbles: true })); sugMute = false; sugHide(); };
 ACT.rfilt = () => { UI.rec.fopen = !UI.rec.fopen; render(); };
 ACT.recmore = () => { UI.rec.limit += 100; $('#rlist').innerHTML = recBody(); };
 
@@ -2875,7 +2883,7 @@ function rcpList() {
 function vReceipts() {
   return `${remTabs()}<div class="sec"><h2>Receipts</h2><button class="btn sm pri" data-act="rcnew">${ic('plus', 18)}Add receipt</button></div>
   <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-6px 0 4px">Keep a photo of your receipts, search them later and download a copy when you need one.</div>
-  <div class="searchbar">${ic('search', 24, 'mut')}<input id="rcq" type="text" data-sug="rsearch" placeholder="Search store, note, amount, date…" value="${esc(UI.rcp.q)}" autocomplete="off"></div>
+  <div class="searchbar">${ic('search', 24, 'mut')}<input id="rcq" type="text" data-sug="rsearch" placeholder="Search store, note, amount, date…" value="${esc(UI.rcp.q)}" autocomplete="off">${sclearBtn(UI.rcp.q)}</div>
   ${periodUI('rcp')}<div id="rcplist">${rcpBody()}</div>`;
 }
 function bindReceipts() { const q = $('#rcq'); if (q) q.addEventListener('input', () => { UI.rcp.q = q.value; UI.rcp.limit = 60; $('#rcplist').innerHTML = rcpBody(); }); }
