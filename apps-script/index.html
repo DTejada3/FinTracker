@@ -1782,19 +1782,21 @@ function renderHeader() {
   document.title = (n ? `(${n}) ` : '') + 'Finance Tracker';
 }
 // Credit card tile: "owed / available" (whole pesos) on top, the total limit (temporary limit included) below.
-// Owed is red only when something is owed; nothing owed or an overpaid card uses the normal color.
+// With nothing owed (zero, a fraction of a centavo either way, or an overpaid card) the top line is only the available amount.
+// Owed under ₱1 keeps its centavos so it never reads as a red ₱0.
 function cardLines(owed, limit) {
-  const left = limit - owed;
-  return `<span class="cct"><span class="ow${owed < 0.005 ? ' zero' : ''}">${fmt0(owed)}</span><span class="sl"> / </span><span class="avl${left < -0.005 ? ' over' : ''}">${fmt0(Math.max(0, left))}</span></span><span class="ccl">Limit <b>${fmt0(limit)}</b></span>`;
+  const left = limit - owed, owes = owed >= 0.005;
+  return `<span class="cct">${owes ? `<span class="ow">${owed < 1 ? fmt(owed) : fmt0(owed)}</span><span class="sl"> / </span>` : ''}<span class="avl${left < -0.005 ? ' over' : ''}">${fmt0(Math.max(0, left))}</span></span><span class="ccl">Limit <b>${fmt0(limit)}</b></span>`;
 }
 // Sizes one line to its tile: the top line only shrinks; the limit line grows or shrinks to fill the width.
+// It leaves 3% spare so a scrollbar appearing after the fit does not clip the text.
 function fitLine(el, max, min) {
   el.style.fontSize = '20px';
   // Measure the text itself: a block's scrollWidth never reports less than its own width.
   const text = document.createRange(); text.selectNodeContents(el);
   const room = el.clientWidth, need = text.getBoundingClientRect().width;
   if (!room || !need) { el.style.fontSize = ''; return; }
-  let size = Math.max(min, Math.min(max, Math.floor(20 * room / need * 2) / 2));
+  let size = Math.max(min, Math.min(max, Math.floor(20 * room * 0.97 / need * 2) / 2));
   el.style.fontSize = size + 'px';
   while (el.scrollWidth > el.clientWidth + 0.5 && size > min) { size -= 0.5; el.style.fontSize = size + 'px'; }
 }
