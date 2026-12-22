@@ -51,7 +51,7 @@
   <dialog id="add-dialog" aria-labelledby="add-title">
     <form id="add-form">
       <h2 id="add-title">Add user</h2>
-      <p class="hint">A personal Google Sheet and API key are created for this email.</p>
+      <p class="hint">A private Drive folder with a personal Google Sheet, and an API key, are created for this email. They sign in with the key once and then choose a 6-digit PIN. People can also create their own account from the sign-in screen.</p>
       <label>Email Address<input id="add-email" type="email" autocomplete="off" maxlength="254" required></label>
       <p id="add-status" role="status"></p>
       <div class="actions"><button type="button" data-close>Cancel</button><button class="primary" type="submit">Add user</button></div>
@@ -128,7 +128,7 @@
           const email = document.createElement('strong');
           email.textContent = user.email;
           const detail = document.createElement('small');
-          detail.textContent = user.state === 'new' ? 'Personal sheet ready' : 'Existing sheet linked';
+          detail.textContent = (user.state === 'new' ? 'Personal sheet ready' : 'Existing sheet linked') + (user.pin ? ' · Signs in with PIN' : ' · Access key until a PIN is chosen');
           identity.append(email, detail);
           const button = document.createElement('button');
           button.type = 'button';

@@ -80,20 +80,22 @@ function handle_(req) {
   if (req?.action === 'accessMode') {
     return { ok: true, managedAuth: managed, ownerUrl: managed ? ScriptApp.getService().getUrl() : null };
   }
-  if (!req || !['login', 'resume', 'logout', 'ping', 'getAll', 'batch', 'sync', 'pinResetRequest', 'pinResetVerify', 'migrationImage', 'managedImage'].includes(req.action)) {
+  if (!req || !['login', 'resume', 'logout', 'ping', 'getAll', 'batch', 'sync', 'pinResetRequest', 'pinResetVerify', 'migrationImage', 'managedImage', 'setPin', ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) {
     return { ok: false, error: 'Unknown action' };
   }
   let spreadsheetId = props.getProperty('SPREADSHEET_ID');
   if (!managed) {
-    if (['login', 'resume', 'logout', 'managedImage'].includes(req.action)) return { ok: false, error: 'Managed sign-in is not available on this deployment.', code: 'setup' };
+    if (['login', 'resume', 'logout', 'managedImage', 'setPin', ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) return { ok: false, error: 'Managed sign-in is not available on this deployment.', code: 'setup' };
     const apiKey = props.getProperty('API_KEY');
     if (!apiKey || !apiKey.trim()) return { ok: false, error: 'Set API_KEY in Apps Script Project Settings.' };
     if (req.key !== apiKey) return { ok: false, error: 'Invalid API key' };
     if (!spreadsheetId) return { ok: false, error: 'Run setup from the Sheet’s Apps Script editor.' };
   }
+  let authUser = null;
   function finish(result) {
     timings.total = Date.now() - started;
-    return { ...result, capabilities: { syncBatch: true, reportExclusion: true }, timings };
+    const extra = authUser ? { pinSet: !!authUser.pinHash } : {};
+    return { ...result, ...extra, capabilities: { syncBatch: true, reportExclusion: true, pinLogin: true }, timings };
   }
   if (!managed && req.action === 'ping') {
     try {
@@ -112,10 +114,20 @@ function handle_(req) {
   try {
     timed_(timings, 'lock', () => lock.waitLock(25000));
     locked = true;
+    if (managed && PUBLIC_TRACKER_ACTIONS.includes(req.action)) {
+      return finish(timed_(timings, 'auth', () => publicTrackerAction_(props, req)));
+    }
     const tokenAuth = managed && (req.sessionToken !== undefined || ['resume', 'logout'].includes(req.action));
     const session = tokenAuth ? timed_(timings, 'auth', () => authenticateTrackerSession_(props, req.email, req.sessionToken)) : null;
-    const user = tokenAuth ? session?.user : managed ? timed_(timings, 'auth', () => authenticateTrackerUser_(props, req.email, req.key)) : null;
-    if (managed && !user) return finish({ ok: false, error: 'Email address or API key was not accepted.', code: 'auth' });
+    let user = tokenAuth ? session?.user : null, authError = '';
+    if (managed && !tokenAuth) {
+      const attempt = timed_(timings, 'auth', () => req.pin !== undefined
+        ? authenticateTrackerPin_(props, req.email, req.pin) : authenticateTrackerUser_(props, req.email, req.key));
+      user = attempt.user || null;
+      authError = attempt.error || '';
+    }
+    if (managed && !user) return finish({ ok: false, error: authError || 'Your sign-in has expired. Sign in again.', code: 'auth' });
+    authUser = user;
     if (user) {
       spreadsheetId = user.sheetId;
       if (req.action === 'logout') {
@@ -129,6 +141,8 @@ function handle_(req) {
       if (req.action === 'ping') return finish({ ok: true, pong: true });
       if (req.action === 'migrationImage') return finish({ ok: false, error: 'Legacy image export is unavailable in managed mode.' });
       if (req.action === 'managedImage') return finish(readManagedImage_(props, user, req.id));
+      if (req.action === 'setPin') return finish(timed_(timings, 'write', () => setTrackerPin_(props, user, session, req)));
+      if (['login', 'resume', 'sync', 'getAll'].includes(req.action)) timed_(timings, 'upkeep', () => trackerUpkeep_(props, user));
     }
     // A poll that already has the current ledger gets a short "unchanged" reply instead of every tab.
     if (req.action === 'getAll' && typeof req.since === 'string' && req.since) {
@@ -147,6 +161,16 @@ function handle_(req) {
     }
     if (req.action === 'pinResetRequest') return finish(pinResetRequest_(ss, user?.email));
     if (req.action === 'pinResetVerify') {
+      if (user) {
+        // One PIN signs in and unhides amounts, so a reset sets the new sign-in PIN as well.
+        const newPin = String(req.newPin || ''), problem = trackerPinProblem_(newPin);
+        if (problem) return finish({ ok: false, error: req.newPin === undefined ? 'Reload the app to reset your PIN.' : problem });
+        const checked = pinResetVerify_(ss, String(req.code || ''), user, true);
+        if (!checked.ok) return finish(checked);
+        saveTrackerPin_(props, user, newPin);
+        if (session) saveTrackerSessions_(props, user, [session.entry]);
+        return finish({ ok: true });
+      }
       const result = pinResetVerify_(ss, String(req.code || ''), user);
       if (result.ok) { SpreadsheetApp.flush(); bumpLedgerRev_(props, spreadsheetId); }
       return finish(result);
@@ -246,7 +270,7 @@ function pinResetRequest_(ss, emailAddress) {
 }
 
 /** Checks the emailed code. On success the PIN goes back to the default and must be changed. */
-function pinResetVerify_(ss, code, user) {
+function pinResetVerify_(ss, code, user, codeOnly) {
   const props = PropertiesService.getScriptProperties();
   const resetKey = user ? 'PIN_RESET_' + ss.getId() : 'PIN_RESET';
   let st = null;
@@ -260,6 +284,7 @@ function pinResetVerify_(ss, code, user) {
     return { ok: false, error: 'Wrong code. ' + (PIN_RESET_MAX_TRIES - st.tries) + ' tries left.' };
   }
   props.deleteProperty(resetKey);
+  if (codeOnly) return { ok: true };
   // an empty pinHash means "default PIN 000000", which the app forces you to change before use
   runBatch_(ss, [{ op: 'upsert', sheet: 'Settings', row: { id: 'pinHash', value: '' } }]);
   return { ok: true };
@@ -473,8 +498,12 @@ const TRACKER_FIELDS = {
   email: ['Email', 'Email Address'],
   sheetId: ['Spreadsheet ID', 'Sheet ID', 'Spreadsheet URL', 'Sheet URL'],
   nonce: ['Key nonce'],
-  state: ['Ledger status']
+  state: ['Ledger status'],
+  pinHash: ['PIN hash'],
+  folderId: ['Folder ID']
 };
+// Columns added after the first release. A registry without them still loads; they are added when first written.
+const TRACKER_OPTIONAL_FIELDS = ['pinHash', 'folderId'];
 
 function managedTrackerEnabled_(props) {
   return props.getProperty('TRACKER_MANAGED') === 'true';
@@ -536,6 +565,7 @@ function trackerRegistry_(props, initialize) {
     const allowed = names.map(normalize);
     const matches = header.flatMap((name, i) => allowed.includes(normalize(name)) ? [i] : []);
     if (matches.length > 1) throw new Error('The Users tab has duplicate ' + names[0] + ' columns.');
+    if (!matches.length && !initialize && TRACKER_OPTIONAL_FIELDS.includes(field)) { cols[field] = -1; continue; }
     if (!matches.length) {
       if (!initialize || field === 'email' || field === 'sheetId') throw new Error('The Users tab needs a ' + names[0] + ' column.');
       if (header.length >= sh.getMaxColumns()) sh.insertColumnAfter(header.length);
@@ -556,15 +586,39 @@ function trackerRegistry_(props, initialize) {
       throw new Error('Invalid or duplicate user or spreadsheet on Users row ' + (i + 2) + '.');
     }
     sheetIds.add(sheetId);
-    users.set(email, { email, sheetId, nonce, state: cells[cols.state] === 'new' ? 'new' : 'existing', row: i + 2 });
+    const opt = field => cols[field] >= 0 ? String(cells[cols[field]] || '').trim() : '';
+    users.set(email, { email, sheetId, nonce, state: cells[cols.state] === 'new' ? 'new' : 'existing', row: i + 2,
+      pinHash: opt('pinHash'), folderId: opt('folderId') });
   });
   return { sh, cols, users, sheetIds, width: header.length };
 }
 
+function trackerRegistryColumn_(registry, field) {
+  if (registry.cols[field] >= 0) return registry.cols[field];
+  const sh = registry.sh;
+  if (registry.width >= sh.getMaxColumns()) sh.insertColumnAfter(registry.width);
+  sh.getRange(1, registry.width + 1).setValue(TRACKER_FIELDS[field][0]);
+  registry.cols[field] = registry.width++;
+  return registry.cols[field];
+}
+
 function appendTrackerUser_(registry, user) {
+  for (const field of TRACKER_OPTIONAL_FIELDS) if (user[field]) trackerRegistryColumn_(registry, field);
   const row = Array(registry.width).fill('');
-  for (const field of Object.keys(TRACKER_FIELDS)) row[registry.cols[field]] = user[field];
+  for (const field of Object.keys(TRACKER_FIELDS)) if (registry.cols[field] >= 0) row[registry.cols[field]] = user[field] || '';
   registry.sh.appendRow(row);
+}
+
+/** Writes fields of one registered user, then drops the cached copy of the registry. */
+function updateTrackerUser_(props, email, fields) {
+  const registry = trackerRegistry_(props, false);
+  const user = registry.users.get(email);
+  if (!user) throw new Error('This email is no longer registered.');
+  for (const [field, value] of Object.entries(fields)) {
+    registry.sh.getRange(user.row, trackerRegistryColumn_(registry, field) + 1).setValue(value);
+  }
+  SpreadsheetApp.flush();
+  forgetTrackerUsers_(props);
 }
 
 function trackerUserKey_(props, user) {
@@ -586,7 +640,7 @@ function trackerUser_(props, email) {
   if (!users) {
     users = {};
     trackerRegistry_(props, false).users.forEach((u, address) => {
-      users[address] = { email: u.email, sheetId: u.sheetId, nonce: u.nonce, state: u.state };
+      users[address] = { email: u.email, sheetId: u.sheetId, nonce: u.nonce, state: u.state, pinHash: u.pinHash, folderId: u.folderId };
     });
     try { cache.put(key, JSON.stringify(users), REGISTRY_CACHE_SECONDS); } catch (err) { /* uncached is still correct */ }
   }
@@ -597,14 +651,313 @@ function forgetTrackerUsers_(props) {
 }
 
 function authenticateTrackerUser_(props, email, key) {
+  const refused = { error: 'Email address or access key was not accepted.' };
   const normalized = trackerEmail_(email);
-  if (!normalized || typeof key !== 'string' || !/^ftk_[-\w]{43}$/.test(key)) return null;
+  if (!normalized || typeof key !== 'string' || !/^ftk_[-\w]{43}$/.test(key)) return refused;
   const user = trackerUser_(props, normalized);
-  if (!user?.nonce) return null;
-  const expected = trackerUserKey_(props, user);
+  if (!user?.nonce) return refused;
+  if (!sameText_(trackerUserKey_(props, user), key)) return refused;
+  // An access key signs in only until its owner chooses a PIN.
+  if (user.pinHash) return { error: 'This account now signs in with your email and PIN.' };
+  return { user };
+}
+
+function sameText_(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
   let mismatched = 0;
-  for (let i = 0; i < expected.length; i++) mismatched |= expected.charCodeAt(i) ^ key.charCodeAt(i);
-  return mismatched ? null : user;
+  for (let i = 0; i < a.length; i++) mismatched |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return !mismatched;
+}
+
+/* ---------- Email + 6-digit PIN sign-in ----------
+ * The registry keeps a keyed hash of each PIN ("v1$<salt>$<HMAC>"), never the PIN. The same PIN
+ * unhides amounts in the app, so the ledger's Settings row pinHash is kept equal to the app's hash of it.
+ * Wrong PINs lock the email for 15 minutes, then 1 hour, then 6 hours. Sign-up and PIN resets confirm
+ * the email with a 6-digit code. Replies never tell whether an email has an account. */
+const PUBLIC_TRACKER_ACTIONS = ['signupStart', 'signupFinish', 'pinForgotStart', 'pinForgotFinish'];
+const TRACKER_CODE_MINUTES = 15;
+const TRACKER_CODE_TRIES = 5;
+const TRACKER_PIN_TRIES = 5;
+const TRACKER_LOCK_MINUTES = [15, 60, 360];
+const TRACKER_MAIL_DAILY_CAP = 40;   // sign-up and reset emails per day, below the MailApp quota
+const TRACKER_BACKUP_KEEP = 7;
+const TRACKER_BACKUP_HOURS = 20;
+
+function trackerPinProblem_(pin) {
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) return 'The PIN must be exactly 6 digits.';
+  if (/^(\d)\1{5}$/.test(pin) || '0123456789'.includes(pin) || '9876543210'.includes(pin)) {
+    return 'That PIN is too easy to guess. Avoid repeated or sequential digits.';
+  }
+  return '';
+}
+
+function trackerPinHash_(props, email, pin, salt) {
+  const secret = props.getProperty('TRACKER_KEY_SECRET');
+  if (!secret) throw new Error('Managed tracker keys need setup.');
+  salt = salt || Utilities.getUuid().replace(/-/g, '');
+  const bytes = Utilities.computeHmacSha256Signature(JSON.stringify(['tracker-pin-v1', email, salt, pin]), secret);
+  return 'v1$' + salt + '$' + Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
+}
+
+function checkTrackerPin_(props, user, pin) {
+  const parts = String(user.pinHash || '').split('$');
+  if (parts.length !== 3 || parts[0] !== 'v1' || typeof pin !== 'string') return false;
+  return sameText_(trackerPinHash_(props, user.email, pin, parts[1]), user.pinHash);
+}
+
+const trackerFailKey_ = email => 'TRACKER_FAIL_' + sha_(email);
+function trackerFails_(email) {
+  try { return JSON.parse(CacheService.getScriptCache().get(trackerFailKey_(email)) || 'null') || { n: 0, until: 0 }; }
+  catch (err) { return { n: 0, until: 0 }; }
+}
+function trackerLockMessage_(until) {
+  const minutes = Math.max(1, Math.ceil((until - Date.now()) / 60000));
+  const wait = minutes >= 90 ? Math.ceil(minutes / 60) + ' hours' : minutes + (minutes === 1 ? ' minute' : ' minutes');
+  return 'Too many wrong PINs. Try again in ' + wait + ', or reset your PIN.';
+}
+function trackerLocked_(email) {
+  const fails = trackerFails_(email);
+  return fails.until > Date.now() ? trackerLockMessage_(fails.until) : '';
+}
+function trackerFail_(email) {
+  const fails = trackerFails_(email);
+  fails.n = (fails.n || 0) + 1;
+  if (fails.n % TRACKER_PIN_TRIES === 0) {
+    const step = Math.min(fails.n / TRACKER_PIN_TRIES, TRACKER_LOCK_MINUTES.length) - 1;
+    fails.until = Date.now() + TRACKER_LOCK_MINUTES[step] * 60000;
+  }
+  try { CacheService.getScriptCache().put(trackerFailKey_(email), JSON.stringify(fails), 21600); } catch (err) { /* best effort */ }
+  return fails.until > Date.now() ? trackerLockMessage_(fails.until) : '';
+}
+function trackerClearFails_(email) {
+  try { CacheService.getScriptCache().remove(trackerFailKey_(email)); } catch (err) { /* expires on its own */ }
+}
+
+function authenticateTrackerPin_(props, email, pin) {
+  const normalized = trackerEmail_(email);
+  if (!normalized || typeof pin !== 'string' || !/^\d{6}$/.test(pin)) return { error: 'Enter your email address and 6-digit PIN.' };
+  const locked = trackerLocked_(normalized);
+  if (locked) return { error: locked };
+  const user = trackerUser_(props, normalized);
+  if (user?.nonce && user.pinHash && checkTrackerPin_(props, user, pin)) {
+    trackerClearFails_(normalized);
+    return { user };
+  }
+  return { error: trackerFail_(normalized) || 'Email address or PIN is not correct.' };
+}
+
+/** Saves a new PIN for sign-in and for unhiding amounts in this user's ledger. */
+function saveTrackerPin_(props, user, pin) {
+  const pinHash = trackerPinHash_(props, user.email, pin);
+  updateTrackerUser_(props, user.email, { pinHash });
+  user.pinHash = pinHash;
+  trackerClearFails_(user.email);
+  const ss = SpreadsheetApp.openById(user.sheetId);
+  runBatch_(ss, [{ op: 'upsert', sheet: 'Settings', row: { id: 'pinHash', value: sha_('ft-pin|' + pin) } }]);
+  SpreadsheetApp.flush();
+  bumpLedgerRev_(props, user.sheetId);
+}
+
+/** Choose a PIN after an access-key sign-in, or change it (needs the current PIN). Signs out other devices. */
+function setTrackerPin_(props, user, session, req) {
+  const newPin = String(req.newPin || ''), problem = trackerPinProblem_(newPin);
+  if (problem) return { ok: false, error: problem };
+  if (user.pinHash) {
+    const locked = trackerLocked_(user.email);
+    if (locked) return { ok: false, error: locked };
+    if (!checkTrackerPin_(props, user, String(req.currentPin || ''))) {
+      return { ok: false, error: trackerFail_(user.email) || 'Your current PIN is not correct.' };
+    }
+  }
+  saveTrackerPin_(props, user, newPin);
+  if (session) saveTrackerSessions_(props, user, [session.entry]);
+  return { ok: true };
+}
+
+function trackerMailAllowed_(props) {
+  const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  let count = null;
+  try { count = JSON.parse(props.getProperty('TRACKER_MAIL_COUNT') || 'null'); } catch (err) { count = null; }
+  if (!count || count.day !== day) count = { day, n: 0 };
+  if (count.n >= TRACKER_MAIL_DAILY_CAP || MailApp.getRemainingDailyQuota() < 5) return false;
+  count.n++;
+  props.setProperty('TRACKER_MAIL_COUNT', JSON.stringify(count));
+  return true;
+}
+
+const trackerCodeKey_ = (purpose, email) => 'TRACKER_CODE_' + sha_(purpose + '|' + email);
+const trackerCodeHash_ = (purpose, email, code) => sha_('ft-code|' + purpose + '|' + email + '|' + code);
+
+// A sign-up code goes only to an email without an account, and a reset code only to one with an account.
+// Everyone else gets the same reply (and a sign-up for an existing account gets a note instead), so the
+// reply never tells whether an email is registered.
+function sendTrackerCode_(props, purpose, email, user) {
+  const cache = CacheService.getScriptCache(), key = trackerCodeKey_(purpose, email);
+  let prev = null;
+  try { prev = JSON.parse(cache.get(key) || 'null'); } catch (err) { prev = null; }
+  if (prev && Date.now() - prev.sent < 60000) return { ok: false, error: 'A code was just sent. Wait a minute before asking for another one.' };
+  const entry = { h: '', exp: Date.now() + TRACKER_CODE_MINUTES * 60000, tries: 0, sent: Date.now() };
+  const real = purpose === 'signup' ? !user : !!user?.nonce;
+  let subject = '', body = '';
+  if (real) {
+    const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid());
+    let code = '';
+    for (let i = 0; i < 6; i++) code += String((bytes[i] & 255) % 10);
+    entry.h = trackerCodeHash_(purpose, email, code);
+    subject = purpose === 'signup' ? 'Your Finance Tracker sign-up code' : 'Your Finance Tracker PIN reset code';
+    body = (purpose === 'signup' ? 'Your code to create a Finance Tracker account is: ' : 'Your code to reset your Finance Tracker PIN is: ') +
+      code + '\n\nIt expires in ' + TRACKER_CODE_MINUTES + ' minutes.' +
+      (purpose === 'signup' ? '' : ' Resetting your PIN signs out every device that is signed in to your account.') +
+      '\n\nIf you did not ask for this, you can ignore this email.';
+  } else if (purpose === 'signup') {
+    subject = 'You already have a Finance Tracker account';
+    body = 'Someone tried to create a Finance Tracker account with this email address, but it already has one.\n\n' +
+      'To get back in, open the app and choose "Forgot PIN?" on the sign-in screen.\n\nIf this was not you, you can ignore this email.';
+  }
+  if (subject) {
+    if (!trackerMailAllowed_(props)) return { ok: false, error: 'The tracker has reached its email limit for today. Try again tomorrow.' };
+    MailApp.sendEmail({ to: email, subject, body });
+  }
+  cache.put(key, JSON.stringify(entry), TRACKER_CODE_MINUTES * 60);
+  return { ok: true, minutes: TRACKER_CODE_MINUTES };
+}
+
+function verifyTrackerCode_(purpose, email, code) {
+  const cache = CacheService.getScriptCache(), key = trackerCodeKey_(purpose, email);
+  let st = null;
+  try { st = JSON.parse(cache.get(key) || 'null'); } catch (err) { st = null; }
+  if (!st || Date.now() > st.exp) { cache.remove(key); return 'That code has expired. Ask for a new one.'; }
+  if (!st.h || !/^\d{6}$/.test(code) || trackerCodeHash_(purpose, email, code) !== st.h) {
+    st.tries = (st.tries || 0) + 1;
+    if (st.tries >= TRACKER_CODE_TRIES) { cache.remove(key); return 'Too many wrong codes. Ask for a new one.'; }
+    cache.put(key, JSON.stringify(st), Math.max(1, Math.ceil((st.exp - Date.now()) / 1000)));
+    const left = TRACKER_CODE_TRIES - st.tries;
+    return 'Wrong code. ' + left + (left === 1 ? ' try' : ' tries') + ' left.';
+  }
+  cache.remove(key);
+  return '';
+}
+
+function trackerLoginResult_(props, user, token) {
+  const rev = ledgerRev_(props, user.sheetId);
+  const result = { ok: true, accountId: sha_(user.sheetId), data: getAll_(SpreadsheetApp.openById(user.sheetId)), rev };
+  if (token) result.sessionToken = token;
+  return result;
+}
+
+/** Create account and Forgot PIN, from the sign-in screen. Each finishes signed in. */
+function publicTrackerAction_(props, req) {
+  if (!trackerOwnerReady_(props)) return { ok: false, error: 'Accounts are not set up on this tracker yet.' };
+  const email = trackerEmail_(req.email);
+  if (!email) return { ok: false, error: 'Enter a valid email address.' };
+  const signup = req.action === 'signupStart' || req.action === 'signupFinish';
+  const purpose = signup ? 'signup' : 'reset';
+  if (req.action === 'signupStart' || req.action === 'pinForgotStart') {
+    return sendTrackerCode_(props, purpose, email, trackerUser_(props, email));
+  }
+  const newPin = String(req.newPin || ''), problem = trackerPinProblem_(newPin);
+  if (problem) return { ok: false, error: problem };
+  const codeError = verifyTrackerCode_(purpose, email, String(req.code || ''));
+  if (codeError) return { ok: false, error: codeError };
+  let user;
+  if (signup) {
+    const registry = trackerRegistry_(props, false);
+    if (registry.users.has(email)) return { ok: false, error: 'This email already has an account. Sign in, or reset your PIN.' };
+    user = provisionTrackerUser_(props, registry, email, trackerPinHash_(props, email, newPin));
+    const ss = SpreadsheetApp.openById(user.sheetId);
+    runBatch_(ss, [{ op: 'upsert', sheet: 'Settings', row: { id: 'pinHash', value: sha_('ft-pin|' + newPin) } }]);
+    SpreadsheetApp.flush();
+  } else {
+    user = trackerUser_(props, email);
+    if (!user?.nonce) return { ok: false, error: 'That code has expired. Ask for a new one.' };
+    saveTrackerPin_(props, user, newPin);
+    props.deleteProperty(trackerSessionsKey_(user));
+    trackerUpkeep_(props, user);
+  }
+  return trackerLoginResult_(props, user, issueTrackerSession_(props, user));
+}
+
+/* ---------- Per-user Drive folders ----------
+ * Financial Tracker Account/Finance Tracker – <email>/ holds that user's ledger Sheet, a Receipts folder
+ * for pictures and a Backups folder with a daily copy of the ledger (the last 7 are kept). */
+function trackerSubfolder_(folder, name, create) {
+  const found = folder.getFoldersByName(name);
+  if (found.hasNext()) return found.next();
+  return create ? folder.createFolder(name) : null;
+}
+
+function provisionTrackerUser_(props, registry, email, pinHash) {
+  const root = trackerFolder_(props);
+  requirePrivateDriveItem_(root, props.getProperty('TRACKER_OWNER_EMAIL'));
+  // Remembers what was already made, so a retry after a timeout reuses it.
+  const key = 'TRACKER_PROVISION_' + sha_(email), raw = props.getProperty(key) || '';
+  let pending = {};
+  if (raw && raw.charAt(0) !== '{') pending = { sheetId: raw };
+  else { try { pending = JSON.parse(raw || '{}') || {}; } catch (err) { pending = {}; } }
+  const folder = pending.folderId ? DriveApp.getFolderById(pending.folderId) : root.createFolder('Finance Tracker – ' + email);
+  pending.folderId = folder.getId();
+  props.setProperty(key, JSON.stringify(pending));
+  const ss = pending.sheetId ? SpreadsheetApp.openById(pending.sheetId) : SpreadsheetApp.create('Finance Tracker Ledger');
+  pending.sheetId = ss.getId();
+  props.setProperty(key, JSON.stringify(pending));
+  DriveApp.getFileById(ss.getId()).moveTo(folder);
+  ensureSheets_(ss);
+  trackerSubfolder_(folder, 'Receipts', true);
+  trackerSubfolder_(folder, 'Backups', true);
+  const user = { email, sheetId: ss.getId(), nonce: Utilities.getUuid(), state: 'new', pinHash: pinHash || '', folderId: folder.getId() };
+  appendTrackerUser_(registry, user);
+  SpreadsheetApp.flush();
+  props.deleteProperty(key);
+  forgetTrackerUsers_(props);
+  registry.users.set(email, user);
+  registry.sheetIds.add(user.sheetId);
+  return user;
+}
+
+/** Gives a user made before per-user folders their own folder, moving their ledger and pictures into it. */
+function trackerUserFolder_(props, user) {
+  if (user.folderId) {
+    try { return DriveApp.getFolderById(user.folderId); } catch (err) { /* make a new one below */ }
+  }
+  const root = trackerFolder_(props);
+  const folder = root.createFolder('Finance Tracker – ' + user.email);
+  try { DriveApp.getFileById(user.sheetId).moveTo(folder); }
+  catch (err) { console.warn('Ledger left in place: ' + (err && err.message || err)); }
+  const legacy = root.getFoldersByName('receipts-' + user.sheetId);
+  if (legacy.hasNext()) { const pics = legacy.next(); pics.moveTo(folder); pics.setName('Receipts'); }
+  else folder.createFolder('Receipts');
+  trackerSubfolder_(folder, 'Backups', true);
+  updateTrackerUser_(props, user.email, { folderId: folder.getId() });
+  user.folderId = folder.getId();
+  return folder;
+}
+
+/** Copies the ledger's tabs into Backups about once a day. Copying tabs leaves out any bound script. */
+function trackerBackup_(props, user, folder) {
+  const key = 'TRACKER_BACKUP_' + sha_(user.sheetId);
+  if (Date.now() - Number(props.getProperty(key) || 0) < TRACKER_BACKUP_HOURS * 3600000) return;
+  props.setProperty(key, String(Date.now()));
+  try {
+    const backups = trackerSubfolder_(folder, 'Backups', true);
+    const source = SpreadsheetApp.openById(user.sheetId);
+    const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+    const copy = SpreadsheetApp.create('Ledger backup ' + stamp);
+    const blank = copy.getSheets()[0];
+    source.getSheets().forEach(sheet => sheet.copyTo(copy).setName(sheet.getName()));
+    copy.deleteSheet(blank);
+    DriveApp.getFileById(copy.getId()).moveTo(backups);
+    const files = [];
+    const it = backups.getFilesByType(MimeType.GOOGLE_SHEETS);
+    while (it.hasNext()) files.push(it.next());
+    files.sort((a, b) => b.getDateCreated() - a.getDateCreated()).slice(TRACKER_BACKUP_KEEP).forEach(f => f.setTrashed(true));
+  } catch (err) {
+    console.warn('Backup of ' + user.sheetId + ' failed: ' + (err && err.message || err));
+  }
+}
+
+function trackerUpkeep_(props, user) {
+  try { trackerBackup_(props, user, trackerUserFolder_(props, user)); }
+  catch (err) { console.warn('Folder upkeep for ' + user.sheetId + ' failed: ' + (err && err.message || err)); }
 }
 
 const TRACKER_SESSION_LIFETIME = 30 * 86400000;
@@ -730,26 +1083,14 @@ function ownerRpc(action, email) {
     locked = true;
     const registry = trackerRegistry_(props, false);
     if (action === 'list') return { ok: true, users: Array.from(registry.users.values(), user => ({
-      email: user.email, state: user.state
+      email: user.email, state: user.state, pin: !!user.pinHash
     })).sort((a, b) => a.email.localeCompare(b.email)) };
     email = trackerEmail_(email);
     if (!email) return { ok: false, error: 'Enter a valid email address.' };
     let user = registry.users.get(email);
     if (action === 'add') {
       if (user) return { ok: false, error: 'This email is already registered.' };
-      const folder = trackerFolder_(props);
-      requirePrivateDriveItem_(folder, props.getProperty('TRACKER_OWNER_EMAIL'));
-      const provisioning = 'TRACKER_PROVISION_' + sha_(email);
-      const pending = props.getProperty(provisioning);
-      const ss = pending ? SpreadsheetApp.openById(pending) : SpreadsheetApp.create('Finance Tracker Ledger');
-      if (!pending) props.setProperty(provisioning, ss.getId());
-      const file = DriveApp.getFileById(ss.getId());
-      file.moveTo(folder);
-      ensureSheets_(ss);
-      user = { email, sheetId: ss.getId(), nonce: Utilities.getUuid(), state: 'new' };
-      appendTrackerUser_(registry, user);
-      SpreadsheetApp.flush();
-      props.deleteProperty(provisioning);
+      user = provisionTrackerUser_(props, registry, email, '');
     } else {
       if (!user) return { ok: false, error: 'This email is no longer registered.' };
       if (action === 'regenerate') {
@@ -769,6 +1110,11 @@ function ownerRpc(action, email) {
 }
 
 function managedImageFolder_(props, user, create) {
+  if (user.folderId) {
+    const pics = trackerSubfolder_(DriveApp.getFolderById(user.folderId), 'Receipts', create);
+    if (!pics) throw new Error('Receipt image is unavailable.');
+    return pics;
+  }
   const root = trackerFolder_(props);
   const name = 'receipts-' + user.sheetId;
   const matches = root.getFoldersByName(name);

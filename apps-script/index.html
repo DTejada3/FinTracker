@@ -370,6 +370,17 @@ hr.sp{border:0;border-top:1px solid #2a2a2e;margin:8px 0}
 .managed-signin .btn{min-height:48px}
 .managed-owner{align-self:end;justify-self:end;display:flex;align-items:center;min-height:44px;font-size:calc(14px*var(--fz,1));color:var(--mut);text-underline-offset:3px}
 #managed-error{margin:12px 0 0}
+#managed-error.ok{color:var(--green)}
+.ml-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--card);border-radius:12px;padding:4px;margin:0 0 20px}
+.ml-tabs button{min-height:42px;border-radius:9px;color:var(--mut);font-weight:600;font-size:calc(15px*var(--fz,1))}
+.ml-tabs button[aria-selected=true]{background:var(--card2);color:var(--txt)}
+.ml-steps{display:flex;gap:6px;margin:0 0 16px}
+.ml-steps i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.ml-steps i.on{background:var(--blue2)}
+.ml-links{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:4px}
+.ml-links .link{min-height:44px;font-size:calc(14px*var(--fz,1))}
+.ml-hint{display:block;margin:-6px 0 14px}
+.ml-note{display:block;margin:16px 0 0;background:var(--card);border-radius:12px;padding:10px 12px;line-height:1.45}
 #managed-restore{max-width:400px;margin:auto;padding:25vh 20px 24px;text-align:center}
 #managed-restore .btn{margin-top:14px}
 #managed-restore .btn[hidden]{display:none}
@@ -847,13 +858,10 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--blue2);outline-offset
 <main id="managed-login" hidden>
   <div class="managed-signin">
     <small>Personal Finance Tracker</small>
-    <h1>Sign in</h1>
-    <form id="managed-form">
-      <label class="fld"><span>Email Address</span><input id="managed-email" type="email" autocomplete="username" maxlength="254" required></label>
-      <label class="fld"><span>API Key</span><input id="managed-key" type="password" autocomplete="current-password" maxlength="128" required></label>
-      <button class="btn pri full" type="submit">Sign In</button>
-    </form>
+    <h1 id="ml-title">Sign in</h1>
+    <div id="ml-body"></div>
     <p id="managed-error" class="neg" role="status" hidden></p>
+    <div id="ml-foot"></div>
   </div>
   <a class="managed-owner" id="managed-owner" target="_blank" rel="noopener noreferrer">Login as system owner</a>
 </main>
@@ -1306,7 +1314,8 @@ async function api(action, payload = {}, auth = managedSession, timeoutMs = 9000
       if (!canSetReportExclusion()) throw new Error(reportExclusionUpgrade);
     }
     const credentials = auth ? {
-      email: auth.email, ...(auth.token ? { sessionToken: auth.token } : { key: auth.key })
+      email: auth.email,
+      ...(auth.token ? { sessionToken: auth.token } : auth.pin ? { pin: auth.pin } : auth.key ? { key: auth.key } : {})
     } : { key: CFG.key };
     const body = measureLocal('Browser · encode ' + action, () => JSON.stringify({ ...payload, action, ...credentials }));
     const network = performance.now();
@@ -1340,6 +1349,7 @@ async function api(action, payload = {}, auth = managedSession, timeoutMs = 9000
     }
     if (writesReportExclusion && j.capabilities?.reportExclusion !== true) throw new Error(reportExclusionUpgrade);
     status = j.snapshotError || j.errors?.length ? 'partial' : 'ok';
+    if (auth && auth === managedSession && j.pinSet === false) setTimeout(() => choosePinSheet());
     return j;
   } finally {
     logPerformance('Request · ' + action, performance.now() - started, status);
@@ -1572,7 +1582,7 @@ async function sync(manual, block) {
     const unreachable = e instanceof ConnError && (e.kind === 'network' || e.kind === 'timeout');
     setSync(unreachable && (isOffline() || !manual) ? 'offline' : 'err', e.message);
     if (unreachable) scheduleRetry();
-    if (managedSession && e.kind === 'managedauth') endManagedSession('Your sign-in expired or the API key changed. Sign in again.');
+    if (managedSession && e.kind === 'managedauth') endManagedSession('Your sign-in expired, or your PIN was changed or reset on another device. Sign in again.');
     else if (ledgerStore && e.status === 401) { ledgerStore = null; showDriveLogin(e.message); }
     else if (e instanceof ConnError && (e.kind === 'badkey' || e.kind === 'nokey')) { CFG.key = ''; saveCfg(); keyPrompt(e.kind === 'badkey'); }
     else if (manual) { if (e instanceof ConnError) sheet('Sync failed', connHelp(e.kind), `<button class="btn pri" data-act="lclose">OK</button>`); else toast('Sync failed: ' + (e.message || e)); }
@@ -3156,7 +3166,7 @@ function vSettings() {
   <div class="card" style="margin-top:0"><label class="fld" style="margin:0"><span>Currency symbol</span><input type="text" id="s-cur" value="${esc(CUR)}" maxlength="4" data-chg="cur"></label></div>
 
   <div class="sec"><h2>Privacy</h2></div>
-  <div class="card" style="margin-top:0"><small>Amounts stay hidden or shown the way you last left them, even after you close and reopen the app. On a new device, or after “Clear this device”, they start hidden. Tap the eye icon at the top and enter your 6 digit PIN to show them. Tap it again to hide them. The first PIN is <b>000000</b> and you will be asked to change it the first time you use it.</small>
+  <div class="card" style="margin-top:0"><small>Amounts stay hidden or shown the way you last left them, even after you close and reopen the app. On a new device, or after “Clear this device”, they start hidden. Tap the eye icon at the top and enter your 6 digit PIN to show them. Tap it again to hide them. ${managedSession ? 'It is the same PIN you sign in with, so changing it here changes your sign-in PIN too.' : 'The first PIN is <b>000000</b> and you will be asked to change it the first time you use it.'}</small>
    <label class="fld" style="margin:12px 0 0"><span>Hide amounts again after I have been away</span><select data-chg="autohide">${[[0, 'Never'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes']].map(([m, l]) => `<option value="${m}" ${m === AUTOHIDE ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
    <small style="display:block;margin-top:8px">While amounts are shown, anyone who opens the app can see them without a PIN, so hide them before you hand over your phone.</small>
    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="pinchange">Change PIN</button><button class="btn sm" data-act="pinforgot">Forgot PIN</button></div></div>
@@ -4789,6 +4799,7 @@ function askPin(onOk, o = {}) {
 }
 
 function newPinDlg(onDone, forced) {
+  if (managedSession) return choosePinSheet(onDone);
   const d = sheet('Choose your PIN', `<p class="mut" style="margin:4px 0 14px;line-height:1.45">${forced ? 'You are still on the default PIN (000000). Choose your own 6 digit PIN to continue.' : 'Choose a new 6 digit PIN.'}</p>
     ${fld('New PIN', `<input type="password" id="np1" class="pininp" inputmode="numeric" maxlength="6" autocomplete="off">`, 1)}
     ${fld('Confirm new PIN', `<input type="password" id="np2" class="pininp" inputmode="numeric" maxlength="6" autocomplete="off">`, 1)}`,
@@ -4802,19 +4813,73 @@ function newPinDlg(onDone, forced) {
   };
   $('#np-ok', d).onclick = save; b.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
 }
-ACT.pinchange = () => askPin(() => newPinDlg(null, false), { title: 'Current PIN', msg: 'Enter your current PIN first.', noForce: true });
+ACT.pinchange = () => managedSession ? pinChangeSheet() : askPin(() => newPinDlg(null, false), { title: 'Current PIN', msg: 'Enter your current PIN first.', noForce: true });
+
+// Managed accounts: one PIN signs in and unhides amounts. The server keeps the sign-in PIN and writes
+// the ledger's pinHash, so these need a connection. Changing or resetting it signs out other devices.
+const pinProblem = p => !/^\d{6}$/.test(p) ? 'The PIN must be exactly 6 digits.'
+  : /^(\d)\1{5}$/.test(p) || '0123456789'.includes(p) || '9876543210'.includes(p) ? 'That PIN is too easy to guess. Avoid repeated or sequential digits.' : '';
+const pinField = (id, label, auto = 'new-password') => fld(label, `<input type="password" id="${id}" class="pininp" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="${auto}" placeholder="······">`, 1);
+function managedPinSaved(pin) {
+  DB.settings.pinHash = pinHash(pin);
+  dbDirty = true; persistSoon();
+}
+let pinChoiceLayer = null;
+function choosePinSheet(onDone) {
+  if (!managedSession || (pinChoiceLayer && LAYERS.includes(pinChoiceLayer))) return;
+  const d = pinChoiceLayer = sheet('Choose your PIN', `<p class="mut" style="margin:4px 0 14px;line-height:1.45">Accounts now sign in with your email and a 6-digit PIN. Choose yours. Your access key stops working after this, and the same PIN unhides amounts.</p>
+    ${pinField('cp1', 'New PIN')}${pinField('cp2', 'Confirm new PIN')}`,
+    `<button class="btn" data-act="logout">Log out</button><button class="btn pri" id="cp-ok">Save PIN</button>`);
+  const a = $('#cp1', d), b = $('#cp2', d); digits6(a); digits6(b);
+  const save = async () => {
+    const bad = pinProblem(a.value) || (a.value !== b.value ? 'The two PINs do not match' : '');
+    if (bad) return toast(bad);
+    if (isOffline()) return toast('Connect to the internet to choose your PIN');
+    setBusy(true, 'Saving your PIN…');
+    try {
+      await api('setPin', { newPin: a.value });
+      setBusy(false); managedPinSaved(a.value); closeLayer(d);
+      toast('PIN saved. Sign in with your email and this PIN from now on.');
+      if (onDone) onDone();
+    } catch (e) { setBusy(false); toast(e.message || 'Could not save your PIN'); }
+  };
+  $('#cp-ok', d).onclick = save; b.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+}
+function pinChangeSheet() {
+  const d = sheet('Change PIN', `<p class="mut" style="margin:4px 0 14px;line-height:1.45">This PIN signs you in and unhides amounts. Changing it needs an internet connection and signs out your other devices.</p>
+    ${pinField('pc0', 'Current PIN', 'current-password')}${pinField('pc1', 'New PIN')}${pinField('pc2', 'Confirm new PIN')}
+    <div style="text-align:center;margin-top:4px"><button class="link" style="font-size:calc(15px*var(--fz,1))" data-act="pinforgot">Forgot PIN?</button></div>`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="pc-ok">Save PIN</button>`);
+  const o = $('#pc0', d), a = $('#pc1', d), b = $('#pc2', d); [o, a, b].forEach(digits6);
+  const save = async () => {
+    if (o.value.length !== 6) return toast('Enter your current PIN');
+    const bad = pinProblem(a.value) || (a.value !== b.value ? 'The two PINs do not match' : '');
+    if (bad) return toast(bad);
+    if (isOffline()) return toast('Connect to the internet to change your PIN');
+    setBusy(true, 'Saving your PIN…');
+    try {
+      await api('setPin', { currentPin: o.value, newPin: a.value });
+      setBusy(false); managedPinSaved(a.value); closeLayer(d);
+      toast('PIN changed. Your other devices were signed out.');
+    } catch (e) { setBusy(false); o.value = ''; toast(e.message || 'Could not change your PIN'); }
+  };
+  $('#pc-ok', d).onclick = save; b.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+}
 
 ACT.pinforgot = t => {
   closeLayer(t && t.closest ? t.closest('.layer') : null);
   if (driveProfile) return confirmDlg('Sign in with Google again to reset the tracker PIN.', 'Sign in', () => connectDrive(true), false);
   if (!managedSession && !CFG.url) return toast('Email reset needs the app to be connected to your Google Sheet');
-  confirmDlg(`Forgot your PIN? A 6 digit code will be emailed to ${managedSession ? 'your registered email address' : 'the owner of the Google Sheet'}. Enter it here to reset your PIN, then choose a new one.`, 'Email me a code', async () => {
+  confirmDlg(managedSession ? 'Forgot your PIN? A 6 digit code will be emailed to your email address. Enter it here and choose a new PIN. Your other devices will be signed out.'
+    : 'Forgot your PIN? A 6 digit code will be emailed to the owner of the Google Sheet. Enter it here to reset your PIN, then choose a new one.', 'Email me a code', async () => {
+    if (managedSession && isOffline()) return toast('Connect to the internet to reset your PIN');
     setBusy(true, 'Sending the code…');
     try { const r = await api('pinResetRequest'); setBusy(false); pinCodeDlg(r.sentTo, r.minutes); }
     catch (e) { setBusy(false); toast(e instanceof ConnError && (e.kind === 'badkey' || e.kind === 'nokey') ? 'Check the access key in Settings first' : (e.message || 'Could not send the code')); }
   }, false);
 };
 function pinCodeDlg(sentTo, minutes) {
+  if (managedSession) return managedPinCodeDlg(sentTo, minutes);
   const d = sheet('Enter the code', `<p class="mut" style="margin:4px 0 14px;line-height:1.45">We sent a 6 digit code to <b>${esc(sentTo)}</b>. It works for ${minutes} minutes.</p>
     <input type="text" id="rc-in" class="pininp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="······">`,
     `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="rc-ok">Verify</button>`);
@@ -4829,6 +4894,26 @@ function pinCodeDlg(sentTo, minutes) {
     } catch (e) { setBusy(false); inp.value = ''; toast(e.message || 'That code did not work'); }
   };
   $('#rc-ok', d).onclick = go; inp.addEventListener('input', () => { if (inp.value.length === 6) go(); });
+}
+
+function managedPinCodeDlg(sentTo, minutes) {
+  const d = sheet('Reset your PIN', `<p class="mut" style="margin:4px 0 14px;line-height:1.45">We sent a 6 digit code to <b>${esc(sentTo)}</b>. It works for ${minutes} minutes.</p>
+    ${fld('Code from the email', '<input type="text" id="rc-in" class="pininp" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="······">', 1)}
+    ${pinField('rc-p1', 'New PIN')}${pinField('rc-p2', 'Confirm new PIN')}`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="rc-ok">Save PIN</button>`);
+  const inp = $('#rc-in', d), a = $('#rc-p1', d), b = $('#rc-p2', d); [inp, a, b].forEach(digits6);
+  const go = async () => {
+    if (inp.value.length !== 6) return toast('Enter the 6 digit code');
+    const bad = pinProblem(a.value) || (a.value !== b.value ? 'The two PINs do not match' : '');
+    if (bad) return toast(bad);
+    setBusy(true, 'Saving your PIN…');
+    try {
+      await api('pinResetVerify', { code: inp.value, newPin: a.value });
+      setBusy(false); closeLayer(d); managedPinSaved(a.value); pinFails = pinLockUntil = 0;
+      toast('PIN saved. Your other devices were signed out.'); setMask(false, true);
+    } catch (e) { setBusy(false); inp.value = ''; toast(e.message || 'That code did not work'); }
+  };
+  $('#rc-ok', d).onclick = go; b.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
 }
 
 const gate = (fn, when) => function (...a) {
@@ -5061,13 +5146,126 @@ function showManagedLogin(message = '') {
   $('#app').hidden = $('#nav').hidden = $('#drive-login').hidden = true;
   $('#managed-restore').hidden = true;
   $('#managed-login').hidden = false;
-  const status = $('#managed-error');
-  status.textContent = message;
-  status.hidden = !message;
+  if (!$('#ml-body').firstChild) renderManagedLogin();
+  setManagedStatus(message);
   const owner = new URL(managedUrl);
   owner.searchParams.set('owner', '1');
   $('#managed-owner').href = owner.href;
   if (inAndroidWebView) $('#managed-owner').removeAttribute('target');
+}
+
+/* ---------- Email + 6-digit PIN sign-in, Create account and Forgot PIN ----------
+ * Create account and Forgot PIN confirm the email with a 6-digit code and finish signed in.
+ * "I have an access key" signs in an account made before PINs once; it must then choose a PIN. */
+const newMLS = () => ({ view: 'signin', step: 1, email: '', keyMode: false, minutes: 15 });
+let MLS = newMLS(), mlBusy = false;
+const mlEmailOk = e => e.length <= 254 && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e);
+function setManagedStatus(message, ok) {
+  const status = $('#managed-error');
+  status.textContent = message || '';
+  status.hidden = !message;
+  status.classList.toggle('neg', !ok);
+  status.classList.toggle('ok', !!ok);
+}
+function renderManagedLogin() {
+  const v = MLS.view, step = MLS.step;
+  $('#ml-title').textContent = v === 'create' ? 'Create account' : v === 'forgot' ? 'Reset your PIN' : 'Sign in';
+  const tabs = v === 'forgot' ? '' : `<div class="ml-tabs" role="tablist">${[['signin', 'Sign in'], ['create', 'Create account']].map(([k, l]) =>
+    `<button type="button" role="tab" aria-selected="${v === k}" data-ml="${k}">${l}</button>`).join('')}</div>`;
+  const steps = v === 'signin' ? '' : `<div class="ml-steps" aria-hidden="true"><i class="on"></i><i class="${step > 1 ? 'on' : ''}"></i></div>`;
+  const email = auto => fld('Email address', `<input type="email" id="ml-email" autocomplete="${auto}" maxlength="254" value="${esc(MLS.email)}">`);
+  let body;
+  if (v === 'signin') {
+    body = `<form id="ml-form" novalidate>${email('username')}${MLS.keyMode
+      ? fld('Access key', '<input type="password" id="ml-key" autocomplete="off" maxlength="128">') + '<small class="ml-hint">Use your key once, then choose a 6-digit PIN.</small>'
+      : pinField('ml-pin', 'PIN (6 digits)', 'current-password').replace(' <i>*</i>', '')}<button class="btn pri full" type="submit">Sign in</button></form>
+      <div class="ml-links"><button type="button" class="link" data-ml="forgot">Forgot PIN?</button><button type="button" class="link" data-ml="key">${MLS.keyMode ? 'Use my PIN' : 'I have an access key'}</button></div>`;
+  } else if (step === 1) {
+    body = `<form id="ml-form" novalidate>${email(v === 'create' ? 'email' : 'username')}<small class="ml-hint">${v === 'create'
+      ? 'We’ll email you a 6-digit code to confirm it’s yours.' : 'If this email has an account, we’ll send it a 6-digit code.'}</small>
+      <button class="btn pri full" type="submit">Email me a code</button></form>`;
+  } else {
+    body = `<form id="ml-form" novalidate><p class="mut" style="margin:0 0 14px;line-height:1.45">${v === 'create' ? 'We sent a code to' : 'If it has an account, we sent a code to'} <b>${esc(MLS.email)}</b>. It works for ${MLS.minutes} minutes.</p>
+      ${fld('Code from the email', '<input type="text" id="ml-code" class="pininp" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="······">')}
+      ${pinField('ml-pin1', v === 'create' ? 'Choose a 6-digit PIN' : 'New PIN').replace(' <i>*</i>', '')}${pinField('ml-pin2', v === 'create' ? 'Confirm PIN' : 'Confirm new PIN').replace(' <i>*</i>', '')}
+      <button class="btn pri full" type="submit">${v === 'create' ? 'Create account' : 'Save PIN and sign in'}</button></form>
+      <div class="ml-links"><button type="button" class="link" data-ml="back">Change email</button><button type="button" class="link" data-ml="resend">Send a new code</button></div>`;
+  }
+  if (v === 'forgot') body += `<div class="ml-links"><button type="button" class="link" data-ml="signin">Back to sign in</button></div>`;
+  $('#ml-foot').innerHTML = v === 'forgot' ? '<small class="ml-note">Resetting your PIN signs out every device that is signed in to this account.</small>'
+    : v === 'create' ? '<small class="ml-note">Your ledger, receipts and backups get their own private Google Drive folder. This PIN also unhides amounts in the app.</small>' : '';
+  const root = $('#ml-body');
+  root.innerHTML = tabs + steps + body;
+  root.querySelectorAll('.pininp').forEach(digits6);
+  $('#ml-form', root).addEventListener('submit', managedSubmit);
+  root.querySelectorAll('[data-ml]').forEach(b => b.addEventListener('click', () => managedNav(b.dataset.ml)));
+}
+function resetManagedLogin() {
+  MLS = newMLS();
+  renderManagedLogin();
+}
+function managedNav(to) {
+  if (mlBusy) return;
+  const field = $('#ml-email');
+  if (field) MLS.email = field.value.trim().toLowerCase();
+  if (to === 'resend') return managedSendCode(true);
+  if (to === 'key') MLS.keyMode = !MLS.keyMode;
+  else if (to === 'back') MLS.step = 1;
+  else { MLS.view = to; MLS.step = 1; }
+  renderManagedLogin();
+  setManagedStatus('');
+}
+async function mlRun(label, fn) {
+  const button = $('#ml-form button[type=submit]'), text = button?.textContent;
+  mlBusy = connecting = true;
+  if (button) { button.disabled = true; button.textContent = label; }
+  setManagedStatus('');
+  try { await fn(); }
+  catch (err) {
+    setManagedStatus(err instanceof ConnError && err.kind !== 'managedauth' ? 'Could not reach the tracker sign-in service. Try again.' : err.message);
+  } finally {
+    mlBusy = connecting = false;
+    if (button?.isConnected) { button.disabled = false; button.textContent = text; }
+  }
+  if (managedSession && QUEUE.length) sync();
+}
+function managedSubmit(event) {
+  event.preventDefault();
+  if (mlBusy || connecting || managedSession) return;
+  if (MLS.view === 'signin') return signInManaged();
+  if (MLS.step === 1) { MLS.email = $('#ml-email').value.trim().toLowerCase(); return managedSendCode(false); }
+  return managedFinish();
+}
+function managedSendCode(resend) {
+  if (!mlEmailOk(MLS.email)) return setManagedStatus('Enter a valid email address.');
+  return mlRun('Sending…', async () => {
+    const result = await api(MLS.view === 'create' ? 'signupStart' : 'pinForgotStart', {}, { email: MLS.email });
+    MLS.minutes = result.minutes || 15;
+    if (!resend) { MLS.step = 2; renderManagedLogin(); }
+    else setManagedStatus('A new code is on its way.', true);
+  });
+}
+function managedFinish() {
+  const code = $('#ml-code').value, a = $('#ml-pin1').value, b = $('#ml-pin2').value;
+  if (!/^\d{6}$/.test(code)) return setManagedStatus('Enter the 6-digit code from the email.');
+  const bad = pinProblem(a) || (a !== b ? 'The two PINs do not match.' : '');
+  if (bad) return setManagedStatus(bad);
+  const create = MLS.view === 'create', auth = { email: MLS.email };
+  return mlRun(create ? 'Creating your account…' : 'Saving…', async () => {
+    const result = await api(create ? 'signupFinish' : 'pinForgotFinish', { code, newPin: a }, auth);
+    finishManagedSignIn(auth, result);
+    toast(create ? 'Account created' : 'PIN saved. Other devices were signed out.');
+  });
+}
+function finishManagedSignIn(auth, result) {
+  const saved = isManagedToken(result.sessionToken) ? { email: auth.email, token: result.sessionToken } : null;
+  openManagedLedger(saved || auth, result);
+  if (saved) {
+    const key = managedSessionStorageKey();
+    tabStorage.set(key, saved);
+    if (!LS.set(key, saved)) toast('This device could not save your sign-in.');
+  }
+  if (result.pinSet === false) choosePinSheet();
 }
 
 function endManagedSession(message) {
@@ -5094,7 +5292,7 @@ function endManagedSession(message) {
   clearProtectedImages();
   for (const id of ['hdr', 'view', 'nav']) $('#' + id).replaceChildren();
   performanceLog.length = 0;
-  $('#managed-form').reset();
+  resetManagedLogin();
   showManagedLogin(message);
 }
 function canLeaveManagedLedger() {
@@ -5168,7 +5366,7 @@ function openManagedLedger(auth, result, cached = false) {
   applyServer(result.data, !cached);
   loadFilters();
   persistNow();
-  $('#managed-form').reset();
+  resetManagedLogin();
   $('#managed-login').hidden = $('#managed-restore').hidden = true;
   $('#app').hidden = $('#nav').hidden = false;
   SYNC.warn = '';
@@ -5237,35 +5435,30 @@ async function restoreManagedSession() {
   if (managedSession && (cached || QUEUE.length)) sync();
 }
 
-async function signInManaged(event) {
-  event.preventDefault();
-  if (connecting || managedSession) return;
-  const form = event.currentTarget, button = form.querySelector('button');
-  const auth = { email: $('#managed-email').value.trim().toLowerCase(), key: $('#managed-key').value.trim() };
-  connecting = true;
-  button.disabled = true;
-  button.textContent = 'Signing in…';
-  showManagedLogin();
-  try {
-    const result = await api('login', { remember: true }, auth);
-    const saved = isManagedToken(result.sessionToken) ? { email: auth.email, token: result.sessionToken } : null;
-    openManagedLedger(saved || auth, result);
-    if (saved) {
-      const key = managedSessionStorageKey();
-      tabStorage.set(key, saved);
-      if (!LS.set(key, saved)) toast('This device could not save your sign-in.');
-    }
-  } catch (err) {
-    if (managedSession) endManagedSession();
-    $('#managed-key').value = '';
-    showManagedLogin(err instanceof ConnError && err.kind !== 'managedauth'
-      ? 'Could not reach the tracker sign-in service. Try again.' : err.message);
-  } finally {
-    connecting = false;
-    button.disabled = false;
-    button.textContent = 'Sign In';
+function signInManaged() {
+  const email = $('#ml-email').value.trim().toLowerCase();
+  MLS.email = email;
+  if (!mlEmailOk(email)) return setManagedStatus('Enter a valid email address.');
+  let auth;
+  if (MLS.keyMode) {
+    const key = $('#ml-key').value.trim();
+    if (!key) return setManagedStatus('Enter your access key.');
+    auth = { email, key };
+  } else {
+    const pin = $('#ml-pin').value;
+    if (!/^\d{6}$/.test(pin)) return setManagedStatus('Enter your 6-digit PIN (numbers only).');
+    auth = { email, pin };
   }
-  if (managedSession && QUEUE.length) sync();
+  return mlRun('Signing in…', async () => {
+    try {
+      finishManagedSignIn(auth, await api('login', { remember: true }, auth));
+    } catch (err) {
+      if (managedSession) endManagedSession();
+      const field = $('#ml-pin') || $('#ml-key');
+      if (field) field.value = '';
+      throw err;
+    }
+  });
 }
 
 async function configureAccess() {
@@ -5288,7 +5481,6 @@ async function configureAccess() {
     driveProfile = null;
     // Start from a clean state but keep the tab that was open before a reload.
     Object.assign(UI, newUI(), { view: UI.view, stat: UI.stat });
-    $('#managed-form').addEventListener('submit', signInManaged);
     $('#managed-restore-retry').addEventListener('click', restoreManagedSession);
     $('#managed-restore-switch').addEventListener('click', () => {
       restoringManagedSession = null;
