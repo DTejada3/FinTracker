@@ -106,12 +106,18 @@ The source is in [android/](android/) (Kotlin, package `com.example.financetrack
 
 ## Release workflow
 
-Each change is previewed and confirmed first, then tested. It is released in two places:
+Each change is previewed and confirmed first, then edited and tested locally. Make every change in GitHub, Google Apps Script and Cloudflare through the Claude in Chrome extension (the owner's signed-in Chrome), not with `git push`, `gh`, `clasp` or `wrangler`. If Chrome is unavailable or a step can't be done there, ask the owner before using another route. The owner does any sign-in. Read-only checks can run from the command line.
 
-1. Commit and push to `main` on GitHub. GitHub Pages updates in about a minute.
-2. Run `clasp push`, then update the **existing** web-app deployment to a new version (`clasp deploy -i <deploymentId>`), so the `/exec` URL that the app calls stays the same. Never create a new deployment.
+A change is released in two places:
+
+1. **GitHub:** commit the changed files to `main` on github.com, then run `git pull` so the local folder matches. GitHub Pages updates in about a minute.
+2. **Apps Script** (when `apps-script/` changed): update the files in the script editor and save. Then open **Deploy → Manage deployments**, edit the **existing** web-app deployment and choose **New version**, so the `/exec` URL that the app calls stays the same. Never create a new deployment.
+
+Then check that GitHub Pages and `/exec` both serve the new code.
 
 ## Update with clasp
+
+This is the fallback route, used only when the owner agrees (see Release workflow).
 
 Enable the Apps Script API in your [Apps Script settings](https://script.google.com/home/usersettings). Copy `.clasp.example.json` to `.clasp.json` and set `scriptId` to the **Script ID** shown under **Project Settings** in the bound project. Adjust the local manifest to match the target project’s time zone and settings.
 
