@@ -716,6 +716,20 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .splitsum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:12px;font-size:calc(14px*var(--fz,1));background:var(--card2);border:1px solid var(--line)}
 .splitsum.left b:last-child{color:var(--orange)}.splitsum.over b:last-child{color:var(--red)}.splitsum.ok b:last-child{color:var(--green)}
 .split-badge{margin-right:4px}
+/* Records multi-select: press and hold a row, then tap rows to pick them */
+#rlist .item[data-act="recopen"]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#rlist .item.sel{background:rgba(37,99,235,.16)}
+#rlist.selmode .item .dot{position:relative}
+#rlist.selmode .item .dot::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid rgba(148,163,184,.9);background:rgba(15,23,42,.5)}
+#rlist.selmode .item.sel .dot::after{content:'✓';display:grid;place-items:center;border:0;background:var(--blue);color:#fff;font-size:calc(22px*var(--fz,1));font-weight:700;text-shadow:none}
+.selbar{display:flex;align-items:center;gap:6px;margin:12px 12px 0;padding:5px 6px;border-radius:22px;background:var(--blue);color:#fff}
+.selbar b{flex:1;min-width:0;font-size:calc(16px*var(--fz,1));font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.selbar .hbtn{color:#fff;width:40px;height:40px;flex:none}
+.selbar .btn.sm{padding:7px 10px;background:rgba(255,255,255,.16);border-color:transparent;color:#fff;gap:4px}
+.selbar .btn.sm.danger{background:rgba(220,38,38,.9)}
+.selbar .btn:disabled{opacity:.45}
+@media (max-width:420px){.selbar{gap:4px}.selbar [data-act="rseledit"] span{display:none}.selbar .btn.sm{padding:7px 9px}}
+.bskip{margin:-6px 0 12px;font-size:calc(13px*var(--fz,1));color:var(--orange)}
 /* Duplicate as… choice, and the planned payment copied from a record */
 .dupopt{display:flex;gap:14px;align-items:center;width:100%;text-align:left;padding:14px;margin:0 0 10px;border-radius:16px;background:var(--card2);border:1px solid var(--line);font-size:calc(16px*var(--fz,1))}
 .dupopt small{display:block;color:var(--mut);font-size:calc(13.5px*var(--fz,1));margin-top:2px}
@@ -1727,7 +1741,7 @@ function renderHeader() {
    <button class="hbtn logout" data-act="logout" title="Log out to switch accounts" aria-label="Log out">${ic('logout', 24)}</button>` : ''}`;
   renderSyncBtn();
   // The floating + shows only on Home and Records. It asks whether to add Income, an Expense or a Transfer.
-  const fabOn = UI.view === 'home' || UI.view === 'records';
+  const fabOn = UI.view === 'home' || (UI.view === 'records' && !RSEL.on); // hidden while picking records
   $('#fab').hidden = !fabOn; if (!fabOn) fabMenu(false);
   document.title = (n ? `(${n}) ` : '') + 'Finance Tracker';
 }
@@ -1776,6 +1790,7 @@ function go(view, o = {}) {
   showView(view, stat);
 }
 function showView(view, stat) {
+  if (view !== 'records') recSelExit(false);
   closeAllLayers(); fabMenu(false); UI.view = view; UI.stat = stat; rememberView(); render(); window.scrollTo(0, 0);
 }
 // The open tab is kept in this browser tab's session storage, so a reload or pull-to-refresh reopens it.
@@ -1836,6 +1851,9 @@ function collapseSplits(list) {
   });
 }
 function moveReceipt(from, to) { DB.receipts.filter(x => x.recordId === from).forEach(x => up('Receipts', { ...x, recordId: to })); }
+// Records multi-select. ids are the ids of the rows shown (a split payment's lead part);
+// vis is every row the current search, filters and period show, for Select all.
+const RSEL = { on: false, ids: new Set(), vis: [], held: false, timer: 0, start: null };
 function recRow(r) {
   let title, subH, cls, sign = '', amt = num(r.amount), c1 = accColor(r.accountId), bg = c1;
   if (r.type === 'transfer') { title = 'Transfer'; bg = `linear-gradient(135deg, ${c1} 50%, ${accColor(r.toAccountId)} 50%)`; subH = `${accTag(r.accountId)} → ${accTag(r.toAccountId)}${r.note ? ' · ' + esc(r.note) : ''}`; cls = 'trf'; }
@@ -1851,7 +1869,7 @@ function recRow(r) {
   const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" alt=""></div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
   const badge = (cardPayInfo(r) ? '<span class="report-badge split-badge">Card payment</span>' : '') + (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
     + (excludedFromReport(r) && r.type !== 'transfer' && r.type !== 'adjust' ? '<span class="report-badge">Excluded from report</span>' : '');
-  return `<div class="item coded" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${esc(title)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div></div>`;
+  return `<div class="item coded${RSEL.on && RSEL.ids.has(r.id) ? ' sel' : ''}" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${esc(title)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div></div>`;
 }
 const sortRecs = a => a.sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt)));
 const typeIcon = t => (ATYPES[t] || ATYPES.other).i;
@@ -2009,6 +2027,8 @@ ACT.bdyfilt = () => { UI.bdy.fopen = !UI.bdy.fopen; render(); };
 ACT.bdclear = () => { Object.assign(UI.bd, { kind: ['expense'], cat: [], sub: [], payee: [], acc: [] }); UI.msOpen = {}; saveFilters(); render(); };
 function recList() {
   const f = UI.rec, list = f.acc.length ? filteredRecords() : collapseSplits(filteredRecords());
+  RSEL.vis = list.map(r => r.id);
+  if (RSEL.on) { const v = new Set(RSEL.vis); [...RSEL.ids].forEach(id => { if (!v.has(id)) RSEL.ids.delete(id); }); }
   if (!list.length) return `<div class="empty">No matching records.</div>`;
   let inc = 0, exp = 0; list.forEach(r => { if (r.debtId) return; if (r.type === 'income') inc += num(r.amount); if (r.type === 'expense') exp += num(r.amount); });
   let html = `<div class="kpis" style="padding-top:14px"><div class="kpi"><span class="lbl">Entries</span><b>${list.length}</b></div><div class="kpi"><span class="lbl">Income</span><b class="pos">${fmt(inc)}</b></div><div class="kpi"><span class="lbl">Expenses</span><b class="neg">${fmt(exp)}</b></div></div><div class="pad">`;
@@ -2029,8 +2049,9 @@ function vRecords() {
    ${msel('rf.acc', 'All accounts', DB.accounts.map(a => [a.id, a.name]))}
    ${msel('rf.cat', 'All categories', cats.map(c => [c.id, c.name]))}
    ${msel('rf.payee', 'All payees', payees.map(p => [p, p]))}</div>` : '';
-  return `<div class="searchbar">${ic('search', 24, 'mut')}<input id="rq" type="text" data-sug="search" placeholder="Search item, payee, note…" value="${esc(f.q)}" autocomplete="off">${sclearBtn(f.q)}<button class="hbtn" data-act="rfilt" style="${(f.type.length || f.acc.length || f.cat.length || f.payee.length) ? 'color:var(--blue)' : ''}">${ic('filter')}</button></div>
-  ${periodUI('rec')}${filt}<div id="rlist">${recBody()}</div>`;
+  const body = recBody();
+  return `${RSEL.on ? recSelBar() : `<div class="searchbar">${ic('search', 24, 'mut')}<input id="rq" type="text" data-sug="search" placeholder="Search item, payee, note…" value="${esc(f.q)}" autocomplete="off">${sclearBtn(f.q)}<button class="hbtn" data-act="rfilt" style="${(f.type.length || f.acc.length || f.cat.length || f.payee.length) ? 'color:var(--blue)' : ''}">${ic('filter')}</button></div>`}
+  ${periodUI('rec')}${filt}<div id="rlist" class="${RSEL.on ? 'selmode' : ''}">${body}</div>`;
 }
 function bindRecords() { const q = $('#rq'); if (q) q.addEventListener('input', () => { UI.rec.q = q.value; UI.rec.limit = 100; $('#rlist').innerHTML = recBody(); }); }
 // The × in a search box: shown only while the box has text. Clearing keeps the keypad open if it already was, and never opens it.
@@ -2038,6 +2059,132 @@ const sclearBtn = q => `<button type="button" class="sclear" data-act="sclear" a
 document.addEventListener('input', e => { const b = e.target.closest && e.target.closest('.searchbar'); const x = b && b.querySelector('.sclear'); if (x) x.hidden = !e.target.value; });
 document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.sclear')) e.preventDefault(); });
 ACT.sclear = t => { const i = t.parentNode.querySelector('input'); if (!i) return; i.value = ''; sugMute = true; i.dispatchEvent(new Event('input', { bubbles: true })); sugMute = false; sugHide(); };
+function recSelBar() {
+  const n = RSEL.ids.size, all = RSEL.vis.length > 0 && RSEL.vis.every(id => RSEL.ids.has(id));
+  return `<div class="selbar" id="selbar"><button class="hbtn" data-act="rselx" aria-label="Stop selecting">${ic('close')}</button><b>${n} selected</b>`
+    + `<button class="btn sm" data-act="rselall">${all ? 'Deselect all' : 'Select all'}</button>`
+    + `<button class="btn sm" data-act="rseledit" aria-label="Edit selected" ${n ? '' : 'disabled'}>${ic('edit', 18)}<span>Edit</span></button>`
+    + `<button class="btn sm danger" data-act="rseldel" aria-label="Delete selected" ${n ? '' : 'disabled'}>${ic('del', 18)}</button></div>`;
+}
+// Updates the bar and the row marks without redrawing the list, so the scroll position stays.
+function recSelPaint() {
+  const bar = $('#selbar') || $('#view .searchbar'); if (bar) bar.outerHTML = recSelBar();
+  const list = $('#rlist'); if (!list) return;
+  list.classList.toggle('selmode', RSEL.on);
+  list.querySelectorAll('.item[data-act="recopen"]').forEach(el => el.classList.toggle('sel', RSEL.ids.has(el.dataset.id)));
+}
+function recSelStart(id) {
+  RSEL.on = true; RSEL.ids.add(id); fabMenu(false); const fab = $('#fab'); if (fab) fab.hidden = true;
+  try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
+  recSelPaint();
+}
+// Ends multi-select. Returns true when it was on, so Back can use it.
+function recSelExit(redraw = true) {
+  if (!RSEL.on) return false;
+  RSEL.on = false; RSEL.ids.clear();
+  if (redraw && UI.view === 'records') render();
+  return true;
+}
+ACT.rselx = () => recSelExit();
+ACT.rselall = () => { const all = RSEL.vis.length > 0 && RSEL.vis.every(id => RSEL.ids.has(id)); RSEL.vis.forEach(id => all ? RSEL.ids.delete(id) : RSEL.ids.add(id)); recSelPaint(); };
+// Press and hold a record row for half a second to start selecting.
+const recRowAt = e => e.target && e.target.closest && e.target.closest('#rlist .item[data-act="recopen"]');
+const recHoldCancel = () => { clearTimeout(RSEL.timer); RSEL.timer = 0; RSEL.start = null; };
+document.addEventListener('pointerdown', e => {
+  RSEL.held = false; recHoldCancel();
+  const row = recRowAt(e); if (!row || RSEL.on || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  RSEL.start = [e.clientX, e.clientY];
+  RSEL.timer = setTimeout(() => { RSEL.timer = 0; if (!row.isConnected) return; RSEL.held = true; recSelStart(row.dataset.id); }, 500);
+});
+document.addEventListener('pointermove', e => { if (RSEL.start && Math.hypot(e.clientX - RSEL.start[0], e.clientY - RSEL.start[1]) > 10) recHoldCancel(); });
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, recHoldCancel));
+window.addEventListener('scroll', recHoldCancel, true);
+document.addEventListener('contextmenu', e => { if (recRowAt(e)) e.preventDefault(); });
+// While selecting, a tap on a row (its picture included) picks or unpicks it instead of opening it.
+document.addEventListener('click', e => {
+  const row = recRowAt(e); if (!row) return;
+  if (RSEL.held) { RSEL.held = false; e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (!RSEL.on) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const id = row.dataset.id; RSEL.ids.has(id) ? RSEL.ids.delete(id) : RSEL.ids.add(id);
+  if (!RSEL.ids.size) return recSelExit();
+  recSelPaint();
+}, true);
+// The records behind the picked rows, one unit per row: a split payment's parts, both sides of
+// a card payment, or the record itself.
+function recSelUnits() {
+  const seen = new Set(), units = [];
+  RSEL.ids.forEach(id => {
+    const r = DB.records.find(x => x.id === id); if (!r) return;
+    const cp = cardPayInfo(r), sp = splitInfo(r), key = cp ? 'cp' + cp.group : sp ? 'sp' + sp.group : r.id;
+    if (seen.has(key)) return; seen.add(key);
+    const recs = cp ? cardPayParts(cp.group) : splitPartsOf(r);
+    units.push({ kind: cp ? 'cp' : recs.length > 1 ? 'split' : r.type === 'transfer' ? 'transfer' : r.type === 'adjust' ? 'adjust' : 'plain', recs, head: recs[0] || r });
+  });
+  return units;
+}
+// Which records of a unit a new category may go to: records of the category's type, never a
+// transfer, a balance adjustment, a debt payment or the card side of a card payment.
+const batchCatRecs = (u, type) => u.kind === 'transfer' || u.kind === 'adjust' ? [] : u.recs.filter(x => x.type === type && !x.debtId && !(cardPayInfo(x) && cardPayInfo(x).side === 'c'));
+const batchAccOk = u => u.kind === 'plain' && (u.head.type === 'expense' || u.head.type === 'income');
+ACT.rseledit = () => {
+  const units = recSelUnits(); if (!units.length) return toast('Nothing selected');
+  const n = units.length, catGroup = (t, l) => `<optgroup label="${l}">${userCats(t).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</optgroup>`;
+  const d = sheet(`Edit ${n} record${n > 1 ? 's' : ''}`, `<p class="mut" style="margin:0 0 12px;font-size:calc(14px*var(--fz,1))">Only what you change is applied. Everything else stays as it is.</p>
+    <div class="two">${fld('Category', `<select id="b-cat"><option value="">Keep as is</option>${catGroup('expense', 'Expense')}${catGroup('income', 'Income')}</select>`)}${fld('Sub category', `<select id="b-sub" disabled><option value="">Keep as is</option></select>`)}</div><div class="bskip" id="b-cats" hidden></div>
+    ${fld('Account', `<select id="b-acc"><option value="">Keep as is</option>${accOpts('')}</select>`)}<div class="bskip" id="b-accs" hidden></div>
+    ${fld('Date', `<input type="date" id="b-date">`)}<div class="mut" style="margin:-6px 0 12px;font-size:calc(13px*var(--fz,1))">Leave empty to keep each record's date.</div>
+    ${fld('Note', `<select id="b-nmode"><option value="">Keep as is</option><option value="replace">Replace with…</option><option value="add">Add to the end…</option><option value="clear">Clear notes</option></select>`)}
+    <div id="b-nwrap" hidden>${fld('New note', noteArea('id="b-note"', '', 'Note'))}</div>`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="b-ok">Review</button>`);
+  const catType = () => (catById($('#b-cat', d).value) || {}).type;
+  const catFit = () => units.filter(u => batchCatRecs(u, catType()).length).length, accFit = units.filter(batchAccOk).length;
+  const skipNote = (el, fit, why) => { el.hidden = fit >= n; el.textContent = `Applies to ${fit} of ${n}: ${why}`; };
+  $('#b-cat', d).onchange = () => {
+    const c = $('#b-cat', d).value, sub = $('#b-sub', d);
+    sub.innerHTML = c ? subOpts(c, '') : '<option value="">Keep as is</option>'; sub.disabled = !c || !subsOf(c).length;
+    if (c) skipNote($('#b-cats', d), catFit(), `only ${catType()} records can use it (not transfers, debt payments or a card's side of a card payment).`); else $('#b-cats', d).hidden = true;
+  };
+  $('#b-acc', d).onchange = () => { if ($('#b-acc', d).value) skipNote($('#b-accs', d), accFit, 'split payments, card payments, transfers and balance adjustments keep their accounts.'); else $('#b-accs', d).hidden = true; };
+  $('#b-nmode', d).onchange = () => { $('#b-nwrap', d).hidden = !['replace', 'add'].includes($('#b-nmode', d).value); };
+  $('#b-ok', d).onclick = () => {
+    const cat = $('#b-cat', d).value, sub = $('#b-sub', d).value, acc = $('#b-acc', d).value, date = $('#b-date', d).value, nmode = $('#b-nmode', d).value, note = $('#b-note', d).value.trim();
+    if (!cat && !acc && !date && !nmode) return toast('Change at least one field');
+    if ((nmode === 'replace' || nmode === 'add') && !note) return toast('Type the note');
+    const type = catType(), cf = cat ? catFit() : 0, c = catById(cat), sc = subById(sub), lines = [];
+    if (cat) lines.push(`Category → <b>${esc(c.name)}${sc ? ' › ' + esc(sc.name) : ''}</b> on ${cf} of ${n}`);
+    if (acc) lines.push(`Account → <b>${esc(accById(acc).name)}</b> on ${accFit} of ${n}`);
+    if (date) lines.push(`Date → <b>${fmtD(date)}</b> on all ${n}`);
+    if (nmode) lines.push(nmode === 'clear' ? `Clear the note on all ${n}` : `${nmode === 'add' ? 'Add' : 'Set'} the note “${esc(note)}” on all ${n}`);
+    if ((cat && !cf) && !acc && !date && !nmode) return toast(`None of the selected records can use this category`);
+    if ((acc && !accFit) && !cat && !date && !nmode) return toast('None of the selected records can change account');
+    closeLayer(d);
+    confirmDlg(`${lines.join('<br>')}<br><br>Account balances update right away.`, 'Apply', () => {
+      let changed = 0;
+      units.forEach(u => {
+        const catRecs = cat ? new Set(batchCatRecs(u, type).map(x => x.id)) : new Set();
+        u.recs.forEach(x => {
+          const y = { ...x };
+          if (catRecs.has(x.id)) { y.categoryId = cat; y.subCategoryId = sub || ''; }
+          if (acc && batchAccOk(u)) y.accountId = acc;
+          if (date) y.date = date;
+          if (nmode === 'clear') y.note = ''; else if (nmode === 'replace') y.note = note; else if (nmode === 'add') y.note = x.note ? x.note + '\n' + note : note;
+          if (Object.keys(y).some(k => y[k] !== x[k])) { up('Records', y); changed++; }
+        });
+      });
+      recSelExit(false); render(); toast(changed ? `Updated ${n} record${n > 1 ? 's' : ''}` : 'Nothing needed changing');
+    }, false);
+  };
+};
+ACT.rseldel = () => {
+  const units = recSelUnits(); if (!units.length) return toast('Nothing selected');
+  const n = units.length, sp = units.filter(u => u.kind === 'split').length, cp = units.filter(u => u.kind === 'cp').length, dp = units.filter(u => u.kind !== 'cp' && u.recs.some(isDebtPayment)).length;
+  const extra = [sp ? `${sp} split payment${sp > 1 ? 's' : ''} (every part)` : '', cp ? `${cp} card payment${cp > 1 ? 's' : ''} (both linked records)` : '', dp ? `${dp} debt payment${dp > 1 ? 's' : ''}, which go back onto their debts` : ''].filter(Boolean);
+  confirmDlg(`Delete <b>${n}</b> record${n > 1 ? 's' : ''}?${extra.length ? ' This includes ' + extra.join(', ') + '.' : ''} Account balances will update.`, 'Delete', () => {
+    units.forEach(u => u.recs.forEach(x => { if (u.kind !== 'cp') adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); }));
+    recSelExit(false); render(); toast(`Deleted ${n} record${n > 1 ? 's' : ''}`);
+  });
+};
 ACT.rfilt = () => { UI.rec.fopen = !UI.rec.fopen; render(); };
 ACT.recmore = () => { UI.rec.limit += 100; $('#rlist').innerHTML = recBody(); };
 
@@ -4635,7 +4782,7 @@ function installNavigation() {
     backPending = 0;
     const previous = event.state?.financeTracker;
     if (browserLeaving || !previous) return;
-    if (previous.depth < navigation.depth && closeTopLayer()) {
+    if (previous.depth < navigation.depth && (closeTopLayer() || recSelExit())) {
       // The back action was used by a modal. Restore this tab's history entry.
       saveNavigation(navigation, 'pushState');
       return;
@@ -4654,7 +4801,7 @@ function installNavigation() {
     showView(previous.view, previous.stat);
   });
   window.financeTrackerBack = () => {
-    if (backPending || closeTopLayer()) return true;
+    if (backPending || closeTopLayer() || recSelExit()) return true;
     if (navigation.depth <= 0) return false;
     backPending = setTimeout(() => { backPending = 0; }, 700);
     history.back();
