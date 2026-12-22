@@ -714,6 +714,23 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .splitrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
 .splitrow .hbtn:disabled{opacity:.35}
 .splitsum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:12px;font-size:calc(14px*var(--fz,1));background:var(--card2);border:1px solid var(--line)}
+.itembox{border:1px solid var(--line);border-radius:16px;padding:10px 10px 6px}
+.itembox #f-items{display:grid;gap:8px;margin-bottom:6px}
+.irow{border:1px solid var(--line);border-radius:14px;padding:8px;background:var(--card2)}
+.irow .itop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,108px) 40px;gap:6px;align-items:center;margin-bottom:6px}
+.irow .two{gap:6px}
+.irow input,.irow select{font-size:calc(15px*var(--fz,1));padding:9px 10px;min-height:44px}
+.irow select{padding-right:28px;background-position:right 4px center}
+.isum{display:flex;justify-content:space-between;gap:10px;font-size:calc(14px*var(--fz,1));color:var(--mut);padding:2px 4px 4px}
+.isum b{color:var(--txt)}
+.additem{border-style:dashed;margin:-2px 0 14px}
+.itemlist{border:1px solid var(--line);border-radius:14px;padding:2px 12px;margin:12px 0}
+.itemlist>b{display:block;padding:9px 0 7px}
+.itl{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.itl>div{min-width:0;overflow-wrap:anywhere}
+.itl small{display:block;color:var(--mut)}
+.itl b{flex:none}
+.itl.tot span{color:var(--mut)}
 .splitsum.left b:last-child{color:var(--orange)}.splitsum.over b:last-child{color:var(--red)}.splitsum.ok b:last-child{color:var(--green)}
 .split-badge{margin-right:4px}
 /* Records multi-select: press and hold a row, then tap rows to pick them */
@@ -1833,6 +1850,50 @@ const splitPartsOf = r => { const info = splitInfo(r); const parts = info ? spli
 const CARDPAY_ID = /^cp_([a-z0-9]+)_([xc])$/i;
 const cardPayInfo = r => { const m = CARDPAY_ID.exec(r?.id || ''); return m ? { group: m[1], side: m[2] } : null; };
 const cardPayParts = group => ['x', 'c'].map(k => DB.records.find(r => r.id === `cp_${group}_${k}`)).filter(Boolean);
+// Line items: an expense or income can list several items. They are kept in a Settings row
+// "items:<key>" whose value is a JSON array of { n: name, a: amount, c: categoryId, s: subCategoryId },
+// so the Records sheet needs no new column. The key is the record id, or "sp_<group>" for a split
+// payment. The record keeps the total. An item with no category uses the record's category and
+// sub category. Stats count each item under its own category (expandItems).
+const ITEMS_PREFIX = 'items:';
+const itemsKey = r => { const i = splitInfo(r); return ITEMS_PREFIX + (i ? 'sp_' + i.group : r.id); };
+function itemsOf(r) {
+  if (!r || (r.type !== 'expense' && r.type !== 'income') || cardPayInfo(r)) return [];
+  const v = (DB.settings || {})[itemsKey(r)]; if (!v) return [];
+  try {
+    const a = JSON.parse(v);
+    return Array.isArray(a) ? a.filter(x => x && typeof x === 'object').map(x => ({ n: String(x.n ?? ''), a: r2(num(x.a)), c: String(x.c || ''), s: String(x.s || '') })) : [];
+  } catch (e) { return []; }
+}
+// The category and sub category an item counts under.
+function itemCat(r, x) {
+  const c = x.c && catById(x.c);
+  if (!c || c.type !== r.type) return { categoryId: r.categoryId || '', subCategoryId: r.subCategoryId || '' };
+  const sc = x.s && subById(x.s);
+  return { categoryId: x.c, subCategoryId: sc && sc.categoryId === x.c ? x.s : '' };
+}
+// Saves a record's items under newKey (only with 2 or more items) and removes the row under
+// oldKey when the record's key changed or it has no items any more.
+function writeItems(oldKey, newKey, items) {
+  const keep = !!newKey && !!items && items.length > 1;
+  if (keep) setSetting(newKey, JSON.stringify(items.map(x => ({ n: x.n, a: x.a, c: x.c || '', s: x.c ? (x.s || '') : '' }))));
+  if (oldKey && (!keep || oldKey !== newKey) && DB.settings && Object.prototype.hasOwnProperty.call(DB.settings, oldKey)) del('Settings', oldKey);
+}
+const dropItems = r => writeItems(itemsKey(r), null, null);
+// For stats: a record with items becomes one entry per item, under the item's category. A split
+// part shares the items in proportion to its amount. _rec keeps the record's id.
+function expandItems(list) {
+  return list.flatMap(r => {
+    const its = itemsOf(r); if (its.length < 2) return [r];
+    const tot = its.reduce((t, x) => t + x.a, 0); if (!(tot > 0)) return [r];
+    const k = num(r.amount) / tot;
+    return its.map(x => ({ ...r, ...itemCat(r, x), item: x.n || r.item, qty: 1, unitAmount: x.a, amount: x.a * k, _rec: r.id }));
+  });
+}
+// How many records a stats list holds (item entries of one record count once).
+const recCount = list => new Set(list.map(r => r._rec || r.id)).size;
+const recsOnce = list => [...new Map(list.map(r => [r._rec || r.id, r._rec ? (DB.records.find(x => x.id === r._rec) || r) : r])).values()];
+const itemsAutoName = items => { const n = items.filter(x => String(x.n || '').trim()); return n.length ? String(n[0].n).trim() + (n.length > 1 ? ` + ${n.length - 1} more` : '') : 'Items'; };
 // Shows each split payment once, with its full amount, in place of its per-account parts.
 function collapseSplits(list) {
   const groups = new Map(), out = [];
@@ -1867,7 +1928,7 @@ function recRow(r) {
     cls = r.type === 'income' ? 'inc' : 'exp'; sign = r.type === 'income' ? '+' : '-';
   }
   const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" alt=""></div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
-  const badge = (cardPayInfo(r) ? '<span class="report-badge split-badge">Card payment</span>' : '') + (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
+  const nIt = itemsOf(r).length, badge = (nIt > 1 ? `<span class="report-badge split-badge">${nIt} items</span>` : '') + (cardPayInfo(r) ? '<span class="report-badge split-badge">Card payment</span>' : '') + (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
     + (excludedFromReport(r) && r.type !== 'transfer' && r.type !== 'adjust' ? '<span class="report-badge">Excluded from report</span>' : '');
   return `<div class="item coded${RSEL.on && RSEL.ids.has(r.id) ? ' sel' : ''}" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${esc(title)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div></div>`;
 }
@@ -2005,9 +2066,9 @@ function filteredRecords() {
     if (!inRange(r.date, rg)) return false;
     if (f.type.length && !f.type.includes(r.type)) return false;
     if (f.acc.length && !f.acc.includes(r.accountId) && !f.acc.includes(r.toAccountId)) return false;
-    if (f.cat.length && !f.cat.includes(r.categoryId)) return false;
+    if (f.cat.length && !f.cat.includes(r.categoryId) && !itemsOf(r).some(x => f.cat.includes(itemCat(r, x).categoryId))) return false;
     if (f.payee.length && !f.payee.includes(r.payee)) return false;
-    if (terms.length && !textHas([r.item, r.payee, r.note, catName(r), (subById(r.subCategoryId) || {}).name || '', r.accountId ? accN(r.accountId) : '', r.toAccountId ? accN(r.toAccountId) : '', r.type, String(r.amount), r.date, fmtD(r.date)].join(' '), terms)) return false;
+    if (terms.length && !textHas([r.item, ...itemsOf(r).map(x => x.n), r.payee, r.note, catName(r), (subById(r.subCategoryId) || {}).name || '', r.accountId ? accN(r.accountId) : '', r.toAccountId ? accN(r.toAccountId) : '', r.type, String(r.amount), r.date, fmtD(r.date)].join(' '), terms)) return false;
     return true;
   }));
 }
@@ -2131,7 +2192,7 @@ ACT.rseledit = () => {
   const units = recSelUnits(); if (!units.length) return toast('Nothing selected');
   const n = units.length, catGroup = (t, l) => `<optgroup label="${l}">${userCats(t).map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</optgroup>`;
   const d = sheet(`Edit ${n} record${n > 1 ? 's' : ''}`, `<p class="mut" style="margin:0 0 12px;font-size:calc(14px*var(--fz,1))">Only what you change is applied. Everything else stays as it is.</p>
-    <div class="two">${fld('Category', `<select id="b-cat"><option value="">Keep as is</option>${catGroup('expense', 'Expense')}${catGroup('income', 'Income')}</select>`)}${fld('Sub category', `<select id="b-sub" disabled><option value="">Keep as is</option></select>`)}</div><div class="bskip" id="b-cats" hidden></div>
+    <div class="two">${fld('Category', `<select id="b-cat"><option value="">Keep as is</option>${catGroup('expense', 'Expense')}${catGroup('income', 'Income')}</select>`)}${fld('Sub category', `<select id="b-sub" disabled><option value="">Keep as is</option></select>`)}</div><div class="bskip" id="b-cats" hidden></div><div class="bskip" id="b-cati" hidden></div>
     ${fld('Account', `<select id="b-acc"><option value="">Keep as is</option>${accOpts('')}</select>`)}<div class="bskip" id="b-accs" hidden></div>
     ${fld('Date', `<input type="date" id="b-date">`)}<div class="mut" style="margin:-6px 0 12px;font-size:calc(13px*var(--fz,1))">Leave empty to keep each record's date.</div>
     ${fld('Note', `<select id="b-nmode"><option value="">Keep as is</option><option value="replace">Replace with…</option><option value="add">Add to the end…</option><option value="clear">Clear notes</option></select>`)}
@@ -2140,10 +2201,14 @@ ACT.rseledit = () => {
   const catType = () => (catById($('#b-cat', d).value) || {}).type;
   const catFit = () => units.filter(u => batchCatRecs(u, catType()).length).length, accFit = units.filter(batchAccOk).length;
   const skipNote = (el, fit, why) => { el.hidden = fit >= n; el.textContent = `Applies to ${fit} of ${n}: ${why}`; };
+  // Records with items: a new category goes to the whole record, so the items' own categories are cleared.
+  const itemFit = () => units.filter(u => batchCatRecs(u, catType()).length && itemsOf(u.head).some(x => x.c)).length;
+  const itemNote = () => { const k = $('#b-cat', d).value ? itemFit() : 0, el = $('#b-cati', d); el.hidden = !k; el.textContent = `${k} itemized record${k > 1 ? 's' : ''}: the items' own categories are cleared, so every item uses the new category.`; };
   $('#b-cat', d).onchange = () => {
     const c = $('#b-cat', d).value, sub = $('#b-sub', d);
     sub.innerHTML = c ? subOpts(c, '') : '<option value="">Keep as is</option>'; sub.disabled = !c || !subsOf(c).length;
     if (c) skipNote($('#b-cats', d), catFit(), `only ${catType()} records can use it (not transfers, debt payments or a card's side of a card payment).`); else $('#b-cats', d).hidden = true;
+    itemNote();
   };
   $('#b-acc', d).onchange = () => { if ($('#b-acc', d).value) skipNote($('#b-accs', d), accFit, 'split payments, card payments, transfers and balance adjustments keep their accounts.'); else $('#b-accs', d).hidden = true; };
   $('#b-nmode', d).onchange = () => { $('#b-nwrap', d).hidden = !['replace', 'add'].includes($('#b-nmode', d).value); };
@@ -2153,6 +2218,7 @@ ACT.rseledit = () => {
     if ((nmode === 'replace' || nmode === 'add') && !note) return toast('Type the note');
     const type = catType(), cf = cat ? catFit() : 0, c = catById(cat), sc = subById(sub), lines = [];
     if (cat) lines.push(`Category → <b>${esc(c.name)}${sc ? ' › ' + esc(sc.name) : ''}</b> on ${cf} of ${n}`);
+    const itf = cat ? itemFit() : 0; if (itf) lines.push(`Item categories cleared on ${itf} itemized record${itf > 1 ? 's' : ''}`);
     if (acc) lines.push(`Account → <b>${esc(accById(acc).name)}</b> on ${accFit} of ${n}`);
     if (date) lines.push(`Date → <b>${fmtD(date)}</b> on all ${n}`);
     if (nmode) lines.push(nmode === 'clear' ? `Clear the note on all ${n}` : `${nmode === 'add' ? 'Add' : 'Set'} the note “${esc(note)}” on all ${n}`);
@@ -2163,6 +2229,7 @@ ACT.rseledit = () => {
       let changed = 0;
       units.forEach(u => {
         const catRecs = cat ? new Set(batchCatRecs(u, type).map(x => x.id)) : new Set();
+        if (catRecs.size) { const its = itemsOf(u.head); if (its.some(x => x.c)) { writeItems(itemsKey(u.head), itemsKey(u.head), its.map(x => ({ ...x, c: '', s: '' }))); changed++; } }
         u.recs.forEach(x => {
           const y = { ...x };
           if (catRecs.has(x.id)) { y.categoryId = cat; y.subCategoryId = sub || ''; }
@@ -2181,7 +2248,7 @@ ACT.rseldel = () => {
   const n = units.length, sp = units.filter(u => u.kind === 'split').length, cp = units.filter(u => u.kind === 'cp').length, dp = units.filter(u => u.kind !== 'cp' && u.recs.some(isDebtPayment)).length;
   const extra = [sp ? `${sp} split payment${sp > 1 ? 's' : ''} (every part)` : '', cp ? `${cp} card payment${cp > 1 ? 's' : ''} (both linked records)` : '', dp ? `${dp} debt payment${dp > 1 ? 's' : ''}, which go back onto their debts` : ''].filter(Boolean);
   confirmDlg(`Delete <b>${n}</b> record${n > 1 ? 's' : ''}?${extra.length ? ' This includes ' + extra.join(', ') + '.' : ''} Account balances will update.`, 'Delete', () => {
-    units.forEach(u => u.recs.forEach(x => { if (u.kind !== 'cp') adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); }));
+    units.forEach(u => { if (u.kind !== 'cp') dropItems(u.head); u.recs.forEach(x => { if (u.kind !== 'cp') adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); }); });
     recSelExit(false); render(); toast(`Deleted ${n} record${n > 1 ? 's' : ''}`);
   });
 };
@@ -3388,6 +3455,7 @@ function duplicateRecord(r) {
     amount: head.type === 'expense' ? '' : (num(head.amount) || ''), payee: head.payee || '', note: head.note || '', toAccountId: live(head.toAccountId), date: today() };
   if (reportFlagged(head)) copy.excludeFromReport = true;
   if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
+  const its = itemsOf(head); if (its.length > 1) copy.items = its.map(x => ({ ...x }));
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
 // Duplicate asks whether to copy the record as a new record or as a planned payment.
@@ -3415,12 +3483,14 @@ function duplicateToPlanned(r) {
   const live = id => { const a = accById(id); return a && !a.archived ? id : ''; };
   const cat = catById(head.categoryId), catOk = !tr && cat && cat.type === head.type;
   const to = tr ? live(head.toAccountId) : '';
+  // Planned payments have no item rows, so the items are listed in the note.
+  const its = itemsOf(head), itNote = its.length > 1 ? 'Items: ' + its.map(x => `${x.n} ${fmt(x.a)}`).join(', ') : '';
   planSheet(null, {
     type: tr ? 'transfer' : head.type === 'income' ? 'income' : 'expense',
     name: tr ? (to ? 'Transfer to ' + accById(to).name : 'Transfer') : (head.item || head.payee || ''),
     accountId: live(head.accountId) || defaultAccount(), toAccountId: to,
     categoryId: catOk ? head.categoryId : '', subCategoryId: catOk ? (head.subCategoryId || '') : '',
-    amount: split ? '' : (num(head.amount) || ''), payee: tr ? '' : (head.payee || ''), note: head.note || '',
+    amount: split ? '' : (num(head.amount) || ''), payee: tr ? '' : (head.payee || ''), note: [head.note || '', itNote].filter(Boolean).join('\n'),
     split: split ? parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) || '' })) : null,
     fromItem: tr ? 'Transfer' : (head.item || 'record'), fromDate: head.date
   });
@@ -3488,6 +3558,9 @@ function openRecord(o = {}) {
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
   if (!ex && o.copy) Object.assign(F, o.copy);
+  { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; }
+  // A name made from the items ("Milk + 2 more") stays automatic, so it follows later item changes.
+  if (F.items && F.type === 'expense' && String(F.item || '').trim() === itemsAutoName(F.items)) F.item = '';
   const copied = !ex && o.copy;
   if (!(copied && o.copy.splitOn)) {
     F.splitOn = parts.length > 1;
@@ -3511,10 +3584,10 @@ function renderForm() {
   if (t === 'expense') {
     const canSplit = !F.debtId && activeAccounts().length > 1;
     h = (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1))
-      + `<div class="fld"><span>Item name <i>*</i></span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="What did you buy?" autocomplete="off"><div class="sug"></div></div></div>`
+      + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? esc(itemsAutoName(F.items)) : 'What did you buy?'}" autocomplete="off"><div class="sug"></div></div></div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
-      + `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`
-      + fld('Total amount (auto)', `<input type="text" id="f-total" readonly>`)
+      + (F.items ? itemsField() : `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
+      + fld(F.items ? 'Total amount (sum of items)' : 'Total amount (auto)', `<input type="text" id="f-total" readonly>`) + itemAddBtn()
       + `<div class="fld"><span>Payee <i>*</i></span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" placeholder="Store, person or company" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`)
       + `<div class="fld"><span>Expiry date (optional)</span><div class="row"><input type="date" id="f-exp" value="${esc(F.expiryDate || '')}"><button type="button" class="btn sm" style="flex:none" data-act="expclear">Clear</button></div><small style="display:block;margin-top:5px">You will get a reminder on the Home screen 30 days before.</small></div>`
@@ -3523,7 +3596,7 @@ function renderForm() {
   } else if (t === 'income') {
     h = fld('Deposit to account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
       + `<div class="two">${fld('Source name', `<select id="f-cat">${catOpts('income', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
-      + fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)
+      + (F.items ? itemsField() + fld('Amount (sum of items)', `<input type="text" id="f-total" readonly>`) : fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)) + itemAddBtn()
       + `<div class="fld"><span>Received from (optional)</span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   } else {
@@ -3545,7 +3618,45 @@ function splitField() {
     <button type="button" class="btn sm" data-act="splitadd" ${F.split.length >= activeAccounts().length ? 'disabled' : ''}>${ic('plus', 18)}Add account</button>
     <div class="splitsum" id="f-splitsum" role="status" aria-live="polite"></div></div>`;
 }
-const formTotal = () => F.type === 'expense' ? r2(num(F.qty) * num(F.unit)) : num(F.amount);
+const formTotal = () => F.items && F.type !== 'transfer' ? r2(F.items.reduce((t, x) => t + num(x.a), 0)) : F.type === 'expense' ? r2(num(F.qty) * num(F.unit)) : num(F.amount);
+// The item rows of the record form (F.items). The total is their sum and can't be typed.
+function itemsField() {
+  const t = F.type === 'income' ? 'income' : 'expense';
+  const rows = F.items.map((x, i) => {
+    const cats = '<option value="">Same as record</option>' + userCats(t).map(c => `<option value="${esc(c.id)}" ${c.id === x.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+    const subs = x.c ? subOpts(x.c, x.s) : '<option value="">Same as record</option>';
+    return `<div class="irow"><div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><input type="number" data-item="a" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.a)}" aria-label="Item ${i + 1} amount"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
+  }).join('');
+  return `<div class="fld itembox"><span>Items <i>*</i></span><div id="f-items">${rows}</div><div class="isum"><span>${F.items.length} items</span><span>Total <b id="f-itot"></b></span></div></div>`;
+}
+const itemAddBtn = () => `<button type="button" class="btn full additem" data-act="itemadd">${ic('plus', 18)}Add item</button>`;
+// Add item: the first time, what is already typed becomes item 1 and an empty item 2 is added.
+ACT.itemadd = () => {
+  if (!F.items) {
+    const first = F.type === 'expense' ? { n: String(F.item || '').trim(), a: r2(num(F.qty) * num(F.unit)) || '', c: '', s: '' } : { n: '', a: num(F.amount) || '', c: '', s: '' };
+    F.items = [first, { n: '', a: '', c: '', s: '' }];
+    if (F.type === 'expense') F.item = '';
+  } else F.items.push({ n: '', a: '', c: '', s: '' });
+  renderForm();
+};
+// Removing items down to one turns item mode off: that item goes back into the normal fields.
+ACT.itemdel = t => {
+  if (!F.items) return;
+  F.items.splice(+t.dataset.i, 1);
+  if (F.items.length < 2) {
+    const x = F.items[0] || { n: '', a: '' };
+    if (F.type === 'expense') { F.item = String(F.item || '').trim() || x.n; F.qty = 1; F.unit = x.a; } else F.amount = x.a;
+    F.items = null; toast('Back to a single amount');
+  }
+  renderForm();
+};
+// Checks the item rows before saving: each needs a name and an amount. Returns null if one is missing.
+function cleanItems() {
+  const its = F.items.map(x => ({ n: String(x.n || '').trim(), a: r2(num(x.a)), c: x.c || '', s: x.c ? (x.s || '') : '' }));
+  const bad = its.findIndex(x => !x.n || !(x.a > 0));
+  if (bad >= 0) { toast(!its[bad].n ? `Enter a name for item ${bad + 1}` : `Enter an amount for item ${bad + 1}`); return null; }
+  return its;
+}
 const splitLeft = () => r2(formTotal() - F.split.reduce((t, x) => t + num(x.amount), 0));
 function updSplit() {
   const el = g('f-splitsum'); if (!el) return;
@@ -3567,8 +3678,9 @@ function refreshCats() {
   if (s) s.innerHTML = subOpts(F.categoryId, F.subCategoryId, true);
 }
 function updTotal() {
-  let t;
-  if (F.type === 'expense') { t = r2(num(F.qty) * num(F.unit)); const e = g('f-total'); if (e) e.value = t ? fmt(t) : ''; } else t = num(F.amount);
+  const t = formTotal(), e = g('f-total'); if (e) e.value = t ? fmt(t) : '';
+  const it = g('f-itot'); if (it) it.textContent = fmt(t);
+  const nm = g('f-item'); if (nm && F.items) nm.placeholder = itemsAutoName(F.items);
   $('#rnum', FL).textContent = t ? nf(t) : '0';
   updSplit();
 }
@@ -3597,6 +3709,24 @@ function bindForm() {
     rows.addEventListener('input', read); rows.addEventListener('change', read);
     rows.querySelectorAll('select').forEach(el => { el.style.borderLeft = '6px solid ' + accColor(el.value); });
   }
+  const ib = g('f-items');
+  if (ib) {
+    const readItem = e => {
+      const el = e.target.closest('[data-item]'); if (!el) return;
+      const x = F.items[+el.dataset.i]; if (!x) return;
+      const k = el.dataset.item;
+      if (k === 'c') {
+        if (e.type !== 'change' || x.c === el.value) return;
+        x.c = el.value; x.s = '';
+        const sub = ib.querySelector(`[data-item="s"][data-i="${el.dataset.i}"]`);
+        sub.innerHTML = x.c ? subOpts(x.c, '') : '<option value="">Same as record</option>'; sub.disabled = !(x.c && subsOf(x.c).length);
+        return;
+      }
+      if (k === 's') { x.s = el.value; return; }
+      x[k] = el.value; updTotal();
+    };
+    ib.addEventListener('input', readItem); ib.addEventListener('change', readItem);
+  }
   const bindReport = () => { const rf = g('f-report-exclusion'); if (rf) rf.addEventListener('change', () => { F.excludeFromReport = rf.checked; }); };
   bindReport();
   if (F.type === 'income') g('f-acc')?.addEventListener('change', e => { F.accountId = e.target.value; const box = FL.querySelector('.report-exclusion'); if (box) { box.outerHTML = reportExclusionField(F); bindReport(); } });
@@ -3614,7 +3744,7 @@ function bindForm() {
   if (it) attachSuggest(it, itemSug, p => {
     const l = p.e.last; F.item = p.e.name; it.value = F.item;
     if (!F.categoryId && l.categoryId && catById(l.categoryId)) { F.categoryId = l.categoryId; F.subCategoryId = l.subCategoryId || ''; refreshCats(); }
-    if (!num(F.unit)) { F.unit = l.unitAmount; g('f-unit').value = F.unit; }
+    if (!F.items && !num(F.unit)) { F.unit = l.unitAmount; g('f-unit').value = F.unit; }
     if (!F.payee && l.payee) { F.payee = l.payee; g('f-payee').value = F.payee; }
     updTotal();
   });
@@ -3624,27 +3754,32 @@ function bindForm() {
 function showPrev() { const w = g('f-imgwrap'); if (w) w.innerHTML = F.image ? `<div class="imgprev"><img src="${esc(F.image)}" alt=""><button type="button" data-act="rmimg">${ic('close', 18)}</button></div>` : ''; }
 ACT.rmimg = () => { F.image = ''; showPrev(); };
 ACT.expclear = () => { F.expiryDate = ''; const e = g('f-exp'); if (e) e.value = ''; };
-ACT.rtype = t => { F.type = t.dataset.t; if (F.type === 'transfer' && (!F.toAccountId || F.toAccountId === F.accountId)) F.toAccountId = (activeAccounts().find(a => a.id !== F.accountId) || {}).id || ''; if (F.type !== 'transfer') { if (F.categoryId && (catById(F.categoryId) || {}).type !== F.type) { F.categoryId = ''; F.subCategoryId = ''; } } renderForm(); };
+ACT.rtype = t => { if (F.items && F.type !== t.dataset.t) F.items.forEach(x => { x.c = ''; x.s = ''; }); F.type = t.dataset.t; if (F.type === 'transfer' && (!F.toAccountId || F.toAccountId === F.accountId)) F.toAccountId = (activeAccounts().find(a => a.id !== F.accountId) || {}).id || ''; if (F.type !== 'transfer') { if (F.categoryId && (catById(F.categoryId) || {}).type !== F.type) { F.categoryId = ''; F.subCategoryId = ''; } } renderForm(); };
 ACT.qtytoggle = t => { t.parentElement.querySelector('.sug').classList.toggle('on'); };
 ACT.qtypick = t => { F.qty = t.dataset.n; g('f-qty').value = F.qty; t.parentElement.classList.remove('on'); updTotal(); };
 ACT.rsave = () => {
   const t = F.type, bad = m => { toast(m); return false; };
   if (!F.accountId && !(F.debtId && t !== 'transfer')) return bad('Select an account');
   let rec = { id: F.id || uid(), date: F.date || today(), type: t, accountId: F.accountId, toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unitAmount: 0, amount: 0, payee: (F.payee || '').trim(), note: (F.note || '').trim(), image: F.image || '', plannedId: F.plannedId || '', debtId: F.debtId || '', createdAt: F.createdAt || new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
+  let its = null;
+  if (t !== 'transfer' && F.items) { its = cleanItems(); if (!its) return false; }
+  const itTotal = its ? r2(its.reduce((a, x) => a + x.a, 0)) : 0;
   if (t === 'expense') {
-    if (!F.item.trim()) return bad('Enter the item name');
+    if (!its && !F.item.trim()) return bad('Enter the item name');
     if (!F.categoryId) return bad('Select a category');
-    if (!(num(F.qty) > 0)) return bad('Enter a valid quantity');
-    if (!(num(F.unit) > 0)) return bad('Enter the amount per piece');
+    if (!its && !(num(F.qty) > 0)) return bad('Enter a valid quantity');
+    if (!its && !(num(F.unit) > 0)) return bad('Enter the amount per piece');
     if (!rec.payee) return bad('Enter the payee');
-    Object.assign(rec, { item: F.item.trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', qty: num(F.qty), unitAmount: num(F.unit), amount: r2(num(F.qty) * num(F.unit)) });
+    if (its) Object.assign(rec, { item: F.item.trim() || itemsAutoName(its), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', qty: 1, unitAmount: itTotal, amount: itTotal });
+    else Object.assign(rec, { item: F.item.trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', qty: num(F.qty), unitAmount: num(F.unit), amount: r2(num(F.qty) * num(F.unit)) });
 
     const ed = (F.expiryDate || '').trim(), keep = ed && ed === (F.origExpiry || '');
     Object.assign(rec, { expiryDate: ed, expiryStatus: keep ? (F.expiryStatus || '') : '', remindOn: keep ? (F.remindOn || '') : '' });
   } else if (t === 'income') {
     if (!F.categoryId) return bad('Select the income source');
-    if (!(num(F.amount) > 0)) return bad('Enter the amount');
-    Object.assign(rec, { item: catName({ categoryId: F.categoryId }), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', unitAmount: num(F.amount), amount: num(F.amount) });
+    const amt = its ? itTotal : num(F.amount);
+    if (!(amt > 0)) return bad('Enter the amount');
+    Object.assign(rec, { item: catName({ categoryId: F.categoryId }), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', unitAmount: amt, amount: amt });
   } else {
     if (!F.toAccountId) return bad('Select the destination account');
     if (F.toAccountId === F.accountId) return bad('Choose two different accounts');
@@ -3657,7 +3792,7 @@ ACT.rsave = () => {
     if (!canSetReportExclusion()) return bad(reportExclusionUpgrade);
     rec.excludeFromReport = reportFlagged(F);
   } else if (current && reportFlagged(current)) rec.excludeFromReport = true;
-  if (t === 'expense' && F.splitOn && !F.debtId) return saveSplit(rec);
+  if (t === 'expense' && F.splitOn && !F.debtId) return saveSplit(rec, its);
   if (current && isDebtPayment(current)) adjustDebtPaid(current, num(rec.amount) - num(current.amount));
   const wasSplit = F.edit && splitInfo({ id: F.id });
   if (wasSplit) {
@@ -3666,10 +3801,11 @@ ACT.rsave = () => {
     splitParts(wasSplit.group).forEach(r => del('Records', r.id));
     moveReceipt(F.id, rec.id);
   }
+  writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its);
   up('Records', rec); closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
 };
 // Saves a split payment as one record per account. The amounts must add up to the exact total.
-function saveSplit(rec) {
+function saveSplit(rec, its) {
   const total = rec.amount, parts = F.split.map(x => ({ accountId: x.accountId, amount: r2(num(x.amount)) }));
   if (parts.length < 2) return toast('Add a second account, or turn off Split payment');
   if (parts.some(x => !accById(x.accountId))) return toast('Select an account for each part');
@@ -3686,6 +3822,7 @@ function saveSplit(rec) {
     ...(i ? { image: '', expiryDate: '', expiryStatus: '', remindOn: '' } : {}) }));
   before.filter(r => !ids.includes(r.id)).forEach(r => del('Records', r.id));
   if (F.edit && !info) moveReceipt(F.id, ids[0]);
+  writeItems(F.edit ? itemsKey({ id: F.id }) : null, ITEMS_PREFIX + 'sp_' + group, its);
   closeLayer(FL); toast(F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`); render();
 }
 
@@ -3715,6 +3852,15 @@ function adjustDebtPaid(r, delta) {
     up('Debts', { ...d, paid: next, status: next >= num(d.amount) - 0.004 ? 'settled' : 'open' });
   });
 }
+// The item list in a record's details. An item's category shows only when it differs from the record's.
+function itemsBlock(r, its) {
+  if (its.length < 2) return '';
+  const tot = r2(its.reduce((t, x) => t + x.a, 0));
+  return `<div class="itemlist"><b>Items · ${its.length}</b>${its.map(x => {
+    const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId);
+    return `<div class="itl"><div>${esc(x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><b>${fmt(x.a)}</b></div>`;
+  }).join('')}<div class="itl tot"><span>Total</span><b>${fmt(tot)}</b></div></div>`;
+}
 function recDetail(id) {
   const found = DB.records.find(x => x.id === id); if (!found) return;
   const parts = splitPartsOf(found), r = parts[0], split = parts.length > 1;
@@ -3733,13 +3879,14 @@ function recDetail(id) {
   if (r.type === 'transfer') add('To', accTag(r.toAccountId));
   if (cp && cp.side === 'x' && cpC) add('Paid to card', accTag(cpC.accountId));
   if (cp && cp.side === 'c' && cpX) add('Paid from', accTag(cpX.accountId));
-  if (r.type === 'expense' && !cp) add('Quantity', `${r.qty} × ${fmt(r.unitAmount)}`);
+  const its = itemsOf(r);
+  if (r.type === 'expense' && !cp && its.length < 2) add('Quantity', `${r.qty} × ${fmt(r.unitAmount)}`);
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
   add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', nl2br(r.note));
   // A card payment's receipt is on its expense record; both sides show it.
   const pic = cp ? (cpX?.image || '') : r.image;
   const body = `${pic ? `<img src="${esc(pic)}" data-act="imgview" data-src="${esc(pic)}" style="width:100%;max-height:300px;object-fit:${cp ? 'contain;background:#000' : 'cover'};border-radius:14px;margin-bottom:12px" alt="${cp ? 'Receipt' : ''}">` : ''}
-   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
+   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${itemsBlock(r, its)}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
   const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn" id="rd-dup">${ic('copy', 18)}Duplicate</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
   const saveReport = $('#rd-save-report', d);
@@ -3756,6 +3903,7 @@ function recDetail(id) {
     cpParts.forEach(x => del('Records', x.id)); render(); toast('Card payment deleted');
   }); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts? Each account's balance will update.` : isDebtPayment(r) ? `Delete this payment? ${fmt(num(r.amount))} goes back onto your debt ${debtOf(r).direction === 'owe' ? 'to' : 'from'} <b>${esc(debtOf(r).person)}</b>, and account balances will update.` : 'Delete this record? Account balances will update.', 'Delete', () => {
     const payment = isDebtPayment(r);
+    dropItems(r);
     parts.forEach(x => { adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); });
     render(); toast(payment ? 'Payment deleted · debt updated' : 'Deleted');
   }); };
@@ -4083,7 +4231,8 @@ function templateSheet(id, seed) {
 ACT.tplnew = () => templateSheet(null);
 ACT.tpledit = t => templateSheet(t.dataset.id);
 ACT.tplsave = () => {
-  const seed = { type: F.type, name: F.type === 'expense' ? F.item : (F.type === 'income' ? catName({ categoryId: F.categoryId }).replace('Uncategorized', '') : ''), accountId: F.accountId, toAccountId: F.toAccountId, item: F.item, categoryId: F.categoryId, subCategoryId: F.subCategoryId, qty: F.qty, amount: F.type === 'expense' ? F.unit : F.amount, payee: F.payee, note: F.note };
+  const itName = F.items ? itemsAutoName(F.items) : '';
+  const seed = { type: F.type, name: F.type === 'expense' ? (F.item || itName) : (F.type === 'income' ? catName({ categoryId: F.categoryId }).replace('Uncategorized', '') : ''), accountId: F.accountId, toAccountId: F.toAccountId, item: F.item || itName, categoryId: F.categoryId, subCategoryId: F.subCategoryId, qty: F.items ? 1 : F.qty, amount: F.items ? formTotal() : F.type === 'expense' ? F.unit : F.amount, payee: F.payee, note: F.note };
   templateSheet(null, seed);
 };
 ACT.tplopen = () => {
@@ -4095,7 +4244,7 @@ ACT.tplopen = () => {
 ACT.tplpick = t => { applyTemplate(t.dataset.id); closeLayer(t.closest('.layer')); };
 function applyTemplate(id) {
   const t = DB.templates.find(x => x.id === id); if (!t || !F) return;
-  F.type = t.type;
+  F.type = t.type; F.items = null;
   if (t.accountId && accById(t.accountId) && !accById(t.accountId).archived) F.accountId = t.accountId;
   F.categoryId = t.categoryId && catById(t.categoryId) ? t.categoryId : ''; F.subCategoryId = F.categoryId && t.subCategoryId && subById(t.subCategoryId) ? t.subCategoryId : '';
   F.note = t.note || ''; F.payee = t.payee || '';
@@ -4246,8 +4395,8 @@ ACT.sample = () => {
   ensureColors(); UI.bannerOff = true; processPlanned(); render(); toast('Sample data loaded');
 };
 
-const statRecs = (rg, kind) => DB.records.filter(r => (r.type === 'expense' || r.type === 'income') &&
-  !r.debtId && !excludedFromReport(r) && inRange(r.date, rg) && (!kind || r.type === kind));
+const statRecs = (rg, kind) => expandItems(DB.records.filter(r => (r.type === 'expense' || r.type === 'income') &&
+  !r.debtId && !excludedFromReport(r) && inRange(r.date, rg) && (!kind || r.type === kind)));
 const sumAmt = a => a.reduce((s, r) => s + num(r.amount), 0);
 const empty = m => `<div class="empty">${m}</div>`;
 const kpi = (l, v, cls = '') => `<div class="kpi"><span class="lbl">${l}</span><b class="${cls}">${v}</b></div>`;
@@ -4389,7 +4538,7 @@ function sReports() {
   if (!recs.length) return empty('No reportable records in this period.');
   const ds = recs.map(r => r.date).sort(), from = rg.from || ds[0], to = (rg.to && rg.to < today()) ? rg.to : (rg.to ? today() : today()), days = Math.max(1, daysBetween(from, to < from ? from : to) + 1);
   const big = ex.slice().sort((a, b) => num(b.amount) - num(a.amount))[0];
-  return `<div class="kpis">${kpi('Income', fmt(inc), 'pos')}${kpi('Expenses', fmt(exp), 'neg')}${kpi('Net', fmt(inc - exp), inc - exp >= 0 ? 'pos' : 'neg')}${kpi('Avg / day spent', fmt(exp / days), 'neg')}${kpi('Transactions', recs.length)}${kpi('Largest expense', big ? fmt(big.amount) : '–', 'neg')}</div>
+  return `<div class="kpis">${kpi('Income', fmt(inc), 'pos')}${kpi('Expenses', fmt(exp), 'neg')}${kpi('Net', fmt(inc - exp), inc - exp >= 0 ? 'pos' : 'neg')}${kpi('Avg / day spent', fmt(exp / days), 'neg')}${kpi('Transactions', recCount(recs))}${kpi('Largest expense', big ? fmt(big.amount) : '–', 'neg')}</div>
   ${big ? `<div class="card"><small>Largest expense</small><br><b>${esc(big.item)}</b> · ${fmtD(big.date)}${big.payee ? ' · ' + esc(big.payee) : ''}</div>` : ''}
   <div class="card"><h3>Top categories</h3>${barRows(groupSum(ex, r => catName(r)).slice(0, 5), exp, i => PALETTE[i])}</div>
   <div class="card"><h3>Top payees</h3>${barRows(groupSum(ex.filter(r => r.payee), r => r.payee).slice(0, 5), exp)}</div>
@@ -4399,7 +4548,7 @@ function sReports() {
 }
 ACT.csv = () => {
   const rg = periodRange(UI.periods.stats), rows = [['Date', 'Type', 'Account', 'To account', 'Item', 'Quantity', 'Amount per piece', 'Total', 'Category', 'Sub category', 'Payee', 'Note', 'Expiry date', 'Expiry status']];
-  sortRecs(DB.records.filter(r => !excludedFromReport(r) && inRange(r.date, rg))).forEach(r => rows.push([r.date, r.type, accN(r.accountId), r.toAccountId ? accN(r.toAccountId) : '', r.item, r.qty, r.unitAmount, r.amount, catName(r), (subById(r.subCategoryId) || {}).name || '', r.payee, r.note, r.expiryDate || '', EXP_LABEL[r.expiryStatus] || '']));
+  sortRecs(expandItems(DB.records.filter(r => !excludedFromReport(r) && inRange(r.date, rg)))).forEach(r => rows.push([r.date, r.type, accN(r.accountId), r.toAccountId ? accN(r.toAccountId) : '', r.item, r.qty, r.unitAmount, r2(num(r.amount)), catName(r), (subById(r.subCategoryId) || {}).name || '', r.payee, r.note, r.expiryDate || '', EXP_LABEL[r.expiryStatus] || '']));
   const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv' })); a.download = `records-${today()}.csv`; a.click();
 };
@@ -4440,8 +4589,9 @@ function sBreakdown() {
   const total = sumAmt(f), key = { category: r => catName(r), payee: r => r.payee || '(no payee)', item: r => r.item.trim() || '(no name)' }[bd.group];
   const rows = groupSum(f, key), subs = bd.cat.flatMap(c => subsOf(c)), kinds = bdKinds();
   const incTotal = sumAmt(f.filter(r => r.type === 'income')), expTotal = sumAmt(f.filter(r => r.type === 'expense'));
-  const kpiRow = bdBoth() ? kpi('Income', fmt(incTotal), 'pos') + kpi('Expenses', fmt(expTotal), 'neg') + kpi('Records', f.length)
-    : kpi('Total', fmt(total), kinds[0] === 'income' ? 'pos' : 'neg') + kpi('Records', f.length) + kpi('Average', fmt(f.length ? total / f.length : 0));
+  const once = recsOnce(f), nRec = once.length;
+  const kpiRow = bdBoth() ? kpi('Income', fmt(incTotal), 'pos') + kpi('Expenses', fmt(expTotal), 'neg') + kpi('Records', nRec)
+    : kpi('Total', fmt(total), kinds[0] === 'income' ? 'pos' : 'neg') + kpi('Records', nRec) + kpi('Average', fmt(nRec ? total / nRec : 0));
   return `<div class="pad"><div class="seg" role="group" aria-label="Show">${BD_KINDS.map(([k, l]) => `<button class="${kinds.includes(k) ? 'on' : ''}" aria-pressed="${kinds.includes(k)}" data-act="bdkind" data-k="${k}">${kinds.includes(k) ? ic('check', 16) : ''}${l}</button>`).join('')}</div></div>
   <div class="filters">${msel('bd.cat', 'All categories', kinds.flatMap(k => userCats(k)).map(c => [c.id, c.name]))}
    ${msel('bd.payee', 'All payees', payees.map(p => [p, p]))}
@@ -4450,7 +4600,7 @@ function sBreakdown() {
   <div class="pad" style="margin-top:12px"><div class="seg">${[['category', 'By category'], ['payee', 'By payee'], ['item', 'By item']].map(([k, l]) => `<button class="${bd.group === k ? 'on' : ''}" data-act="bdgroup" data-g="${k}">${l}</button>`).join('')}</div></div>
   <div class="kpis" style="margin-top:12px">${kpiRow}</div>
   <div class="card">${rows.length ? barRows(rows.slice(0, 25), total, i => PALETTE[i % 10]) : empty('No matching records.')}</div>
-  <div class="card"><h3>Records</h3>${f.length ? sortRecs(f.slice()).slice(0, 60).map(recRow).join('') + (f.length > 60 ? `<small>Showing 60 of ${f.length}. Use Records & search for the full list.</small>` : '') : empty('Nothing to show.')}</div>`;
+  <div class="card"><h3>Records</h3>${nRec ? sortRecs(once.slice()).slice(0, 60).map(recRow).join('') + (nRec > 60 ? `<small>Showing 60 of ${nRec}. Use Records & search for the full list.</small>` : '') : empty('Nothing to show.')}</div>`;
 }
 ACT.bdkind = t => {
   const k = t.dataset.k, kinds = bdKinds();
@@ -4556,8 +4706,8 @@ async function summaryImage() {
   if (!recs.length) { txt('No records for this selection.', W / 2, y + 120, 34, 400, col.mut, 'center'); y += 220; }
   else if (isBd) {
     const total = sumAmt(recs), key = { category: r => catName(r), payee: r => r.payee || '(no payee)', item: r => r.item.trim() || '(no name)' }[bd.group];
-    if (bdBoth()) kpis([['Income', fmt(sumAmt(recs.filter(r => r.type === 'income'))), col.green], ['Expenses', fmt(sumAmt(recs.filter(r => r.type === 'expense'))), col.red], ['Records', String(recs.length)]]);
-    else kpis([['Total', fmt(total), bdKinds()[0] === 'income' ? col.green : col.txt], ['Records', String(recs.length)], ['Average', fmt(total / recs.length)]]);
+    if (bdBoth()) kpis([['Income', fmt(sumAmt(recs.filter(r => r.type === 'income'))), col.green], ['Expenses', fmt(sumAmt(recs.filter(r => r.type === 'expense'))), col.red], ['Records', String(recCount(recs))]]);
+    else kpis([['Total', fmt(total), bdKinds()[0] === 'income' ? col.green : col.txt], ['Records', String(recCount(recs))], ['Average', fmt(total / recCount(recs))]]);
     section({ category: 'By category', payee: 'By payee', item: 'By item' }[bd.group]); barList(groupSum(recs, key).slice(0, 14), total, i => PALETTE[i % 10]);
   } else {
     const inc = sumAmt(recs.filter(r => r.type === 'income')), ex = recs.filter(r => r.type === 'expense'), exp = sumAmt(ex);
