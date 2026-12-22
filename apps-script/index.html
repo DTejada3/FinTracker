@@ -716,6 +716,16 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .splitsum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:12px;font-size:calc(14px*var(--fz,1));background:var(--card2);border:1px solid var(--line)}
 .splitsum.left b:last-child{color:var(--orange)}.splitsum.over b:last-child{color:var(--red)}.splitsum.ok b:last-child{color:var(--green)}
 .split-badge{margin-right:4px}
+/* Duplicate as… choice, and the planned payment copied from a record */
+.dupopt{display:flex;gap:14px;align-items:center;width:100%;text-align:left;padding:14px;margin:0 0 10px;border-radius:16px;background:var(--card2);border:1px solid var(--line);font-size:calc(16px*var(--fz,1))}
+.dupopt small{display:block;color:var(--mut);font-size:calc(13.5px*var(--fz,1));margin-top:2px}
+.dupopt .ic{color:var(--blue)}
+.plan-from{padding:10px 12px;margin:0 0 12px;border-radius:12px;font-size:calc(14px*var(--fz,1));background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.35)}
+.plan-when{padding:12px 12px 0;margin:0 0 14px;border-radius:14px;border:1px solid var(--line);background:var(--card2)}
+.plan-when>b{display:block;margin:0 0 8px;font-size:calc(15px*var(--fz,1));font-weight:600}
+.plan-split{padding:12px;margin:0 0 14px;border-radius:14px;border:1px solid var(--line)}
+.plan-split>b{display:block;margin:0 0 8px;font-size:calc(15px*var(--fz,1));font-weight:600}
+.plan-split .splitrow{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);margin-bottom:8px}
 
 /* Toggle switches: every checkbox in the app is drawn as an on/off switch. */
 :root{--switch-off:#CBD5E1}
@@ -3233,6 +3243,41 @@ function duplicateRecord(r) {
   if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
+// Duplicate asks whether to copy the record as a new record or as a planned payment.
+// A card payment has only one kind of copy, so it opens Make a payment straight away.
+function duplicateChoice(r) {
+  if (cardPayInfo(r)) return duplicateRecord(r);
+  const d = sheet('Duplicate as…', `<button type="button" class="dupopt" id="dup-rec">${ic('copy', 24)}<div>Regular transaction<small>A new record dated today. It changes your balances once you save it.</small></div></button>
+    <button type="button" class="dupopt" id="dup-plan">${ic('clock', 24)}<div>Planned payment<small>Set a due date and repeat. Balances change only when it is paid.</small></div></button>`,
+    `<button class="btn" data-act="lclose">Cancel</button>`);
+  $('#dup-rec', d).onclick = () => { closeLayer(d); duplicateRecord(r); };
+  $('#dup-plan', d).onclick = () => { closeLayer(d); duplicateToPlanned(r); };
+}
+// The first due date of a planned payment copied from a record: the record's date moved on by
+// whole cycles until it is today or later (at least one cycle). "Does not repeat" starts today.
+function planNextCycle(from, repeat, customDays) {
+  if (!from || repeat === 'once' || !REPEATS[repeat]) return today();
+  let p = { startDate: from, nextDue: from, repeat, customDays }, g = 0;
+  do { const nx = nextOccurrence(p); if (!nx) return today(); p = { ...p, nextDue: nx }; } while (p.nextDue < today() && g++ < 2000);
+  return p.nextDue;
+}
+// Opens a new planned payment filled in from a record. A split record keeps each account's
+// share and saves as one planned payment per account. Nothing changes a balance until paid.
+function duplicateToPlanned(r) {
+  const parts = splitPartsOf(r), head = parts[0], split = parts.length > 1, tr = head.type === 'transfer';
+  const live = id => { const a = accById(id); return a && !a.archived ? id : ''; };
+  const cat = catById(head.categoryId), catOk = !tr && cat && cat.type === head.type;
+  const to = tr ? live(head.toAccountId) : '';
+  planSheet(null, {
+    type: tr ? 'transfer' : head.type === 'income' ? 'income' : 'expense',
+    name: tr ? (to ? 'Transfer to ' + accById(to).name : 'Transfer') : (head.item || head.payee || ''),
+    accountId: live(head.accountId) || defaultAccount(), toAccountId: to,
+    categoryId: catOk ? head.categoryId : '', subCategoryId: catOk ? (head.subCategoryId || '') : '',
+    amount: split ? '' : (num(head.amount) || ''), payee: tr ? '' : (head.payee || ''), note: head.note || '',
+    split: split ? parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) || '' })) : null,
+    fromItem: tr ? 'Transfer' : (head.item || 'record'), fromDate: head.date
+  });
+}
 // The "Make a payment" sheet for a credit card. With a group it edits that payment's two records.
 function cardPaySheet(cardId, group, copy) {
   const old = group ? cardPayParts(group) : [];
@@ -3568,7 +3613,7 @@ function recDetail(id) {
     render(); toast(payment ? 'Payment deleted · debt updated' : 'Deleted');
   }); };
   const e = $('#rd-edit', d); if (e) e.onclick = () => { closeLayer(d); openRecord({ id: r.id }); };
-  const dup = $('#rd-dup', d); if (dup) dup.onclick = () => { closeLayer(d); duplicateRecord(r); };
+  const dup = $('#rd-dup', d); if (dup) dup.onclick = () => { closeLayer(d); duplicateChoice(r); };
 }
 
 function accountSheet(id) {
@@ -3686,47 +3731,64 @@ ACT.editsub = t => subSheet(t.dataset.id);
 
 let PS = null;
 function planFields() {
-  const T = PS, tr = T.type === 'transfer';
-  let h = fld('Type', `<select data-ps="type"><option value="expense" ${T.type === 'expense' ? 'selected' : ''}>Expense (payment)</option><option value="income" ${T.type === 'income' ? 'selected' : ''}>Income</option><option value="transfer" ${tr ? 'selected' : ''}>Balance transfer</option></select>`)
+  const T = PS, tr = T.type === 'transfer', sp = T.split;
+  const when = fld(T.edit ? 'Next due date' : 'First due date', `<input type="date" data-ps="nextDue" value="${esc(T.nextDue)}">`, 1)
+    + fld('Repeat', `<select data-ps="repeat">${Object.entries(REPEATS).map(([k, l]) => `<option value="${k}" ${T.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)
+    + (T.repeat === 'custom' ? fld('Repeat every how many days?', `<input type="number" data-ps="customDays" data-sug="days" inputmode="numeric" min="1" step="1" value="${esc(T.customDays)}">`) : '');
+  let h = T.copy ? `<div class="plan-from">Copied from “${esc(T.fromItem)}” on ${fmtD(T.fromDate)}. Nothing is taken from your balances until a payment is confirmed.</div><div class="plan-when"><b>When should it be paid?</b>${when}</div>` : '';
+  h += fld('Type', `<select data-ps="type" ${sp ? 'disabled' : ''}><option value="expense" ${T.type === 'expense' ? 'selected' : ''}>Expense (payment)</option><option value="income" ${T.type === 'income' ? 'selected' : ''}>Income</option><option value="transfer" ${tr ? 'selected' : ''}>Balance transfer</option></select>`)
     + fld('Name', `<input type="text" data-ps="name" data-sug="pname" value="${esc(T.name)}" placeholder="${tr ? 'e.g. Credit card payment' : 'e.g. Rent, Netflix, Salary'}" autocomplete="off">`, 1)
-    + fld(tr ? 'From account' : 'Account', `<select data-ps="accountId">${accOpts(T.accountId)}</select>`, 1);
+    + (sp ? `<div class="plan-split"><b>Split payment · ${sp.length} accounts</b>${sp.map((x, i) => `<div class="splitrow"><select data-psplit="acc" data-i="${i}" aria-label="Account ${i + 1}"><option value="">Select account</option>${accOpts(x.accountId)}</select><input type="number" data-psplit="amt" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.amount)}" placeholder="0.00" aria-label="Amount ${i + 1}"></div>`).join('')}<small class="mut">Total <b id="ps-total">${fmt(r2(sp.reduce((t, x) => t + num(x.amount), 0)))}</b>. Saves as ${sp.length} planned payments, one per account.</small></div>`
+      : fld(tr ? 'From account' : 'Account', `<select data-ps="accountId">${accOpts(T.accountId)}</select>`, 1));
   if (tr) h += fld('To account', `<select data-ps="toAccountId">${accOpts(T.toAccountId, T.accountId)}</select>`, 1)
     + fld('Amount', `<input type="number" data-ps="amount" data-sug="pamt" inputmode="decimal" step="any" min="0" value="${esc(T.amount)}" placeholder="0.00">`, 1);
   else h += `<div class="two">${fld('Category', `<select data-ps="categoryId">${catOpts(T.type, T.categoryId)}</select>`, 1)}${fld('Sub category', `<select data-ps="subCategoryId" id="ps-sub">${subOpts(T.categoryId, T.subCategoryId)}</select>`)}</div>`
-    + `<div class="two">${fld('Amount', `<input type="number" data-ps="amount" data-sug="pamt" inputmode="decimal" step="any" min="0" value="${esc(T.amount)}" placeholder="0.00">`, 1)}${fld('Payee', `<input type="text" data-ps="payee" data-sug="payee" value="${esc(T.payee)}" autocomplete="off">`)}</div>`;
-  h += fld(T.edit ? 'Next due date' : 'First due date', `<input type="date" data-ps="nextDue" value="${esc(T.nextDue)}">`, 1)
-    + fld('Repeat', `<select data-ps="repeat">${Object.entries(REPEATS).map(([k, l]) => `<option value="${k}" ${T.repeat === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`);
-  if (T.repeat === 'custom') h += fld('Repeat every how many days?', `<input type="number" data-ps="customDays" data-sug="days" inputmode="numeric" min="1" step="1" value="${esc(T.customDays)}">`);
+    + (sp ? fld('Payee', `<input type="text" data-ps="payee" data-sug="payee" value="${esc(T.payee)}" autocomplete="off">`)
+      : `<div class="two">${fld('Amount', `<input type="number" data-ps="amount" data-sug="pamt" inputmode="decimal" step="any" min="0" value="${esc(T.amount)}" placeholder="0.00">`, 1)}${fld('Payee', `<input type="text" data-ps="payee" data-sug="payee" value="${esc(T.payee)}" autocomplete="off">`)}</div>`);
+  if (!T.copy) h += when;
   return h + `<label class="chk"><input type="checkbox" role="switch" data-ps="autoConfirm" ${T.autoConfirm ? 'checked' : ''}><div>Auto confirm<small>When due, it is added to your records automatically. Leave it off to confirm each ${tr ? 'transfer' : 'payment'} yourself.</small></div></label>`
     + fld('Note', noteArea('data-ps="note" data-sug="note"', T.note, 'Optional'));
 }
-function planSheet(id) {
+function planSheet(id, copy) {
   const p = id ? DB.planned.find(x => x.id === id) : null;
   PS = p ? { ...p, edit: true, customDays: p.customDays || 30 } : { type: 'expense', name: '', accountId: defaultAccount(), toAccountId: '', categoryId: '', subCategoryId: '', amount: '', payee: '', nextDue: today(), repeat: 'monthly', customDays: 30, autoConfirm: false, note: '' };
+  if (!p && copy) { Object.assign(PS, copy, { copy: true, dueSet: false }); PS.nextDue = planNextCycle(PS.fromDate, PS.repeat, PS.customDays); }
   const d = sheet(p ? 'Edit planned payment' : 'New planned payment', '<div id="ps-body"></div>', `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="p-save">Save</button>`);
   const body = $('#ps-body', d), draw = () => { body.innerHTML = planFields(); };
   const otherAcc = () => (activeAccounts().find(a => a.id !== PS.accountId) || {}).id || '';
   draw();
   const onEdit = e => {
+    const sk = e.target.dataset.psplit;
+    if (sk && PS.split) {
+      const row = PS.split[+e.target.dataset.i]; if (!row) return;
+      if (sk === 'acc') row.accountId = e.target.value; else { row.amount = e.target.value; const t = $('#ps-total', body); if (t) t.textContent = fmt(r2(PS.split.reduce((s, x) => s + num(x.amount), 0))); }
+      return;
+    }
     const k = e.target.dataset.ps; if (!k) return;
+    if (k === 'nextDue') PS.dueSet = true;
+    if (PS.copy && !PS.dueSet && (k === 'repeat' || k === 'customDays') && e.type === 'change') PS.nextDue = planNextCycle(PS.fromDate, k === 'repeat' ? e.target.value : PS.repeat, k === 'customDays' ? e.target.value : PS.customDays);
     if (k === 'autoConfirm') { PS.autoConfirm = e.target.checked; return; }
     PS[k] = e.target.value;
     if (e.type === 'input' && e.target.tagName !== 'SELECT') return;
     if (k === 'type') { if (PS.type === 'transfer') { if (!PS.toAccountId || PS.toAccountId === PS.accountId) PS.toAccountId = otherAcc(); } else if (PS.categoryId && (catById(PS.categoryId) || {}).type !== PS.type) { PS.categoryId = ''; PS.subCategoryId = ''; } draw(); }
     else if (k === 'categoryId') { PS.subCategoryId = ''; $('#ps-sub', body).innerHTML = subOpts(PS.categoryId, ''); }
     else if (k === 'accountId' && PS.type === 'transfer') { if (PS.toAccountId === PS.accountId) PS.toAccountId = otherAcc(); draw(); }
-    else if (k === 'repeat') draw();
+    else if (k === 'repeat' || (k === 'customDays' && PS.copy && !PS.dueSet)) draw();
   };
   body.addEventListener('input', onEdit); body.addEventListener('change', onEdit);
   $('#p-save', d).onclick = () => {
-    const x = PS, tr = x.type === 'transfer', amt = num(x.amount), name = (x.name || '').trim();
-    if (!name) return toast('Enter a name'); if (!x.accountId) return toast(tr ? 'Select the account to transfer from' : 'Select an account');
+    const x = PS, tr = x.type === 'transfer', name = (x.name || '').trim(), sp = !p && x.split;
+    const amt = sp ? r2(sp.reduce((t, y) => t + num(y.amount), 0)) : num(x.amount);
+    if (!name) return toast('Enter a name');
+    if (sp) { if (sp.some(y => !y.accountId)) return toast('Select an account for each part'); if (sp.some(y => !(num(y.amount) > 0))) return toast('Enter the amount for each account'); }
+    else if (!x.accountId) return toast(tr ? 'Select the account to transfer from' : 'Select an account');
     if (tr) { if (!x.toAccountId) return toast('Select the account to transfer to'); if (x.toAccountId === x.accountId) return toast('Choose two different accounts'); }
     else if (!x.categoryId) return toast('Select a category');
     if (!(amt > 0)) return toast('Enter the amount'); if (!x.nextDue) return toast('Pick the due date');
     if (x.repeat === 'custom' && !(num(x.customDays) >= 1)) return toast('Enter the number of days');
     const row = { id: p ? p.id : uid(), name, type: x.type, accountId: x.accountId, toAccountId: tr ? x.toAccountId : '', categoryId: tr ? '' : x.categoryId, subCategoryId: tr ? '' : (x.subCategoryId || ''), amount: amt, payee: tr ? '' : (x.payee || '').trim(), startDate: p ? (p.startDate || x.nextDue) : x.nextDue, nextDue: x.nextDue, repeat: x.repeat, customDays: x.repeat === 'custom' ? Math.round(num(x.customDays)) : 0, autoConfirm: !!x.autoConfirm, active: true, note: (x.note || '').trim() };
     if (p && p.nextDue !== row.nextDue) row.startDate = row.nextDue;
+    if (sp) { sp.forEach((y, i) => up('Planned', { ...row, id: i ? uid() : row.id, accountId: y.accountId, amount: r2(num(y.amount)) })); closeLayer(d); if (row.autoConfirm) processPlanned(); render(); return toast(`Saved ${sp.length} planned payments`); }
     up('Planned', row); closeLayer(d); if (row.autoConfirm) processPlanned(); render(); toast('Saved');
   };
 }
