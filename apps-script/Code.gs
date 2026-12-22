@@ -95,7 +95,18 @@ function handle_(req) {
   function finish(result) {
     timings.total = Date.now() - started;
     const extra = authUser ? { pinSet: !!authUser.pinHash } : {};
-    return { ...result, ...extra, capabilities: { syncBatch: true, reportExclusion: true, pinLogin: true }, timings };
+    return { ...result, ...extra, capabilities: { syncBatch: true, reportExclusion: true, pinLogin: true, syncUnchanged: true }, timings };
+  }
+  // Pictures are read without the Sheet lock, so several load at once and never wait behind a sync.
+  if (managed && req.action === 'managedImage' && req.sessionToken !== undefined) {
+    try {
+      const session = timed_(timings, 'auth', () => authenticateTrackerSession_(props, req.email, req.sessionToken));
+      if (!session) return finish({ ok: false, error: 'Your sign-in has expired. Sign in again.', code: 'auth' });
+      authUser = session.user;
+      return finish(timed_(timings, 'image', () => readManagedImage_(props, session.user, req.id)));
+    } catch (err) {
+      return finish({ ok: false, error: String(err && err.message || err) });
+    }
   }
   if (!managed && req.action === 'ping') {
     try {
@@ -147,7 +158,7 @@ function handle_(req) {
     // A poll that already has the current ledger gets a short "unchanged" reply instead of every tab.
     if (req.action === 'getAll' && typeof req.since === 'string' && req.since) {
       const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
-      if (rev === req.since) return finish({ ok: true, unchanged: true, rev });
+      if (revMatches_(rev, req.since)) return finish({ ok: true, unchanged: true, rev });
     }
     const ss = timed_(timings, 'open', () => SpreadsheetApp.openById(spreadsheetId));
     if (req.action === 'login' || req.action === 'resume') {
@@ -177,12 +188,20 @@ function handle_(req) {
     }
     const ops = req.action === 'getAll' ? [] : (req.ops || []);
     if (!Array.isArray(ops)) return finish({ ok: false, error: 'Invalid batch' });
+    // A save from a device that already has the current ledger gets a short "unchanged" reply
+    // instead of every tab. It is checked before writing, so another device's change is never hidden.
+    const current = req.action === 'sync' && ops.length > 0 && typeof req.since === 'string' && req.since !== '' &&
+      revMatches_(timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId)), req.since);
     const result = ops.length ? timed_(timings, 'write', () => {
       const batch = runBatch_(ss, ops, timings, user);
       SpreadsheetApp.flush();
       bumpLedgerRev_(props, spreadsheetId);
       return batch;
     }) : { ok: true, errors: [], failedOps: [] };
+    // Uploaded pictures get new Drive links, and failed writes must be read back, so those send the full ledger.
+    if (current && !result.uploaded && !result.errors.length) {
+      return finish({ ...result, unchanged: true, rev: timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId)) });
+    }
     if (req.action !== 'batch') {
       try {
         const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
@@ -212,6 +231,18 @@ function ledgerRev_(props, spreadsheetId) {
   let modified = 0;
   try { modified = DriveApp.getFileById(spreadsheetId).getLastUpdated().getTime(); } catch (err) { modified = Date.now(); }
   return modified + '-' + marker;
+}
+/**
+ * True when a revision the app holds still describes the ledger. The app's own write happens before
+ * its marker is set, so Drive's modified time for it is never later than the marker (5 s allowed for
+ * clock differences). A later modified time means the Sheet was edited by hand.
+ */
+function revMatches_(rev, since) {
+  if (rev === since) return true;
+  const now = /^(\d+)-(\d+)$/.exec(String(rev || '')), held = /^(\d+)-(\d+)$/.exec(String(since || ''));
+  if (!now || !held || now[2] !== held[2] || now[2] === '0') return false;
+  const limit = Number(now[2]) + 5000;
+  return Number(now[1]) <= limit && Number(held[1]) <= limit;
 }
 function bumpLedgerRev_(props, spreadsheetId) {
   props.setProperty('LEDGER_REV_' + spreadsheetId, String(Date.now()));
@@ -392,7 +423,7 @@ function runBatch_(ss, ops, timings = {}, user) {
   const cache = Object.create(null); // sheet name -> { sh, ids, last }
   const errors = [];
   const failedOps = [];
-  let imageFolder;
+  let imageFolder, uploaded = false;
 
   function info(name) {
     if (cache[name]) return cache[name];
@@ -415,6 +446,7 @@ function runBatch_(ss, ops, timings = {}, user) {
         const row = op.row;
         const image = row.image && ['Records', 'Receipts'].includes(op.sheet) && String(row.image).indexOf('data:') === 0
           ? timed_(timings, 'image', () => {
+            uploaded = true;
             // Receipts, and card payment receipts (record ids cp_<group>_x), are kept larger so text stays readable.
             const size = op.sheet === 'Receipts' ? 2000 : /^cp_/.test(String(row.id)) ? 1600 : 1000;
             if (user) {
@@ -453,8 +485,12 @@ function runBatch_(ss, ops, timings = {}, user) {
       } else if (op.op === 'delete') {
         const id = String(op.id);
         if (c.ids[id]) {
-          c.sh.deleteRow(c.ids[id]);
-          delete cache[op.sheet];   // row numbers shifted, rebuild next time
+          // Rows below move up by one. Shift the map instead of reading the ID column again.
+          const row = c.ids[id];
+          c.sh.deleteRow(row);
+          delete c.ids[id];
+          for (const key in c.ids) if (c.ids[key] > row) c.ids[key] -= 1;
+          c.last -= 1;
         }
       }
     } catch (err) {
@@ -462,7 +498,7 @@ function runBatch_(ss, ops, timings = {}, user) {
       errors.push((op && op.sheet) + ': ' + (err && err.message || err));
     }
   });
-  return { ok: true, errors, failedOps };
+  return { ok: true, errors, failedOps, uploaded };
 }
 
 function saveImage_(folder, dataUrl, id, size) {
@@ -933,9 +969,11 @@ function trackerUserFolder_(props, user) {
 }
 
 /** Copies the ledger's tabs into Backups about once a day. Copying tabs leaves out any bound script. */
+const trackerBackupKey_ = user => 'TRACKER_BACKUP_' + sha_(user.sheetId);
+const trackerBackupDue_ = (props, user) => Date.now() - Number(props.getProperty(trackerBackupKey_(user)) || 0) >= TRACKER_BACKUP_HOURS * 3600000;
 function trackerBackup_(props, user, folder) {
-  const key = 'TRACKER_BACKUP_' + sha_(user.sheetId);
-  if (Date.now() - Number(props.getProperty(key) || 0) < TRACKER_BACKUP_HOURS * 3600000) return;
+  const key = trackerBackupKey_(user);
+  if (!trackerBackupDue_(props, user)) return;
   props.setProperty(key, String(Date.now()));
   try {
     const backups = trackerSubfolder_(folder, 'Backups', true);
@@ -955,7 +993,9 @@ function trackerBackup_(props, user, folder) {
   }
 }
 
+// Drive is opened only when the user has no folder yet or a backup is due, so routine syncs and checks skip it.
 function trackerUpkeep_(props, user) {
+  if (user.folderId && !trackerBackupDue_(props, user)) return;
   try { trackerBackup_(props, user, trackerUserFolder_(props, user)); }
   catch (err) { console.warn('Folder upkeep for ' + user.sheetId + ' failed: ' + (err && err.message || err)); }
 }

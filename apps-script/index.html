@@ -756,6 +756,8 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 /* Records multi-select: press and hold a row, then tap rows to pick them */
 #rlist .item[data-act="recopen"]{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #rlist .item.sel{background:rgba(37,99,235,.16)}
+/* Rows off screen skip layout and painting until they scroll near the screen. */
+#rlist .item{content-visibility:auto;contain-intrinsic-size:auto 64px}
 #rlist.selmode .item .dot{position:relative}
 #rlist.selmode .item .dot::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid rgba(148,163,184,.9);background:rgba(15,23,42,.5)}
 #rlist.selmode .item.sel .dot::after{content:'✓';display:grid;place-items:center;border:0;background:var(--blue);color:#fff;font-size:calc(22px*var(--fz,1));font-weight:700;text-shadow:none}
@@ -1107,7 +1109,20 @@ function readDeviceCache() {
 let ver = 0;
 
 let persistT = null, dbDirty = false, queueDirty = false;
-function persistSoon() { dbDirty = true; clearTimeout(persistT); persistT = setTimeout(persistNow, 60); }
+// Pending changes are saved within 60 ms. The full ledger copy waits for an idle moment (at most 2 s),
+// so taps never wait for it; leaving or hiding the page saves both at once.
+const whenIdle = fn => window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 300);
+let idleSaveQueued = false;
+function persistSoon() {
+  dbDirty = true; clearTimeout(persistT);
+  persistT = setTimeout(() => {
+    persistQueue();
+    if (!idleSaveQueued) { idleSaveQueued = true; whenIdle(() => { idleSaveQueued = false; persistNow(); }); }
+  }, 60);
+}
+function persistQueue() {
+  if (queueDirty) queueDirty = !measureLocal('Device · save pending changes', () => LS.set(cacheKey('queue'), QUEUE));
+}
 function persistNow() {
   clearTimeout(persistT);
   if (dbDirty && managedMode) { dbDirty = false; saveManagedLedger(); }
@@ -1116,6 +1131,7 @@ function persistNow() {
   if ((dbDirty || queueDirty) && !persistNow.warned) { persistNow.warned = true; setTimeout(() => toast('This device is out of storage space. Connect your Google Sheet so pictures are saved there.'), 300); }
 }
 window.addEventListener('pagehide', persistNow);
+document.addEventListener('visibilitychange', () => { if (document.hidden) persistNow(); });
 
 function applyOp(db, op) {
   if (op.sheet === 'Settings') {
@@ -1132,14 +1148,44 @@ function applyOp(db, op) {
     if (i >= 0) arr.splice(i, 1);
   }
 }
+let OPBATCH = null;
 function pushOp(op) {
   op.event = crypto.randomUUID?.() || uid();
   op.at = Date.now();   // when the change was made on this device; kept while it waits to sync
+  if (OPBATCH) { OPBATCH.push(op); batchApply(op); ver++; return; }
   const id = op.row ? op.row.id : op.id;
   QUEUE = QUEUE.filter(o => !(o.sheet === op.sheet && (o.row ? o.row.id : o.id) === id));
   QUEUE.push(op);
   queueDirty = true;
   applyOp(DB, op); ver++; persistSoon(); scheduleSync();
+}
+// In a batch, upserts find their row through an id map instead of searching the whole table each time.
+function batchApply(op) {
+  const arr = op.sheet !== 'Settings' && op.op === 'upsert' && DB[TABLES[op.sheet]];
+  if (!arr) { applyOp(DB, op); OPBATCH.idx = {}; return; }   // deletes shift rows, so maps are rebuilt
+  const idx = OPBATCH.idx || (OPBATCH.idx = {});
+  let m = idx[op.sheet];
+  if (!m || m.arr !== arr) m = idx[op.sheet] = { arr, map: new Map(arr.map((x, i) => [x.id, i])) };
+  const i = m.map.get(op.row.id);
+  if (i !== undefined && arr[i] && arr[i].id === op.row.id) arr[i] = op.row;
+  else { arr.push(op.row); m.map.set(op.row.id, arr.length - 1); }
+}
+// Runs many changes as one: each is applied at once, but the pending list is rebuilt once at the end
+// instead of once per change (batch edit and delete on hundreds of records).
+function batchOps(fn) {
+  if (OPBATCH) return fn();
+  OPBATCH = [];
+  try { return fn(); }
+  finally {
+    const ops = OPBATCH; OPBATCH = null;
+    if (ops.length) {
+      const key = o => o.sheet + '\u0000' + (o.row ? o.row.id : o.id), last = new Map();
+      ops.forEach(o => last.set(key(o), o));
+      const keep = new Set(last.values());
+      QUEUE = QUEUE.filter(o => !last.has(key(o))).concat(ops.filter(o => keep.has(o)));
+      queueDirty = true; persistSoon(); scheduleSync();
+    }
+  }
 }
 const up = (sheet, row) => { row = JSON.parse(JSON.stringify(row)); pushOp({ op: 'upsert', sheet, row }); return row; };
 const del = (sheet, id) => pushOp({ op: 'delete', sheet, id });
@@ -1440,7 +1486,7 @@ async function pullSnapshot(sent) {
   }
   if (sent.length && combinedSync !== false) {
     let result;
-    try { result = await api('sync', { ops: sent }); }
+    try { result = await api('sync', serverRev ? { ops: sent, since: serverRev } : { ops: sent }); }
     catch (e) {
       if (e.message !== 'Unknown action') throw e;
       combinedSync = false;
@@ -1449,6 +1495,8 @@ async function pullSnapshot(sent) {
       combinedSync = true;
       acknowledgeBatch(sent, result);
       if (result.snapshotError) { serverRev = null; throw new Error(result.snapshotError); }
+      // Nothing else changed the Sheet, so this device already has the whole ledger. Save the new revision with the copy.
+      if (result.unchanged === true && typeof result.rev === 'string') { serverRev = result.rev; persistSoon(); return LEDGER_UNCHANGED; }
       serverRev = typeof result.rev === 'string' ? result.rev : null;
       return result.data;
     }
@@ -1460,7 +1508,7 @@ async function pullSnapshot(sent) {
   serverRev = typeof j.rev === 'string' ? j.rev : null;
   return j.data;
 }
-function applyServer(d, rememberSnapshot = true) {
+function applyServer(d, rememberSnapshot = true, persist = true) {
   // Save the server snapshot before applying unsent changes to its arrays.
   if (rememberSnapshot && managedSession?.token && isCompleteManagedLedger(d)) {
     const key = managedLedgerSnapshotKey();
@@ -1471,7 +1519,7 @@ function applyServer(d, rememberSnapshot = true) {
   Object.keys(TABLES).forEach(k => { nd[TABLES[k]] = d[TABLES[k]] !== undefined ? d[TABLES[k]] : (DB[TABLES[k]] || []); });
   nd.settings = d.settings || {};
   QUEUE.forEach(op => applyOp(nd, op));
-  DB = nd; ver++; persistSoon();
+  DB = nd; ver++; if (persist) persistSoon();
 }
 const isOffline = () => navigator.onLine === false;
 // After a failed attempt, retry with growing gaps (15 s, 30 s, 1 min … up to 5 min) while
@@ -1788,36 +1836,45 @@ function cardLines(owed, limit) {
   const left = limit - owed, owes = owed >= 0.005;
   return `<span class="cct">${owes ? `<span class="ow">${owed < 1 ? fmt(owed) : fmt0(owed)}</span><span class="sl"> / </span>` : ''}<span class="avl${left < -0.005 ? ' over' : ''}">${fmt0(Math.max(0, left))}</span></span><span class="ccl">Limit <b>${fmt0(limit)}</b></span>`;
 }
-// Sizes one line to its tile: the top line only shrinks; the limit line grows or shrinks to fill the width.
-// It leaves 3% spare so a scrollbar appearing after the fit does not clip the text.
-function fitLine(el, max, min) {
-  el.style.fontSize = '20px';
-  // Measure the text itself: a block's scrollWidth never reports less than its own width.
-  const text = document.createRange(); text.selectNodeContents(el);
-  const room = el.clientWidth, need = text.getBoundingClientRect().width;
-  if (!room || !need) { el.style.fontSize = ''; return; }
-  let size = Math.max(min, Math.min(max, Math.floor(20 * room * 0.97 / need * 2) / 2));
-  el.style.fontSize = size + 'px';
-  while (el.scrollWidth > el.clientWidth + 0.5 && size > min) { size -= 0.5; el.style.fontSize = size + 'px'; }
+// Tile text is sized in passes over every tile at once (all writes, then all reads), so the page
+// lays out a few times in total instead of a few times per tile.
+// Shrinks the lines that still overflow, half a pixel per pass, until they fit or reach the minimum.
+function shrinkOverflow(jobs, min) {
+  let left = jobs;
+  while (left.length) {
+    left = left.filter(j => j.el.scrollWidth > j.el.clientWidth + 0.5 && j.size > min);
+    left.forEach(j => { j.size = Math.max(min, j.size - 0.5); j.el.style.fontSize = j.size + 'px'; });
+  }
 }
+// Credit card lines: the top line only shrinks; the limit line grows or shrinks to fill the width.
+// It leaves 3% spare so a scrollbar appearing after the fit does not clip the text.
 function fitCardLines() {
   const fz = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fz')) || 1;
-  document.querySelectorAll('#view .achip .cct').forEach(el => fitLine(el, 17 * fz, 9));
-  document.querySelectorAll('#view .achip .ccl').forEach(el => fitLine(el, 24 * fz, 9));
+  const jobs = [...document.querySelectorAll('#view .achip .cct')].map(el => ({ el, max: 17 * fz }))
+    .concat([...document.querySelectorAll('#view .achip .ccl')].map(el => ({ el, max: 24 * fz })));
+  if (!jobs.length) return;
+  jobs.forEach(j => { j.el.style.fontSize = '20px'; });
+  // Measure the text itself: a block's scrollWidth never reports less than its own width.
+  const text = document.createRange();
+  jobs.forEach(j => { text.selectNodeContents(j.el); j.room = j.el.clientWidth; j.need = text.getBoundingClientRect().width; });
+  const sized = jobs.filter(j => {
+    if (!j.room || !j.need) { j.el.style.fontSize = ''; return false; }
+    j.size = Math.max(9, Math.min(j.max, Math.floor(20 * j.room * 0.97 / j.need * 2) / 2));
+    j.el.style.fontSize = j.size + 'px';
+    return true;
+  });
+  shrinkOverflow(sized, 9);
 }
 // Shrink each account tile's name until it fits on one line (down to a readable minimum).
 function fitTileNames() {
   fitCardLines();
-  const MIN = 9;
-  document.querySelectorAll('#view .achip .an span').forEach(s => {
-    s.style.fontSize = s.style.letterSpacing = '';
-    if (s.scrollWidth <= s.clientWidth + 0.5) return;
-    let size = parseFloat(getComputedStyle(s).fontSize);
-    size = Math.max(MIN, Math.floor(size * s.clientWidth / s.scrollWidth * 2) / 2);
-    s.style.fontSize = size + 'px';
-    while (s.scrollWidth > s.clientWidth + 0.5 && size > MIN) { size = Math.max(MIN, size - 0.5); s.style.fontSize = size + 'px'; }
-    if (s.scrollWidth > s.clientWidth + 0.5) s.style.letterSpacing = '-0.04em';
-  });
+  const MIN = 9, spans = [...document.querySelectorAll('#view .achip .an span')];
+  spans.forEach(el => { el.style.fontSize = el.style.letterSpacing = ''; });
+  const jobs = spans.map(el => ({ el, sw: el.scrollWidth, cw: el.clientWidth })).filter(j => j.sw > j.cw + 0.5);
+  jobs.forEach(j => { j.size = parseFloat(getComputedStyle(j.el).fontSize); });
+  jobs.forEach(j => { j.size = Math.max(MIN, Math.floor(j.size * j.cw / j.sw * 2) / 2); j.el.style.fontSize = j.size + 'px'; });
+  shrinkOverflow(jobs, MIN);
+  jobs.filter(j => j.el.scrollWidth > j.el.clientWidth + 0.5).forEach(j => { j.el.style.letterSpacing = '-0.04em'; });
 }
 let fitTilesT = 0;
 window.addEventListener('resize', () => { clearTimeout(fitTilesT); fitTilesT = setTimeout(() => { if (UI.view === 'home') fitTileNames(); }, 120); });
@@ -2158,7 +2215,13 @@ function vRecords() {
   return `${RSEL.on ? recSelBar() : `<div class="searchbar">${ic('search', 24, 'mut')}<input id="rq" type="text" data-sug="search" placeholder="Search item, payee, note…" value="${esc(f.q)}" autocomplete="off">${sclearBtn(f.q)}<button class="hbtn" data-act="rfilt" style="${(f.type.length || f.acc.length || f.cat.length || f.payee.length) ? 'color:var(--blue)' : ''}">${ic('filter')}</button></div>`}
   ${periodUI('rec')}${filt}<div id="rlist" class="${RSEL.on ? 'selmode' : ''}">${body}</div>`;
 }
-function bindRecords() { const q = $('#rq'); if (q) q.addEventListener('input', () => { UI.rec.q = q.value; UI.rec.limit = 100; $('#rlist').innerHTML = recBody(); }); }
+// Search keeps what is typed at once, but redraws the list only after typing pauses for 150 ms.
+// Clearing the box redraws at once. A list redrawn in the meantime is left alone.
+function searchInput(q, keep, draw) {
+  let t = 0;
+  q.addEventListener('input', () => { keep(q.value); clearTimeout(t); const run = () => { if (q.isConnected) draw(); }; if (q.value) t = setTimeout(run, 150); else run(); });
+}
+function bindRecords() { const q = $('#rq'); if (q) searchInput(q, v => { UI.rec.q = v; UI.rec.limit = 100; }, () => { $('#rlist').innerHTML = recBody(); }); }
 // The × in a search box: shown only while the box has text. Clearing keeps the keypad open if it already was, and never opens it.
 const sclearBtn = q => `<button type="button" class="sclear" data-act="sclear" aria-label="Clear search" ${q ? '' : 'hidden'}>${ic('close', 18)}</button>`;
 document.addEventListener('input', e => { const b = e.target.closest && e.target.closest('.searchbar'); const x = b && b.querySelector('.sclear'); if (x) x.hidden = !e.target.value; });
@@ -2271,7 +2334,7 @@ ACT.rseledit = () => {
     closeLayer(d);
     confirmDlg(`${lines.join('<br>')}<br><br>Account balances update right away.`, 'Apply', () => {
       let changed = 0;
-      units.forEach(u => {
+      batchOps(() => units.forEach(u => {
         const catRecs = cat ? new Set(batchCatRecs(u, type).map(x => x.id)) : new Set();
         if (catRecs.size) { const its = itemsOf(u.head); if (its.some(x => x.c)) { writeItems(itemsKey(u.head), itemsKey(u.head), its.map(x => ({ ...x, c: '', s: '' }))); changed++; } }
         u.recs.forEach(x => {
@@ -2282,7 +2345,7 @@ ACT.rseledit = () => {
           if (nmode === 'clear') y.note = ''; else if (nmode === 'replace') y.note = note; else if (nmode === 'add') y.note = x.note ? x.note + '\n' + note : note;
           if (Object.keys(y).some(k => y[k] !== x[k])) { up('Records', y); changed++; }
         });
-      });
+      }));
       recSelExit(false); render(); toast(changed ? `Updated ${n} record${n > 1 ? 's' : ''}` : 'Nothing needed changing');
     }, false);
   };
@@ -2292,7 +2355,7 @@ ACT.rseldel = () => {
   const n = units.length, sp = units.filter(u => u.kind === 'split').length, cp = units.filter(u => u.kind === 'cp').length, dp = units.filter(u => u.kind !== 'cp' && u.recs.some(isDebtPayment)).length;
   const extra = [sp ? `${sp} split payment${sp > 1 ? 's' : ''} (every part)` : '', cp ? `${cp} card payment${cp > 1 ? 's' : ''} (both linked records)` : '', dp ? `${dp} debt payment${dp > 1 ? 's' : ''}, which go back onto their debts` : ''].filter(Boolean);
   confirmDlg(`Delete <b>${n}</b> record${n > 1 ? 's' : ''}?${extra.length ? ' This includes ' + extra.join(', ') + '.' : ''} Account balances will update.`, 'Delete', () => {
-    units.forEach(u => { if (u.kind !== 'cp') dropItems(u.head); u.recs.forEach(x => { if (u.kind !== 'cp') adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); }); });
+    batchOps(() => units.forEach(u => { if (u.kind !== 'cp') dropItems(u.head); u.recs.forEach(x => { if (u.kind !== 'cp') adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); }); }));
     recSelExit(false); render(); toast(`Deleted ${n} record${n > 1 ? 's' : ''}`);
   });
 };
@@ -3154,7 +3217,7 @@ function vReceipts() {
   <div class="searchbar">${ic('search', 24, 'mut')}<input id="rcq" type="text" data-sug="rsearch" placeholder="Search store, note, amount, date…" value="${esc(UI.rcp.q)}" autocomplete="off">${sclearBtn(UI.rcp.q)}</div>
   ${periodUI('rcp')}<div id="rcplist">${rcpBody()}</div>`;
 }
-function bindReceipts() { const q = $('#rcq'); if (q) q.addEventListener('input', () => { UI.rcp.q = q.value; UI.rcp.limit = 60; $('#rcplist').innerHTML = rcpBody(); }); }
+function bindReceipts() { const q = $('#rcq'); if (q) searchInput(q, v => { UI.rcp.q = v; UI.rcp.limit = 60; }, () => { $('#rcplist').innerHTML = rcpBody(); }); }
 ACT.rcnew = () => receiptSheet(null);
 ACT.rcmore = () => { UI.rcp.limit += 60; $('#rcplist').innerHTML = rcpBody(); };
 ACT.rcopen = t => receiptDetail(t.dataset.id);
@@ -5312,6 +5375,7 @@ function endManagedSession(message) {
   clearTimeout(syncT);
   clearTimeout(visibleRefreshT);
   closeAllLayers();
+  forgetCachedPictures();
   forgetManagedSession(managedSession?.token);
   managedSession = null;
   serverRev = null;
@@ -5397,7 +5461,8 @@ function openManagedLedger(auth, result, cached = false) {
   META = LS.get(cacheKey('meta'), { last: 0 });
   // A cached ledger keeps the revision it was saved with, so the first sync can be a quick check.
   serverRev = typeof result.rev === 'string' ? result.rev : null;
-  applyServer(result.data, !cached);
+  // The saved copy already holds unsent changes, so opening it needs no save.
+  applyServer(result.data, !cached, !cached);
   loadFilters();
   persistNow();
   resetManagedLogin();
@@ -5644,6 +5709,34 @@ async function connectDrive(resetPin = false) {
 }
 
 const driveImages = new Map();
+// Pictures loaded once are kept on this device with the ledger copy, so they open at once and offline.
+// The newest PIC_KEEP are kept; logging out deletes them all.
+const PIC_KEEP = 150;
+let picIndexWork = Promise.resolve();
+async function cachedPicture(ref, read) {
+  if (!managedSession) return read();
+  const key = cacheKey('pic:' + ref), index = cacheKey('pics');
+  const saved = await deviceStore.get(key);
+  if (saved instanceof Blob && saved.size) return saved;
+  const blob = await read();
+  picIndexWork = picIndexWork.then(async () => {
+    if (!(await deviceStore.set(key, blob))) return;
+    const list = ((await deviceStore.get(index)) || []).filter(k => k !== key).concat(key);
+    const drop = list.splice(0, Math.max(0, list.length - PIC_KEEP));
+    await deviceStore.set(index, list);
+    await Promise.all(drop.map(k => deviceStore.del(k)));
+  }).catch(() => {});
+  return blob;
+}
+function forgetCachedPictures() {
+  if (!managedSession) return;
+  const index = cacheKey('pics');
+  picIndexWork = picIndexWork.then(async () => {
+    const list = (await deviceStore.get(index)) || [];
+    await Promise.all(list.map(k => deviceStore.del(k)));
+    await deviceStore.del(index);
+  }).catch(() => {});
+}
 function clearProtectedImages() {
   for (const url of driveImages.values()) url.then(src => { if (src) URL.revokeObjectURL(src); });
   driveImages.clear();
@@ -5663,7 +5756,7 @@ const driveImageObserver = new IntersectionObserver(entries => {
     driveImageObserver.unobserve(target);
     let url = driveImages.get(ref);
     if (!url) {
-      const read = isManaged ? readManagedReceipt(ref) : ledgerStore.readImage(ref);
+      const read = isManaged ? cachedPicture(ref, () => readManagedReceipt(ref)) : ledgerStore.readImage(ref);
       url = read.then(blob => URL.createObjectURL(blob)).catch(() => {
         driveImages.delete(ref);
         return null;
