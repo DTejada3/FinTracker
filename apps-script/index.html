@@ -517,6 +517,7 @@ b,strong{font-weight:700}
 .achip .cct .ow{color:var(--red)}.achip .cct .ow.zero{color:inherit}
 .achip .cct .avl{color:var(--green)}.achip .cct .avl.over{color:var(--red)}
 .achip .cct .sl{color:var(--mut);font-weight:500}
+.achip .cct.stack .avl{display:block}
 .achip .ccl{display:block;white-space:nowrap;overflow:hidden;font-size:calc(14px*var(--fz,1));line-height:1.15;color:var(--mut);font-weight:600}
 .achip .ccl b{color:var(--txt);font-weight:700}
 .achip.sel .cct .ow,.achip.sel .cct .avl.over{color:#FFD5DC}.achip.sel .cct .ow.zero{color:#fff}.achip.sel .cct .avl{color:#C9F7DE}
@@ -923,7 +924,6 @@ const MASK = { on: true };
 const MASKED = '••••';
 const fmtRaw = n => (n < -0.004 ? '-' : '') + CUR + nf(n);
 const fmt = n => MASK.on ? CUR + MASKED : fmtRaw(n);
-const fmt0 = n => MASK.on ? CUR + MASKED : (n < 0 ? '-' : '') + CUR + nf(n, 0);
 const fmtC = n => { if (MASK.on) return MASKED; const a = Math.abs(n), s = n < 0 ? '-' : ''; return a >= 1e6 ? s + (a / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : a >= 1e3 ? s + (a / 1e3).toFixed(a >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : s + Math.round(a); };
 
 const ICONS = {
@@ -1829,12 +1829,11 @@ function renderHeader() {
   $('#fab').hidden = !fabOn; if (!fabOn) fabMenu(false);
   document.title = (n ? `(${n}) ` : '') + 'Finance Tracker';
 }
-// Credit card tile: "owed / available" (whole pesos) on top, the total limit (temporary limit included) below.
+// Credit card tile: "owed / available" (with cents) on top, the total limit (temporary limit included) below.
 // With nothing owed (zero, a fraction of a centavo either way, or an overpaid card) the top line is only the available amount.
-// Owed under ₱1 keeps its centavos so it never reads as a red ₱0.
 function cardLines(owed, limit) {
   const left = limit - owed, owes = owed >= 0.005;
-  return `<span class="cct">${owes ? `<span class="ow">${owed < 1 ? fmt(owed) : fmt0(owed)}</span><span class="sl"> / </span>` : ''}<span class="avl${left < -0.005 ? ' over' : ''}">${fmt0(Math.max(0, left))}</span></span><span class="ccl">Limit <b>${fmt0(limit)}</b></span>`;
+  return `<span class="cct">${owes ? `<span class="ow">${fmt(owed)}</span><span class="sl"> / </span>` : ''}<span class="avl${left < -0.005 ? ' over' : ''}">${fmt(Math.max(0, left))}</span></span><span class="ccl">Limit <b>${fmt(limit)}</b></span>`;
 }
 // Tile text is sized in passes over every tile at once (all writes, then all reads), so the page
 // lays out a few times in total instead of a few times per tile.
@@ -1848,11 +1847,19 @@ function shrinkOverflow(jobs, min) {
 }
 // Credit card lines: the top line only shrinks; the limit line grows or shrinks to fill the width.
 // It leaves 3% spare so a scrollbar appearing after the fit does not clip the text.
+// A top line that would end up under 11 px (narrow phone tiles) splits in two: "owed /" above the available amount.
 function fitCardLines() {
   const fz = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fz')) || 1;
-  const jobs = [...document.querySelectorAll('#view .achip .cct')].map(el => ({ el, max: 17 * fz }))
+  const tops = [...document.querySelectorAll('#view .achip .cct')];
+  tops.forEach(el => el.classList.remove('stack'));
+  const jobs = tops.map(el => ({ el, max: 17 * fz }))
     .concat([...document.querySelectorAll('#view .achip .ccl')].map(el => ({ el, max: 24 * fz })));
   if (!jobs.length) return;
+  const tight = sizeLines(jobs).filter(j => j.max === 17 * fz && j.el.querySelector('.ow') && (j.size < 11 || j.el.scrollWidth > j.el.clientWidth + 0.5));
+  tight.forEach(j => j.el.classList.add('stack'));
+  if (tight.length) sizeLines(tight);
+}
+function sizeLines(jobs) {
   jobs.forEach(j => { j.el.style.fontSize = '20px'; });
   // Measure the text itself: a block's scrollWidth never reports less than its own width.
   const text = document.createRange();
@@ -1864,6 +1871,7 @@ function fitCardLines() {
     return true;
   });
   shrinkOverflow(sized, 9);
+  return sized;
 }
 // Shrink each account tile's name until it fits on one line (down to a readable minimum).
 function fitTileNames() {
@@ -1875,6 +1883,13 @@ function fitTileNames() {
   jobs.forEach(j => { j.size = Math.max(MIN, Math.floor(j.size * j.cw / j.sw * 2) / 2); j.el.style.fontSize = j.size + 'px'; });
   shrinkOverflow(jobs, MIN);
   jobs.filter(j => j.el.scrollWidth > j.el.clientWidth + 0.5).forEach(j => { j.el.style.letterSpacing = '-0.04em'; });
+  // Balances that don't fit (long amounts with cents on narrow tiles) shrink so the cents stay visible.
+  const bals = [...document.querySelectorAll('#view .achip .av')];
+  bals.forEach(el => { el.style.fontSize = ''; });
+  const over = bals.map(el => ({ el, sw: el.scrollWidth, cw: el.clientWidth })).filter(j => j.cw && j.sw > j.cw + 0.5);
+  over.forEach(j => { j.size = parseFloat(getComputedStyle(j.el).fontSize); });
+  over.forEach(j => { j.size = Math.max(MIN, Math.floor(j.size * j.cw / j.sw * 2) / 2); j.el.style.fontSize = j.size + 'px'; });
+  shrinkOverflow(over, MIN);
 }
 let fitTilesT = 0;
 window.addEventListener('resize', () => { clearTimeout(fitTilesT); fitTilesT = setTimeout(() => { if (UI.view === 'home') fitTileNames(); }, 120); });
@@ -2095,7 +2110,7 @@ function vHome() {
   let selTop;
   if (sel) {
     const cr = isCredit(sel);
-    selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:calc(19px*var(--fz,1));font-weight:500">${esc(sel.name)}</b></div><div class="big ${!cr && b[sel.id] < 0 ? 'neg' : ''}">${cr ? `${fmt(-b[sel.id])}<small> / ${fmt0(cardLimit(sel))}</small>` : fmt(b[sel.id])}</div>`;
+    selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:calc(19px*var(--fz,1));font-weight:500">${esc(sel.name)}</b></div><div class="big ${!cr && b[sel.id] < 0 ? 'neg' : ''}">${cr ? `${fmt(-b[sel.id])}<small> / ${fmt(cardLimit(sel))}</small>` : fmt(b[sel.id])}</div>`;
   } else selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:calc(19px*var(--fz,1));font-weight:500" class="mut">None selected</b></div><div class="mut" style="font-size:calc(14px*var(--fz,1));text-align:right">Tap an account to select it<br>Hold it for details</div>`;
   const plans = DB.planned.filter(p => p.active).sort((a, b) => a.nextDue.localeCompare(b.nextDue)).slice(0, 4);
   let recs = DB.records.filter(r => !sel || r.accountId === sel.id || r.toAccountId === sel.id); recs = sortRecs(recs).slice(0, 5);
@@ -3226,7 +3241,7 @@ function vSettings() {
   const b = balances(), mode = accountSort(), accs = sortAccounts(activeAccounts(), b, mode), tab = UI.catTab;
   const handle = mode === 'manual' ? `<div class="handle" title="Drag to reorder">${ic('handle', 26)}</div>` : '';
   const accRows = accs.map(a => `<div class="arow drow" data-id="${esc(a.id)}">${handle}
-    <span style="color:${accColor(a.id)}">${ic(typeIcon(a.type), 22)}</span><div class="mid" style="flex:1;min-width:0"><b style="display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}${a.excluded ? '<span class="tag or">excluded</span>' : ''}</b><small>${ATYPES[a.type] ? ATYPES[a.type].n : ''} · ${isCredit(a) ? fmt(-b[a.id]) + ' owed / ' + fmt0(cardLimit(a)) : fmt(b[a.id])}</small>${tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))}</small>` : ''}</div>
+    <span style="color:${accColor(a.id)}">${ic(typeIcon(a.type), 22)}</span><div class="mid" style="flex:1;min-width:0"><b style="display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.name)}${a.excluded ? '<span class="tag or">excluded</span>' : ''}</b><small>${ATYPES[a.type] ? ATYPES[a.type].n : ''} · ${isCredit(a) ? fmt(-b[a.id]) + ' owed / ' + fmt(cardLimit(a)) : fmt(b[a.id])}</small>${tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))}</small>` : ''}</div>
     <button class="hbtn" data-act="editacc" data-id="${esc(a.id)}">${ic('edit', 22)}</button></div>`).join('');
   const cats = userCats(tab).map(c => {
     const subs = subsOf(c.id);
@@ -4041,7 +4056,7 @@ function accountSheet(id) {
     const extra = num($('#a-tlim', d).value), days = Math.floor(num($('#a-tdays', d).value)), base = num($('#a-limit', d).value);
     $('#a-tnote', d).textContent = !(extra > 0) ? 'Optional: an extra amount added to the limit for a set number of days.'
       : !(days >= 1) ? 'Enter how many days the temporary limit lasts.'
-      : `Total limit ${fmt0(base + extra)} until ${fmtD(addDays(today(), days))}, then back to ${fmt0(base)}.`;
+      : `Total limit ${fmt(base + extra)} until ${fmtD(addDays(today(), days))}, then back to ${fmt(base)}.`;
   };
   ['#a-tlim', '#a-tdays', '#a-limit'].forEach(s => $(s, d).addEventListener('input', tempInfo)); tempInfo();
   $('#a-colors', d).onclick = e => { const b = e.target.closest('[data-color]'); if (!b) return; selColor = b.dataset.color; $$('.sw2', d).forEach(x => x.classList.toggle('on', x === b)); };
@@ -4080,8 +4095,8 @@ function accountDetail(id) {
   const a = accById(id), b = balances()[id], cr = isCredit(a), L = cardLimit(a);
   const recs = sortRecs(DB.records.filter(r => r.accountId === id || r.toAccountId === id)).slice(0, 8);
   const inc = DB.records.filter(r => r.accountId === id && r.type === 'income').reduce((s, r) => s + num(r.amount), 0), exp = DB.records.filter(r => r.accountId === id && r.type === 'expense').reduce((s, r) => s + num(r.amount), 0);
-  const body = `<div style="text-align:center;margin-bottom:8px"><small>${ATYPES[a.type].n}${a.excluded ? ' · excluded from totals' : ''}</small><br><b style="font-size:calc(32px*var(--fz,1))">${cr ? fmt(-b) : fmt(b)}</b><br><small>${cr ? `owed of ${fmt0(L)} limit · available ${fmt(L + b)}` : 'current balance'}</small>
-   ${cr && tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))} (base ${fmt0(a.creditLimit)} + temp ${fmt0(a.tempLimit)})</small>` : ''}
+  const body = `<div style="text-align:center;margin-bottom:8px"><small>${ATYPES[a.type].n}${a.excluded ? ' · excluded from totals' : ''}</small><br><b style="font-size:calc(32px*var(--fz,1))">${cr ? fmt(-b) : fmt(b)}</b><br><small>${cr ? `owed of ${fmt(L)} limit · available ${fmt(L + b)}` : 'current balance'}</small>
+   ${cr && tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))} (base ${fmt(a.creditLimit)} + temp ${fmt(a.tempLimit)})</small>` : ''}
    ${cr ? `<div class="pbar" style="margin:10px 0"><i style="width:${Math.min(100, Math.max(0, -b / (L || 1) * 100))}%;background:${-b / (L || 1) > .8 ? 'var(--red)' : 'var(--blue2)'}"></i></div>` : ''}</div>
    <div class="kpis" style="padding:0 0 10px"><div class="kpi"><span class="lbl">Total income</span><b class="pos">${fmt(inc)}</b></div><div class="kpi"><span class="lbl">Total expenses</span><b class="neg">${fmt(exp)}</b></div></div>
    <h3 style="font-size:calc(17px*var(--fz,1));font-weight:500;margin:10px 0 0">Latest records</h3>${recs.length ? recs.map(recRow).join('') : '<div class="empty">No records yet.</div>'}`;
@@ -4630,11 +4645,11 @@ function sCredit() {
   const rg = periodRange(UI.periods.stats), cards = activeAccounts().filter(isCredit), b = balances();
   if (!cards.length) return empty('No credit cards yet.<br>Add an account of type “Credit card”.');
   let owed = 0, lim = 0; cards.forEach(a => { owed += Math.max(0, -b[a.id]); lim += cardLimit(a); });
-  return `<div class="kpis">${kpi('Total owed', fmt(owed), owed ? 'neg' : '')}${kpi('Total limit', fmt0(lim))}${kpi('Available', fmt(lim - owed))}${kpi('Utilization', lim ? Math.round(owed / lim * 100) + '%' : '–')}</div>` + cards.map(a => {
+  return `<div class="kpis">${kpi('Total owed', fmt(owed), owed ? 'neg' : '')}${kpi('Total limit', fmt(lim))}${kpi('Available', fmt(lim - owed))}${kpi('Utilization', lim ? Math.round(owed / lim * 100) + '%' : '–')}</div>` + cards.map(a => {
     const L = cardLimit(a), o = -b[a.id], u = L ? o / L : 0;
     const spent = sumAmt(DB.records.filter(r => r.accountId === a.id && r.type === 'expense' && inRange(r.date, rg)));
     const paid = sumAmt(DB.records.filter(r => r.accountId === a.id && r.type === 'income' && inRange(r.date, rg))) + sumAmt(DB.records.filter(r => r.toAccountId === a.id && r.type === 'transfer' && inRange(r.date, rg)));
-    return `<div class="card"><div class="row"><b style="font-size:calc(18px*var(--fz,1))">${esc(a.name)}</b><div style="text-align:right;flex:none"><b class="${o > 0 ? 'neg' : ''}" style="font-size:calc(19px*var(--fz,1))">${fmt(o)}</b><br><small>of ${fmt0(L)}</small></div></div>${tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))} (base ${fmt0(a.creditLimit)} + temp ${fmt0(a.tempLimit)})</small>` : ''}<div class="pbar" style="margin:12px 0 6px"><i style="width:${Math.min(100, Math.max(0, u * 100))}%;background:${u > .8 ? 'var(--red)' : u > .5 ? 'var(--orange)' : 'var(--blue2)'}"></i></div>
+    return `<div class="card"><div class="row"><b style="font-size:calc(18px*var(--fz,1))">${esc(a.name)}</b><div style="text-align:right;flex:none"><b class="${o > 0 ? 'neg' : ''}" style="font-size:calc(19px*var(--fz,1))">${fmt(o)}</b><br><small>of ${fmt(L)}</small></div></div>${tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))} (base ${fmt(a.creditLimit)} + temp ${fmt(a.tempLimit)})</small>` : ''}<div class="pbar" style="margin:12px 0 6px"><i style="width:${Math.min(100, Math.max(0, u * 100))}%;background:${u > .8 ? 'var(--red)' : u > .5 ? 'var(--orange)' : 'var(--blue2)'}"></i></div>
      <div class="row"><small>${Math.round(u * 100)}% used</small><small style="text-align:right">Available ${fmt(L - o)}</small></div>
      <div class="kpis" style="padding:12px 0 0"><div class="kpi"><span class="lbl">Charged · ${esc(periodLabel(UI.periods.stats))}</span><b>${fmt(spent)}</b></div><div class="kpi"><span class="lbl">Payments in</span><b class="pos">${fmt(paid)}</b></div></div></div>`;
   }).join('');
@@ -4774,7 +4789,7 @@ function sTips() {
     trend.push({ html: tipCard(more ? 'warn' : 'save', more ? 'trend' : 'down', `${esc(nm)} is ${more ? 'up' : 'down'} ${pc}%`, `${fmt(x.c)} so far this month versus ${fmt(x.p)} over the same days last month.`) });
   });
 
-  activeAccounts().filter(a => isCredit(a) && !a.excluded && cardLimit(a) > 0).forEach(a => { const o = -balances()[a.id], u = o / cardLimit(a); if (u >= 0.5) alert.push({ html: tipCard(u >= 0.8 ? 'alert' : 'warn', 'card', `${esc(a.name)} is ${Math.round(u * 100)}% used`, `You owe ${fmt(o)} of ${fmt0(cardLimit(a))}${tempLimitOn(a) ? `, including a temporary limit that expires in ${daysText(tempLimitDays(a))}` : ''}. Keeping card use under about 30% of the limit is easier on your credit and your budget.`) }); });
+  activeAccounts().filter(a => isCredit(a) && !a.excluded && cardLimit(a) > 0).forEach(a => { const o = -balances()[a.id], u = o / cardLimit(a); if (u >= 0.5) alert.push({ html: tipCard(u >= 0.8 ? 'alert' : 'warn', 'card', `${esc(a.name)} is ${Math.round(u * 100)}% used`, `You owe ${fmt(o)} of ${fmt(cardLimit(a))}${tempLimitOn(a) ? `, including a temporary limit that expires in ${daysText(tempLimitDays(a))}` : ''}. Keeping card use under about 30% of the limit is easier on your credit and your budget.`) }); });
   const od = DB.planned.filter(p => p.active && p.nextDue < t); if (od.length) alert.push({ html: tipCard('alert', 'clock', `${od.length} planned payment${od.length > 1 ? 's are' : ' is'} overdue`, od.slice(0, 4).map(p => `${esc(p.name)} (${daysBetween(p.nextDue, t)}d)`).join(', ') + '. Open Planned payments to confirm them.') });
   DB.debts.filter(d => debtLeft(d) > 0.004 && d.dueDate && d.dueDate < t).slice(0, 4).forEach(d => alert.push({ html: tipCard('alert', 'debt', d.direction === 'owe' ? `You owe ${esc(d.person)}` : `${esc(d.person)} owes you`, `${fmt(debtLeft(d))}${d.note ? ' for ' + esc(d.note) : ''}, due ${fmtD(d.dueDate)} (${daysBetween(d.dueDate, t)} days ago).`) }));
   save.sort((a, b) => b.score - a.score); price.sort((a, b) => b.score - a.score);
