@@ -512,6 +512,15 @@ b,strong{font-weight:700}
 /* Temporary credit limit: a pill on the card tile and a note line elsewhere. */
 .achip .tmpb{align-self:flex-start;max-width:100%;margin-top:2px;padding:1px 5px;border-radius:8px;background:#FEF3C7;color:#92400E;font-size:calc(10.5px*var(--fz,1));font-weight:600;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .achip.sel .tmpb{background:rgba(255,255,255,.22);color:#fff}
+/* Credit card tiles: owed / available on top, the total limit below, each sized to the tile by fitCardLines() */
+.achip .cct{display:block;white-space:nowrap;overflow:hidden;font-size:calc(17px*var(--fz,1));font-weight:700;line-height:1.2}
+.achip .cct .ow{color:var(--red)}.achip .cct .ow.zero{color:inherit}
+.achip .cct .avl{color:var(--green)}.achip .cct .avl.over{color:var(--red)}
+.achip .cct .sl{color:var(--mut);font-weight:500}
+.achip .ccl{display:block;white-space:nowrap;overflow:hidden;font-size:calc(14px*var(--fz,1));line-height:1.15;color:var(--mut);font-weight:600}
+.achip .ccl b{color:var(--txt);font-weight:700}
+.achip.sel .cct .ow,.achip.sel .cct .avl.over{color:#FFD5DC}.achip.sel .cct .ow.zero{color:#fff}.achip.sel .cct .avl{color:#C9F7DE}
+.achip.sel .cct .sl,.achip.sel .ccl{color:#DBEAFE}.achip.sel .ccl b{color:#fff}
 .tmpn{display:block;color:#B45309;font-size:calc(12.5px*var(--fz,1));font-weight:500}
 .chip{background:#fff;border:1px solid #E2E8F0;box-shadow:var(--shadow-card);font-weight:600}
 /* Floating + button (every tab but Home) and its Income / Expense / Transfer menu. */
@@ -1772,8 +1781,31 @@ function renderHeader() {
   $('#fab').hidden = !fabOn; if (!fabOn) fabMenu(false);
   document.title = (n ? `(${n}) ` : '') + 'Finance Tracker';
 }
+// Credit card tile: "owed / available" (whole pesos) on top, the total limit (temporary limit included) below.
+// Owed is red only when something is owed; nothing owed or an overpaid card uses the normal color.
+function cardLines(owed, limit) {
+  const left = limit - owed;
+  return `<span class="cct"><span class="ow${owed < 0.005 ? ' zero' : ''}">${fmt0(owed)}</span><span class="sl"> / </span><span class="avl${left < -0.005 ? ' over' : ''}">${fmt0(Math.max(0, left))}</span></span><span class="ccl">Limit <b>${fmt0(limit)}</b></span>`;
+}
+// Sizes one line to its tile: the top line only shrinks; the limit line grows or shrinks to fill the width.
+function fitLine(el, max, min) {
+  el.style.fontSize = '20px';
+  // Measure the text itself: a block's scrollWidth never reports less than its own width.
+  const text = document.createRange(); text.selectNodeContents(el);
+  const room = el.clientWidth, need = text.getBoundingClientRect().width;
+  if (!room || !need) { el.style.fontSize = ''; return; }
+  let size = Math.max(min, Math.min(max, Math.floor(20 * room / need * 2) / 2));
+  el.style.fontSize = size + 'px';
+  while (el.scrollWidth > el.clientWidth + 0.5 && size > min) { size -= 0.5; el.style.fontSize = size + 'px'; }
+}
+function fitCardLines() {
+  const fz = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fz')) || 1;
+  document.querySelectorAll('#view .achip .cct').forEach(el => fitLine(el, 17 * fz, 9));
+  document.querySelectorAll('#view .achip .ccl').forEach(el => fitLine(el, 24 * fz, 9));
+}
 // Shrink each account tile's name until it fits on one line (down to a readable minimum).
 function fitTileNames() {
+  fitCardLines();
   const MIN = 9;
   document.querySelectorAll('#view .achip .an span').forEach(s => {
     s.style.fontSize = s.style.letterSpacing = '';
@@ -1994,11 +2026,11 @@ function vHome() {
   let sel = UI.selAcc && accById(UI.selAcc); if (!sel || sel.archived) { sel = null; UI.selAcc = null; }
   const chips = accs.map(a => {
     const cr = isCredit(a), owed = -b[a.id];
-    // A card with nothing owed shows its whole limit (temporary limit included) instead of a red zero.
+    // A card with nothing owed shows ₱0 owed in the normal color (never a red zero) and its whole limit as available.
     const free = cr && Math.abs(owed) < 0.005;
     const temp = cr && tempLimitOn(a);
     const pay = cr && a.id === UI.selAcc;
-    const tile = `<button class="achip ${cr ? 'cc' : ''} ${free ? 'free' : ''} ${a.id === UI.selAcc ? 'sel' : ''} ${a.excluded ? 'exc' : ''} ${pay ? 'paysp' : ''}" data-act="selacc" data-id="${esc(a.id)}" style="--ac:${accColor(a.id)}"${temp ? ` title="${esc(tempLimitNote(a))}"` : ''}><div class="an">${ic(typeIcon(a.type), 18)}<span>${esc(a.name)}</span></div><div class="av">${free ? `${fmt0(cardLimit(a))}<small>Available limit</small>` : cr ? `${fmt(owed)}<small>/ ${fmt0(cardLimit(a))}</small>` : fmt(b[a.id])}</div>${temp ? `<span class="tmpb" aria-label="${esc(tempLimitNote(a))}">Incl. temp · ${tempLimitDays(a)}d</span>` : ''}</button>`;
+    const tile = `<button class="achip ${cr ? 'cc' : ''} ${free ? 'free' : ''} ${a.id === UI.selAcc ? 'sel' : ''} ${a.excluded ? 'exc' : ''} ${pay ? 'paysp' : ''}" data-act="selacc" data-id="${esc(a.id)}" style="--ac:${accColor(a.id)}"${temp ? ` title="${esc(tempLimitNote(a))}"` : ''}><div class="an">${ic(typeIcon(a.type), 18)}<span>${esc(a.name)}</span></div>${cr ? cardLines(owed, cardLimit(a)) : `<div class="av">${fmt(b[a.id])}</div>`}${temp ? `<span class="tmpb" aria-label="${esc(tempLimitNote(a))}">Incl. temp · ${tempLimitDays(a)}d</span>` : ''}</button>`;
     return pay ? `<div class="atile">${tile}<button type="button" class="tpay" data-act="cardpay" data-id="${esc(a.id)}" aria-label="Make a payment to ${esc(a.name)}">${ic('card', 18)}<span class="tpl">Make a payment</span><span class="tps">Pay</span></button></div>` : tile;
   }).join('');
   let selTop;
