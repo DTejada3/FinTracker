@@ -71,6 +71,37 @@ class NotifyBridge(
         onBackgroundSyncDone?.invoke(status ?: "done")
     }
 
+    /** Saving a file: see [FileSaver]. Returns the file's id, or "" when it can't be saved. */
+    @JavascriptInterface
+    fun saveFileStart(name: String?, mime: String?): String {
+        if (!trusted() || name == null || mime == null) return ""
+        return activity?.fileSaver?.start(name, mime) ?: ""
+    }
+
+    @JavascriptInterface
+    fun saveFileAppend(id: String?, base64: String?): Boolean {
+        if (!trusted() || id == null || base64 == null) return false
+        return activity?.fileSaver?.append(id, base64) ?: false
+    }
+
+    /** The answer arrives in window.financeTrackerFileSaved(id, status, name). */
+    @JavascriptInterface
+    fun saveFileFinish(id: String?) {
+        if (!trusted() || id == null) return
+        activity?.fileSaver?.finish(id)
+    }
+
+    /** False on Android 9 and older, where the person picks the place on Android's Save screen. */
+    @JavascriptInterface
+    fun savesToDownloads(): Boolean = Build.VERSION.SDK_INT >= 29
+
+    /** Android's share menu for saved files; [ids] is a JSON array. False when they are no longer there. */
+    @JavascriptInterface
+    fun shareFiles(ids: String?): Boolean {
+        if (!trusted() || ids == null) return false
+        return activity?.fileSaver?.share(ids) ?: false
+    }
+
     companion object {
         const val NAME = "FinanceTrackerAndroid"
         val PERMISSION = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null

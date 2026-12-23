@@ -100,6 +100,11 @@ class MainActivity : ComponentActivity() {
     val bridge by lazy { NotifyBridge(this, this) }
     // Registered before the activity starts, as Android requires for result launchers.
     val pictureChooser = PictureChooser(this)
+    val fileSaver = FileSaver(this) { id, status, name ->
+        webView?.evaluateJavascript(
+            "window.financeTrackerFileSaved?.(${JSONObject.quote(id)}, ${JSONObject.quote(status)}, ${JSONObject.quote(name)})", null
+        )
+    }
     private var pendingOpenView: String? = null
     private var pageReady = false
 
@@ -110,6 +115,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ReminderAlarms.ensureChannel(this)
         ReminderUpkeep.start(this)
+        fileSaver.clearOld()
         pendingOpenView = openViewOf(intent)
         setContent {
             FinanceTrackerTheme {
