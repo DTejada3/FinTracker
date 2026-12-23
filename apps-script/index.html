@@ -790,12 +790,12 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .fold-card{position:relative}.fold-clip{position:absolute;top:12px;right:44px}.has-clip .fold-hd .mid{margin-right:40px}.fold-bd .pstrip{margin:12px 0 0}
 .gal-img{display:grid;place-items:center;max-width:100%;max-height:100%;min-height:120px;min-width:120px;color:#fff}.viewer.gal img{user-select:none;-webkit-user-drag:none}.gal button{position:absolute;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#000a;color:#fff;border:1px solid #fff5}.gal .gprev{left:10px;top:calc(50% - 24px)}.gal .gnext{right:10px;top:calc(50% - 24px)}.gal .gnext svg{transform:rotate(-90deg)}.gal .gprev svg{transform:rotate(90deg)}.gal .gclose{right:10px;top:calc(10px + env(safe-area-inset-top,0px))}.gal .gcount{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:#000a;color:#fff;border-radius:14px;padding:4px 14px;font-size:14px}
 .tdisc{display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr);gap:8px;align-items:center}
-.itl .off{color:var(--green)}
+.tdisc.tax b{color:var(--txt)}.itl .off{color:var(--green)}
 .additem{border-style:dashed;margin:-2px 0 14px}
 .itemlist{border:1px solid var(--line);border-radius:14px;padding:2px 12px;margin:12px 0}
 .itemlist>b{display:block;padding:9px 0 7px}
 .itl{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
-.itl>div{min-width:0;overflow-wrap:anywhere}
+.itemlist>.itl:first-child{border-top:0}.itl>div{min-width:0;overflow-wrap:anywhere}
 .itl small{display:block;color:var(--mut)}
 .itl b{flex:none}
 .itl.tot span{color:var(--mut)}
@@ -2145,7 +2145,11 @@ const cardPayParts = group => ['x', 'c'].map(k => DB.records.find(r => r.id === 
 // (and older app versions, which read only the subtotal) keep working.
 // An item's discount is d (value) and dt ('f' amount or 'p' percent); a is then the subtotal after it.
 // A discount on the whole record is one more entry, { n: 'Discount', a: minus the amount, o: 'f' or 'p',
-// v: value }, which itemsOf leaves out and discOf reads. All a values always add up to the record total.
+// v: value }, which itemsOf leaves out and discOf reads. A tax on the whole expense is the last entry,
+// { n: 'Tax', a: the amount, x: 'f' or 'p', v: value }, read by taxOf. It has no o, so an older app version shows it as an
+// item called Tax. All a values always add up to the record total.
+// A single-item expense has a row only when it has a discount or tax, and the row holds just those entries: the record's own
+// qty and unitAmount give the subtotal, and its amount is the total after both.
 // An item's photos are rows of their own in Receipts, id "ipic_<id>". The item keeps the first id in p and any
 // others in ps (an array). See "Attached pictures" below. The Receipts tab leaves these rows out (isItemPic).
 // It is a Settings row, so the Records sheet needs no new column. The key is the record id, or "sp_<group>" for a split
@@ -2255,18 +2259,19 @@ function itemsOf(r) {
   const v = (DB.settings || {})[itemsKey(r)]; if (!v) return [];
   try {
     const a = JSON.parse(v);
-    return Array.isArray(a) ? a.filter(x => x && typeof x === 'object' && !x.o).map(x => {
+    return Array.isArray(a) ? a.filter(x => x && typeof x === 'object' && !x.o && !x.x).map(x => {
       const a = r2(num(x.a)), q = num(x.q) > 0 ? num(x.q) : 1, d = num(x.d) > 0 ? num(x.d) : '';
       return { n: String(x.n ?? ''), a, q, u: q === 1 && !d ? a : num(x.u) > 0 ? num(x.u) : a / q, d, dt: x.dt === 'p' ? 'p' : 'f', c: String(x.c || ''), s: String(x.s || ''), p: String(x.p || ''), ps: cleanIds(x.ps) };
     }) : [];
   } catch (e) { return []; }
 }
-// The discount on a whole itemized record: { v: value, t: 'f' amount or 'p' percent, a: amount taken off }, or null.
-function discOf(r) {
-  if (itemsOf(r).length < 2) return null;
-  const x = JSON.parse(DB.settings[itemsKey(r)]).find(y => y && y.o);
-  return x && num(x.v) > 0 ? { v: num(x.v), t: x.o === 'p' ? 'p' : 'f', a: r2(-num(x.a)) } : null;
+// The discount (k 'o') or tax (k 'x') on a whole record: { v: value, t: 'f' amount or 'p' percent, a: the amount }, or null.
+function sumEntry(r, k) {
+  if (!r || (r.type !== 'expense' && r.type !== 'income') || cardPayInfo(r)) return null;
+  const v = (DB.settings || {})[itemsKey(r)]; if (!v) return null;
+  try { const x = JSON.parse(v).find(y => y && y[k]); return x && num(x.v) > 0 ? { v: num(x.v), t: x[k] === 'p' ? 'p' : 'f', a: Math.abs(r2(num(x.a))) } : null; } catch (e) { return null; }
 }
+const discOf = r => sumEntry(r, 'o'), taxOf = r => sumEntry(r, 'x');
 // What a discount takes off an amount: never less than 0 or more than the amount itself.
 const discAmt = (base, v, type) => num(v) > 0 ? Math.max(0, Math.min(base, r2(type === 'p' ? base * num(v) / 100 : num(v)))) : 0;
 const discTooBig = (base, v, type) => type === 'p' ? num(v) > 100 : r2(num(v)) > base;
@@ -2274,12 +2279,18 @@ const discTag = (v, type) => type === 'p' ? ` (${num(v)}%)` : '';
 // An item's amount before and after its own discount.
 const itemGross = x => r2(num(x.q) * num(x.u));
 const itemSub = x => r2(itemGross(x) - discAmt(itemGross(x), x.d, x.dt));
-// Adds up items and the record discount: gross, item discounts, record discount, total.
-function itemSums(items, disc) {
+// Tax on an amount: a percentage of it, or a fixed amount.
+const taxAmt = (base, v, type) => num(v) > 0 ? r2(type === 'p' ? base * num(v) / 100 : num(v)) : 0;
+// Adds up items, the record discount and the tax: gross, item discounts, record discount, tax, total. The tax comes last, on
+// the amount after all discounts. A single item works too: [{ q, u }].
+function itemSums(items, disc, tax) {
   const gross = r2(items.reduce((t, x) => t + itemGross(x), 0)), net = r2(items.reduce((t, x) => t + itemSub(x), 0));
   const off = disc ? discAmt(net, disc.v, disc.t) : 0;
-  return { gross, itemOff: r2(gross - net), net, off, total: r2(net - off) };
+  const base = r2(net - off), plus = tax ? taxAmt(base, tax.v, tax.t) : 0;
+  return { gross, itemOff: r2(gross - net), net, off, base, tax: plus, total: r2(base + plus) };
 }
+// The sums of a saved record, with one item or several.
+const sumsOf = (r, its = itemsOf(r)) => itemSums(its.length > 1 ? its : [{ q: r.qty, u: r.unitAmount }], discOf(r), taxOf(r));
 // Unit prices show two decimals, or up to four when typed with a fraction of a centavo, so the sum reads true.
 const itemPrice = u => MASK.on || r2(u) === u ? fmt(u) : CUR + u.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 // "2 × ₱50.00 = ₱100.00", or just the amount for a quantity of 1.
@@ -2292,19 +2303,20 @@ function itemCat(r, x) {
   const sc = x.s && subById(x.s);
   return { categoryId: x.c, subCategoryId: sc && sc.categoryId === x.c ? x.s : '' };
 }
-// Saves a record's items under newKey (only with 2 or more items) and removes the row under
-// oldKey when the record's key changed or it has no items any more. New photos are saved, and the photo
+// Saves a record's items under newKey (only with 2 or more items), with its discount and tax, and removes the row under
+// oldKey when the record's key changed or nothing is left to keep. For a single item pass [{ q, u }]: only the discount and tax are kept. New photos are saved, and the photo
 // rows of items or photos that are gone are deleted.
 function itemPicIds(key) {
   try { return JSON.parse((DB.settings || {})[key] || '[]').flatMap(x => x ? [x.p, ...cleanIds(x.ps)] : []).filter(Boolean); } catch (e) { return []; }
 }
-function writeItems(oldKey, newKey, items, disc) {
-  const keep = !!newKey && !!items && items.length > 1, before = new Set([oldKey, newKey].filter(Boolean).flatMap(itemPicIds));
+function writeItems(oldKey, newKey, items, disc, tax) {
+  const many = !!items && items.length > 1, s = itemSums(items || [], disc, tax), keep = !!newKey && !!items && (many || s.off > 0 || s.tax > 0), before = new Set([oldKey, newKey].filter(Boolean).flatMap(itemPicIds));
   if (keep) {
     // pics is the list from the form; without it the photos stay as they are.
     const itemIds = x => x.pics ? keepPics(x.pics, x.n) : [x.p, ...(x.ps || [])].filter(Boolean);
-    const rows = items.map(x => { const [p, ...ps] = itemIds(x); [p, ...ps].forEach(id => before.delete(id)); return { n: x.n, a: x.a, ...(num(x.q) > 0 && (num(x.q) !== 1 || num(x.d) > 0) ? { q: num(x.q), u: num(x.u) } : {}), ...(num(x.d) > 0 ? { d: num(x.d), dt: x.dt === 'p' ? 'p' : 'f' } : {}), c: x.c || '', s: x.c ? (x.s || '') : '', ...(p ? { p } : {}), ...(ps.length ? { ps } : {}) }; });
-    if (disc && num(disc.v) > 0) rows.push({ n: 'Discount', a: -itemSums(items, disc).off, o: disc.t === 'p' ? 'p' : 'f', v: num(disc.v) });
+    const rows = (many ? items : []).map(x => { const [p, ...ps] = itemIds(x); [p, ...ps].forEach(id => before.delete(id)); return { n: x.n, a: x.a, ...(num(x.q) > 0 && (num(x.q) !== 1 || num(x.d) > 0) ? { q: num(x.q), u: num(x.u) } : {}), ...(num(x.d) > 0 ? { d: num(x.d), dt: x.dt === 'p' ? 'p' : 'f' } : {}), c: x.c || '', s: x.c ? (x.s || '') : '', ...(p ? { p } : {}), ...(ps.length ? { ps } : {}) }; });
+    if (s.off > 0) rows.push({ n: 'Discount', a: -s.off, o: disc.t === 'p' ? 'p' : 'f', v: num(disc.v) });
+    if (s.tax > 0) rows.push({ n: 'Tax', a: s.tax, x: tax.t === 'p' ? 'p' : 'f', v: num(tax.v) });
     setSetting(newKey, JSON.stringify(rows));
   }
   if (oldKey && (!keep || oldKey !== newKey) && DB.settings && Object.prototype.hasOwnProperty.call(DB.settings, oldKey)) del('Settings', oldKey);
@@ -3219,7 +3231,7 @@ ACT.rseledit = () => {
       let changed = 0;
       batchOps(() => units.forEach(u => {
         const catRecs = cat ? new Set(batchCatRecs(u, type).map(x => x.id)) : new Set();
-        if (catRecs.size) { const its = itemsOf(u.head); if (its.some(x => x.c)) { writeItems(itemsKey(u.head), itemsKey(u.head), its.map(x => ({ ...x, c: '', s: '' })), discOf(u.head)); changed++; } }
+        if (catRecs.size) { const its = itemsOf(u.head); if (its.some(x => x.c)) { writeItems(itemsKey(u.head), itemsKey(u.head), its.map(x => ({ ...x, c: '', s: '' })), discOf(u.head), taxOf(u.head)); changed++; } }
         u.recs.forEach(x => {
           const y = { ...x };
           if (catRecs.has(x.id)) { y.categoryId = cat; y.subCategoryId = sub || ''; }
@@ -4510,7 +4522,8 @@ function duplicateRecord(r) {
     amount: head.type === 'expense' ? '' : (num(head.amount) || ''), payee: head.payee || '', note: head.note || '', toAccountId: live(head.toAccountId), date: today() };
   if (reportFlagged(head)) copy.excludeFromReport = true;
   if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
-  const its = itemsOf(head); if (its.length > 1) { copy.items = its.map(x => ({ ...x, p: '', ps: [], pics: picSrcs(itemPics(x)).map(src => ({ src })) })); copy.disc = discOf(head); }
+  const its = itemsOf(head); if (its.length > 1) { copy.items = its.map(x => ({ ...x, p: '', ps: [], pics: picSrcs(itemPics(x)).map(src => ({ src })) })); }
+  copy.disc = discOf(head); copy.tax = taxOf(head);
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
 // Duplicate asks whether to copy the record as a new record or as a planned payment.
@@ -4538,8 +4551,9 @@ function duplicateToPlanned(r) {
   const live = id => { const a = accById(id); return a && !a.archived ? id : ''; };
   const cat = catById(head.categoryId), catOk = !tr && cat && cat.type === head.type;
   const to = tr ? live(head.toAccountId) : '';
-  // Planned payments have no item rows, so the items are listed in the note.
-  const its = itemsOf(head), disc = discOf(head), itNote = its.length > 1 ? 'Items: ' + its.map(x => `${x.n} ${itemCalc(x)}`).join(', ') + (disc ? `, Discount${discTag(disc.v, disc.t)} -${fmt(disc.a)}` : '') : '';
+  // Planned payments have no item rows, discount or tax, so those are listed in the note. The amount is the final total.
+  const its = itemsOf(head), disc = discOf(head), tax = taxOf(head), many = its.length > 1;
+  const itNote = (many ? 'Items: ' : '') + [...(many ? its.map(x => `${x.n} ${itemCalc(x)}`) : disc || tax ? [`Subtotal ${fmt(sumsOf(head).gross)}`] : []), ...(disc ? [`Discount${discTag(disc.v, disc.t)} -${fmt(disc.a)}`] : []), ...(tax ? [`Tax${discTag(tax.v, tax.t)} +${fmt(tax.a)}`] : [])].join(', ');
   planSheet(null, {
     type: tr ? 'transfer' : head.type === 'income' ? 'income' : 'expense',
     name: tr ? (to ? 'Transfer to ' + accById(to).name : 'Transfer') : (head.item || head.payee || ''),
@@ -4605,7 +4619,7 @@ function openRecord(o = {}) {
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
   if (!ex && o.copy) Object.assign(F, o.copy);
   F.P = newPics(ex ? recPics(ex) : []);
-  { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; F.disc = (ex ? discOf(ex) : F.disc) || { v: '', t: 'f' }; }
+  { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; F.disc = { ...((ex ? discOf(ex) : F.disc) || { v: '', t: 'f' }) }; F.tax = { ...((ex ? taxOf(ex) : F.tax) || { v: '', t: 'f' }) }; }
   // A name made from the items ("Milk + 2 more") stays automatic, so it follows later item changes.
   if (F.items && F.type === 'expense' && String(F.item || '').trim() === itemsAutoName(F.items)) F.item = '';
   const copied = !ex && o.copy;
@@ -4635,7 +4649,7 @@ function renderForm() {
       + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? esc(itemsAutoName(F.items)) : 'What did you buy?'}" autocomplete="off"><div class="sug"></div></div></div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + (F.items ? itemsField() : `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
-      + fld(F.items ? 'Total amount (after discounts)' : 'Total amount (auto)', `<input type="text" id="f-total" readonly>`) + itemAddBtn()
+      + (F.items || !taxable() ? '' : discField()) + (taxable() ? taxField() : '') + fld(taxable() ? 'Total amount (after discount and tax)' : F.items ? 'Total amount (after discounts)' : 'Total amount (auto)', `<input type="text" id="f-total" readonly>`) + itemAddBtn()
       + `<div class="fld"><span>Payee <i>*</i></span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" placeholder="Store, person or company" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`)
       + `<div class="fld"><span>Expiry date (optional)</span><div class="row"><input type="date" id="f-exp" value="${esc(F.expiryDate || '')}"><button type="button" class="btn sm" style="flex:none" data-act="expclear">Clear</button></div><small style="display:block;margin-top:5px">You will get a reminder on the Home screen 30 days before.</small></div>`
@@ -4666,10 +4680,14 @@ function splitField() {
     <button type="button" class="btn sm" data-act="splitadd" ${F.split.length >= activeAccounts().length ? 'disabled' : ''}>${ic('plus', 18)}Add account</button>
     <div class="splitsum" id="f-splitsum" role="status" aria-live="polite"></div></div>`;
 }
-const formTotal = () => F.items && F.type !== 'transfer' ? itemSums(F.items, F.disc).total : F.type === 'expense' ? r2(num(F.qty) * num(F.unit)) : num(F.amount);
+// Tax, and a discount on a single item, are for expenses only, and not for debt payments (their amount goes to the debt).
+const taxable = () => F.type === 'expense' && !F.debtId;
+const formDisc = () => F.items || taxable() ? F.disc : null, formTax = () => taxable() ? F.tax : null;
+const formSums = (list = F.items || [{ q: F.qty, u: F.unit }]) => itemSums(list, formDisc(), formTax());
+const formTotal = () => F.type === 'transfer' || (F.type === 'income' && !F.items) ? num(F.amount) : formSums().total;
 // The item rows of the record form (F.items). Each subtotal is quantity × unit price; the total is
 // the sum of the subtotals and can't be typed.
-const discType = (attrs, v) => `<select ${attrs} aria-label="Discount type"><option value="f">${esc(CUR)}</option><option value="p" ${v === 'p' ? 'selected' : ''}>%</option></select>`;
+const discType = (attrs, v, label = 'Discount type') => `<select ${attrs} aria-label="${label}"><option value="f">${esc(CUR)}</option><option value="p" ${v === 'p' ? 'selected' : ''}>%</option></select>`;
 function itemsField() {
   const t = F.type === 'income' ? 'income' : 'expense';
   const rows = F.items.map((x, i) => {
@@ -4678,8 +4696,10 @@ function itemsField() {
     return `<div class="irow${x.unsure ? ' unsure' : ''}">${x.unsure ? '<div class="ichk">Hard to read on the receipt. Please check this item.</div>' : ''}<div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : ''}<div class="iopts">${x.d || x.dOn ? '' : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}<div data-ipics="${i}"></div></div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
   }).join('');
   return `<div class="fld itembox"><span>Items <i>*</i></span><div id="f-items">${rows}</div><div class="isum"><span>${F.items.length} items</span><span>Subtotal <b id="f-igross"></b></span></div><div class="isum off" id="f-ioff" hidden><span>Item discounts</span><b></b></div></div>
-   <div class="fld"><span>Discount on the total (optional)</span><div class="tdisc"><input type="number" id="f-disc" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.disc.v)}">${discType('id="f-disct"', F.disc.t)}<b id="f-discoff"></b></div></div>`;
+   ${discField()}`;
 }
+const discField = () => `<div class="fld"><span>${F.items ? 'Discount on the total' : 'Discount'} (optional)</span><div class="tdisc"><input type="number" id="f-disc" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.disc.v)}" aria-label="Discount">${discType('id="f-disct"', F.disc.t)}<b id="f-discoff"></b></div></div>`;
+const taxField = () => `<div class="fld"><span>Tax (optional)</span><div class="tdisc tax"><input type="number" id="f-tax" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.tax.v)}" aria-label="Tax">${discType('id="f-taxt"', F.tax.t, 'Tax type')}<b id="f-taxon"></b></div><small style="display:block;margin-top:5px">Leave empty if the prices already include tax.</small></div>`;
 const itemAddBtn = () => `<button type="button" class="btn full additem" data-act="itemadd">${ic('plus', 18)}Add item</button>`;
 // Add item: the first time, what is already typed becomes item 1 and an empty item 2 is added.
 const newItem = () => ({ n: '', q: 1, u: '', d: '', dt: 'f', c: '', s: '' });
@@ -4698,12 +4718,14 @@ ACT.itemdel = t => {
   if (!F.items || F.items.some(x => x.P && picsBusy(x.P))) return;
   const [gone] = F.items.splice(+t.dataset.i, 1);
   if (F.items.length < 2) {
-    const had = num(gone && gone.d) > 0 || F.items.some(x => num(x.d) > 0) || num(F.disc.v) > 0;
-    const x = F.items[0] || newItem();
+    // An expense keeps one discount: the one on the total, or else the last item's own.
+    const x = F.items[0] || newItem(), own = num(x.d) > 0, rec = num(F.disc.v) > 0;
+    const had = taxable() ? own && rec : num(gone && gone.d) > 0 || own || rec;
+    if (!taxable()) F.disc = { v: '', t: 'f' }; else if (own && !rec) F.disc = { v: x.d, t: x.dt === 'p' ? 'p' : 'f' };
     if (F.type === 'expense') { F.item = String(F.item || '').trim() || x.n; F.qty = num(x.q) > 0 ? x.q : 1; F.unit = x.u; } else F.amount = itemGross(x) || '';
     // The last item's photos become the record's pictures when it has none.
     const pic = picSrcs(itemPics(x)), moved = pic.length && F.type === 'expense' && !F.P.busy && !picSrcs(F.P.list).length; if (moved) F.P = newPics(pic.map(src => ({ src })));
-    F.items = null; F.disc = { v: '', t: 'f' }; const lost = [had && 'Discounts', pic.length && !moved && 'the item photos'].filter(Boolean).join(' and ');
+    F.items = null; const lost = [had && (taxable() ? 'the item discount' : 'discounts'), pic.length && !moved && 'the item photos'].filter(Boolean).join(' and ');
     toast('Back to a single amount' + (lost ? `. ${lost[0].toUpperCase() + lost.slice(1)} were removed.` : ''));
   }
   renderForm();
@@ -4716,11 +4738,17 @@ function cleanItems() {
   if (bad >= 0) { toast(!its[bad].n ? `Enter a name for item ${bad + 1}` : !(its[bad].q > 0) ? `Enter a quantity for item ${bad + 1}` : its[bad].u < 0 ? `Item ${bad + 1} has a negative price. Use the Discount field instead.` : `Enter a price for item ${bad + 1}`); return null; }
   const neg = F.items.findIndex(x => num(x.d) < 0 || discTooBig(itemGross(x), x.d, x.dt));
   if (neg >= 0) { toast(num(F.items[neg].d) < 0 ? `Enter the discount for item ${neg + 1} without a minus sign` : `The discount for item ${neg + 1} is more than its price`); return null; }
-  const sums = itemSums(its, F.disc);
-  if (num(F.disc.v) < 0) { toast('Enter the discount without a minus sign'); return null; }
-  if (discTooBig(sums.net, F.disc.v, F.disc.t)) { toast('The discount is more than the total'); return null; }
-  if (!(sums.total > 0)) { toast('The total after discounts must be more than zero'); return null; }
-  return its;
+  return sumsOk(its) ? its : null;
+}
+// Checks the discount and tax of the form against its items (or its single item).
+function sumsOk(list) {
+  const s = formSums(list), d = formDisc(), t = formTax(), bad = m => { toast(m); return false; };
+  if (d && num(d.v) < 0) return bad('Enter the discount without a minus sign');
+  if (d && discTooBig(s.net, d.v, d.t)) return bad('The discount is more than the total');
+  if (!(s.base > 0)) return bad('The total after discounts must be more than zero');
+  if (t && num(t.v) < 0) return bad('Enter the tax without a minus sign');
+  if (t && t.t === 'p' && num(t.v) > 100) return bad('The tax can’t be more than 100%');
+  return true;
 }
 const splitLeft = () => r2(formTotal() - F.split.reduce((t, x) => t + num(x.amount), 0));
 function updSplit() {
@@ -4746,10 +4774,12 @@ function updTotal() {
   const t = formTotal(), e = g('f-total'); if (e) e.value = t ? fmt(t) : '';
   if (F.items) FL.querySelectorAll('[data-isub]').forEach(b => { const x = F.items[+b.dataset.isub]; if (x) b.textContent = fmt(itemSub(x)); });
   if (F.items && g('f-items')) {
-    const s = itemSums(F.items, F.disc), minus = n => n ? '-' + fmt(n) : '';
+    const s = formSums(), minus = n => n ? '-' + fmt(n) : '';
     FL.querySelectorAll('[data-ioff]').forEach(b => { const x = F.items[+b.dataset.ioff]; if (x) b.textContent = minus(r2(itemGross(x) - itemSub(x))); });
-    g('f-igross').textContent = fmt(s.gross); g('f-ioff').hidden = !s.itemOff; $('#f-ioff b', FL).textContent = minus(s.itemOff); g('f-discoff').textContent = minus(s.off);
+    g('f-igross').textContent = fmt(s.gross); g('f-ioff').hidden = !s.itemOff; $('#f-ioff b', FL).textContent = minus(s.itemOff);
   }
+  const fo = g('f-discoff'), fx = g('f-taxon');
+  if (fo || fx) { const s = formSums(); if (fo) fo.textContent = s.off ? '-' + fmt(s.off) : ''; if (fx) fx.textContent = s.tax ? '+' + fmt(s.tax) : ''; }
   const nm = g('f-item'); if (nm && F.items) nm.placeholder = itemsAutoName(F.items);
   $('#rnum', FL).textContent = t ? nf(t) : '0';
   updSplit(); updScan();
@@ -4781,6 +4811,8 @@ function bindForm() {
   }
   const ds = g('f-disc'), dt = g('f-disct');
   if (ds) { ds.addEventListener('input', () => { F.disc.v = ds.value; updTotal(); }); dt.addEventListener('change', () => { F.disc.t = dt.value; updTotal(); }); }
+  const tx = g('f-tax'), tt = g('f-taxt');
+  if (tx) { tx.addEventListener('input', () => { F.tax.v = tx.value; updTotal(); }); tt.addEventListener('change', () => { F.tax.t = tt.value; updTotal(); }); }
   const ib = g('f-items');
   if (ib) {
     const readItem = e => {
@@ -4836,15 +4868,16 @@ ACT.rsave = () => {
   let rec = { id: F.id || uid(), date: F.date || today(), type: t, accountId: F.accountId, toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unitAmount: 0, amount: 0, payee: (F.payee || '').trim(), note: (F.note || '').trim(), image: '', plannedId: F.plannedId || '', debtId: F.debtId || '', createdAt: F.createdAt || new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   let its = null;
   if (t !== 'transfer' && F.items) { its = cleanItems(); if (!its) return false; }
-  const itTotal = its ? itemSums(its, F.disc).total : 0;
+  const itTotal = its ? formSums(its).total : 0;
   if (t === 'expense') {
     if (!its && !F.item.trim()) return bad('Enter the item name');
     if (!F.categoryId) return bad('Select a category');
     if (!its && !(num(F.qty) > 0)) return bad('Enter a valid quantity');
     if (!its && !(num(F.unit) > 0)) return bad('Enter the amount per piece');
+    if (!its && !sumsOk()) return false;
     if (!rec.payee) return bad('Enter the payee');
     if (its) Object.assign(rec, { item: F.item.trim() || itemsAutoName(its), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', qty: 1, unitAmount: itTotal, amount: itTotal });
-    else Object.assign(rec, { item: F.item.trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', qty: num(F.qty), unitAmount: num(F.unit), amount: r2(num(F.qty) * num(F.unit)) });
+    else Object.assign(rec, { item: F.item.trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', qty: num(F.qty), unitAmount: num(F.unit), amount: formTotal() });
 
     const ed = (F.expiryDate || '').trim(), keep = ed && ed === (F.origExpiry || '');
     Object.assign(rec, { expiryDate: ed, expiryStatus: keep ? (F.expiryStatus || '') : '', remindOn: keep ? (F.remindOn || '') : '' });
@@ -4877,7 +4910,7 @@ ACT.rsave = () => {
     splitParts(wasSplit.group).forEach(r => del('Records', r.id));
     moveReceipt(F.id, rec.id);
   }
-  writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its, F.disc);
+  writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its || (t === 'expense' ? [{ q: F.qty, u: F.unit }] : null), formDisc(), formTax());
   rec.image = writePics(F.edit ? picsKey({ id: F.id }) : null, picsKey(rec), F.P.list, rec.item);
   up('Records', rec); if (t === 'expense') saveScan(rec.id, rec);
   closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
@@ -4901,7 +4934,7 @@ function saveSplit(rec, its) {
     ...(i ? { image: '', expiryDate: '', expiryStatus: '', remindOn: '' } : {}) }));
   before.filter(r => !ids.includes(r.id)).forEach(r => del('Records', r.id));
   if (F.edit && !info) moveReceipt(F.id, ids[0]);
-  writeItems(F.edit ? itemsKey({ id: F.id }) : null, ITEMS_PREFIX + 'sp_' + group, its, F.disc);
+  writeItems(F.edit ? itemsKey({ id: F.id }) : null, ITEMS_PREFIX + 'sp_' + group, its || [{ q: F.qty, u: F.unit }], formDisc(), formTax());
   saveScan(ids[0], { ...rec, amount: total });
   closeLayer(FL); toast(F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`); render();
 }
@@ -4934,12 +4967,12 @@ function adjustDebtPaid(r, delta) {
 }
 // The item list in a record's details. An item's category shows only when it differs from the record's.
 function itemsBlock(r, its) {
-  if (its.length < 2) return '';
-  const disc = discOf(r), s = itemSums(its, disc), line = (k, n, off) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : ''}${fmt(n)}</b></div>`;
-  return `<div class="itemlist"><b>Items · ${its.length}</b>${its.map((x, xi) => {
+  const disc = discOf(r), tax = taxOf(r), many = its.length > 1; if (!many && !disc && !tax) return '';
+  const s = sumsOf(r, its), line = (k, n, off, plus) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : plus ? '+' : ''}${fmt(n)}</b></div>`;
+  return `<div class="itemlist">${many ? `<b>Items · ${its.length}</b>` : ''}${(many ? its : []).map((x, xi) => {
     const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId);
     return `<div class="itl"><div>${esc(x.n)}${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
-  }).join('')}${s.itemOff || s.off ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${line('Total', s.total)}</div>`;
+  }).join('')}${s.itemOff || s.off || s.tax ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${s.tax ? line('Tax' + discTag(tax.v, tax.t), s.tax, 0, 1) : ''}${line('Total', s.total)}</div>`;
 }
 function recDetail(id) {
   const found = DB.records.find(x => x.id === id); if (!found) return;
@@ -5312,7 +5345,9 @@ ACT.tplnew = () => templateSheet(null);
 ACT.tpledit = t => templateSheet(t.dataset.id);
 ACT.tplsave = () => {
   const itName = F.items ? itemsAutoName(F.items) : '';
-  const seed = { type: F.type, name: F.type === 'expense' ? (F.item || itName) : (F.type === 'income' ? catName({ categoryId: F.categoryId }).replace('Uncategorized', '') : ''), accountId: F.accountId, toAccountId: F.toAccountId, item: F.item || itName, categoryId: F.categoryId, subCategoryId: F.subCategoryId, qty: F.items ? 1 : F.qty, amount: F.items ? formTotal() : F.type === 'expense' ? F.unit : F.amount, payee: F.payee, note: F.note };
+  // A template has no discount or tax, so it keeps the final total instead.
+  const s = F.type === 'expense' && !F.items ? formSums() : null, whole = !!F.items || !!(s && (s.off || s.tax));
+  const seed = { type: F.type, name: F.type === 'expense' ? (F.item || itName) : (F.type === 'income' ? catName({ categoryId: F.categoryId }).replace('Uncategorized', '') : ''), accountId: F.accountId, toAccountId: F.toAccountId, item: F.item || itName, categoryId: F.categoryId, subCategoryId: F.subCategoryId, qty: whole ? 1 : F.qty, amount: whole ? formTotal() : F.type === 'expense' ? F.unit : F.amount, payee: F.payee, note: F.note };
   templateSheet(null, seed);
 };
 ACT.tplopen = () => {
@@ -5324,7 +5359,7 @@ ACT.tplopen = () => {
 ACT.tplpick = t => { applyTemplate(t.dataset.id); closeLayer(t.closest('.layer')); };
 function applyTemplate(id) {
   const t = DB.templates.find(x => x.id === id); if (!t || !F) return;
-  F.type = t.type; F.items = null; F.disc = { v: '', t: 'f' };
+  F.type = t.type; F.items = null; F.disc = { v: '', t: 'f' }; F.tax = { v: '', t: 'f' };
   if (t.accountId && accById(t.accountId) && !accById(t.accountId).archived) F.accountId = t.accountId;
   F.categoryId = t.categoryId && catById(t.categoryId) ? t.categoryId : ''; F.subCategoryId = F.categoryId && t.subCategoryId && subById(t.subCategoryId) ? t.subCategoryId : '';
   F.note = t.note || ''; F.payee = t.payee || '';
@@ -5429,7 +5464,9 @@ const SB = document.createElement('div'); SB.id = 'sugbox'; document.body.append
 let sugFor = null, sugItems = [], sugMute = false;
 function sugHide() { SB.className = ''; sugFor = null; }
 function sugShow(inp) {
-  if (sugMute) return; const items = sugList(inp.dataset.sug, inp.value); if (!items.length) return sugHide();
+  // A search box suggests only once something is typed, so tapping or clearing it shows no list.
+  if (sugMute) return; if (inp.closest('.searchbar') && !inp.value.trim()) return sugHide();
+  const items = sugList(inp.dataset.sug, inp.value); if (!items.length) return sugHide();
   sugFor = inp; sugItems = items;
   SB.innerHTML = items.map((it, i) => `<div class="si" data-i="${i}"><b>${esc(it.label)}</b>${it.n > 1 ? `<small>used ${it.n}×</small>` : ''}</div>`).join('');
   const r = inp.getBoundingClientRect(), h = Math.min(260, items.length * 52 + 4);
