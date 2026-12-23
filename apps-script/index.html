@@ -4140,7 +4140,51 @@ ACT.saveconn = async () => {
   finally { connecting = false; }
   toast('Connected'); sync(true);
 };
-ACT.backup = () => { const blob = new Blob([JSON.stringify(DB, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `finance-backup-${today()}.json`; a.click(); };
+// Every download goes through saveFiles(). A browser downloads the files as usual. The Android app's
+// WebView drops downloads, so there the files go to the app in base64 pieces (FileSaver.kt, app 3.3
+// and later), which saves them to Downloads; "saved" shows only after the app confirms it.
+const fileSaves = new Map();
+let savingFiles = false;
+window.financeTrackerFileSaved = (id, status, name) => { fileSaves.get(id)?.({ status, name }); fileSaves.delete(id); };
+const base64Of = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
+async function saveInApp(app, { name, blob, type }) {
+  const id = app.saveFileStart(name, type);
+  if (!id) return { status: 'failed' };
+  // A failed piece is remembered by the app, and finishing reports why.
+  for (let i = 0; i < blob.size; i += 393216) if (!app.saveFileAppend(id, await base64Of(blob.slice(i, i + 393216)))) break;
+  const answer = new Promise(ok => fileSaves.set(id, ok));
+  app.saveFileFinish(id);
+  return { id, ...await answer };
+}
+async function saveFiles(files, done, note = '') {
+  if (!inAndroidWebView) {
+    for (const { name, blob } of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    if (note) toast(note);
+    return;
+  }
+  const app = window.FinanceTrackerAndroid;
+  if (typeof app?.saveFileStart !== 'function') return updateToSave();
+  if (savingFiles) return;
+  savingFiles = true;
+  const saved = []; let status = '';
+  try {
+    for (const f of files) {
+      const r = await saveInApp(app, f);
+      if (r.status !== 'saved') { status = r.status; break; }
+      saved.push(r);
+    }
+  } catch (e) { status = 'failed'; } finally { savingFiles = false; }
+  const why = status === 'full' ? 'Your phone is out of space.' : 'Try again.';
+  if (!saved.length) return toast(status === 'cancelled' ? 'Not saved' : `Could not save the file. ${why}`);
+  const d = sheet(saved.length < files.length ? `${saved.length} of ${files.length} files saved` : done,
+    `<p style="margin:4px 0 8px;line-height:1.45">${status && status !== 'cancelled' ? `The rest could not be saved. ${why} ` : ''}${app.savesToDownloads?.() === false ? 'In the place you chose.' : 'In your phone’s <b>Downloads</b> folder.'}</p><p style="margin:0 0 6px;line-height:1.6;overflow-wrap:anywhere">${saved.map(x => esc(x.name)).join('<br>')}</p>`,
+    `<button class="btn" id="fs-share">Share</button><button class="btn pri" data-act="lclose">Done</button>`);
+  $('#fs-share', d).onclick = () => { if (!app.shareFiles(JSON.stringify(saved.map(x => x.id)))) toast(`Open ${saved.length > 1 ? 'the files' : 'the file'} from your phone to share`); };
+}
+function updateToSave() {
+  sheet('Update the app to save files', `<p style="margin:4px 0 8px;line-height:1.45">This version of the Android app can’t save files. Install version 3.3 or later, or do this in a browser at <b style="overflow-wrap:anywhere">dtejada3.github.io/FinTracker/home</b>.</p>`, `<button class="btn pri" data-act="lclose">OK</button>`);
+}
+ACT.backup = () => saveFiles([{ name: `finance-backup-${today()}.json`, type: 'application/json', blob: new Blob([JSON.stringify(DB, null, 2)], { type: 'application/json' }) }], 'Backup saved');
 ACT.wipe = () => confirmDlg('Remove all data stored on this device, including changes not yet synced?', 'Clear', () => {
   clearTimeout(persistT);
   dbDirty = queueDirty = false;
@@ -5188,28 +5232,36 @@ function receiptDetail(id) {
    ${r.note ? `<div class="subrow" style="padding-left:0"><span class="mut">Note</span><span style="text-align:right;max-width:65%">${nl2br(r.note)}</span></div>` : ''}
    ${rec ? `<div class="subrow" style="padding-left:0"><span class="mut">Linked record</span><button class="link" style="font-size:calc(15px*var(--fz,1))" id="rcd-rec">${esc(rec.item || catName(rec))} · ${fmt(rec.amount)}</button></div>` : ''}`;
   const d = sheet('Receipt', body, `<button class="btn danger" id="rcd-del" style="flex:none" title="Delete">${ic('del', 18)}</button><button class="btn" id="rcd-edit">${ic('edit', 18)}Edit</button><button class="btn pri" id="rcd-dl">${ic('download', 18)}Download</button>`);
-  $('#rcd-dl', d).onclick = async () => { for (const [i, image] of pics.entries()) await downloadReceipt({ ...r, image }, i ? '-' + (i + 1) : ''); };
+  $('#rcd-dl', d).onclick = () => downloadReceipt(r, pics);
   $('#rcd-edit', d).onclick = () => { closeLayer(d); receiptSheet(r.id); };
   $('#rcd-del', d).onclick = () => { closeLayer(d); confirmDlg(`Delete the receipt <b>${esc(r.title)}</b>? The picture file stays in your Drive folder.`, 'Delete', () => { dropPics(PICS_PREFIX + r.id); del('Receipts', r.id); render(); toast('Deleted'); }); };
   const lr = $('#rcd-rec', d); if (lr) lr.onclick = () => { closeLayer(d); recDetail(rec.id); };
 }
-async function downloadReceipt(r, suffix = '') {
-  const name = `receipt-${(r.title || 'receipt').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40)}-${r.date}${suffix}.jpg`;
-  const save = blob => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Receipt downloaded'); };
-  try {
-    if (r.image.startsWith('drive:')) {
-      if (!ledgerStore) throw new Error('Sign in to download this receipt');
-      return save(await ledgerStore.readImage(r.image));
-    }
-    if (r.image.startsWith('managed:')) return save(await cachedPicture(r.image, () => readManagedReceipt(r.image)));
-    if (r.image.startsWith('data:')) return save(await (await fetch(r.image)).blob());
-    const res = await fetch(thumb(r.image, 2000), { mode: 'cors' }); if (!res.ok) throw new Error('blocked');
-    save(await res.blob());
-  } catch (e) {
-    if (/^(?:drive|managed):/.test(r.image)) return toast('Could not download this receipt from Google Drive.');
-    const m = /[?&]id=([^&]+)/.exec(r.image || ''), a = document.createElement('a');
-    a.href = m ? `https:\x2f\x2fdrive.google.com/uc?export=download&id=${m[1]}` : r.image; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); toast('Opening the download…');
+async function receiptBlob(image) {
+  if (image.startsWith('drive:')) {
+    if (!ledgerStore) throw new Error('Sign in to download this receipt');
+    return ledgerStore.readImage(image);
   }
+  if (image.startsWith('managed:')) return cachedPicture(image, () => readManagedReceipt(image));
+  if (image.startsWith('data:')) return (await fetch(image)).blob();
+  const res = await fetch(thumb(image, 2000), { mode: 'cors' }); if (!res.ok) throw new Error('blocked');
+  return res.blob();
+}
+async function downloadReceipt(r, images) {
+  if (inAndroidWebView && typeof window.FinanceTrackerAndroid?.saveFileStart !== 'function') return updateToSave();
+  const base = `receipt-${(r.title || 'receipt').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40)}-${r.date}`;
+  const files = [];
+  for (const [i, image] of images.entries()) {
+    try {
+      const blob = await receiptBlob(image), png = blob.type === 'image/png';
+      files.push({ name: `${base}${i ? '-' + (i + 1) : ''}.${png ? 'png' : 'jpg'}`, type: png ? 'image/png' : 'image/jpeg', blob });
+    } catch (e) {
+      if (/^(?:drive|managed):/.test(image)) { toast(images.length > 1 ? 'Could not download every image from Google Drive.' : 'Could not download this receipt from Google Drive.'); continue; }
+      const m = /[?&]id=([^&]+)/.exec(image || ''), a = document.createElement('a');
+      a.href = m ? `https:\x2f\x2fdrive.google.com/uc?export=download&id=${m[1]}` : image; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); toast('Opening the download…');
+    }
+  }
+  if (files.length) await saveFiles(files, files.length > 1 ? `${files.length} images saved` : 'Receipt saved', files.length === images.length ? 'Receipt downloaded' : '');
 }
 
 const NUMKEYS = new Set(['unit', 'incamt', 'trfamt', 'pamt', 'damt', 'days']);
@@ -5457,7 +5509,7 @@ ACT.csv = () => {
   const rg = periodRange(UI.periods.stats), rows = [['Date', 'Type', 'Account', 'To account', 'Item', 'Quantity', 'Amount per piece', 'Total', 'Category', 'Sub category', 'Payee', 'Note', 'Expiry date', 'Expiry status']];
   sortRecs(expandItems(DB.records.filter(r => !excludedFromReport(r) && inRange(r.date, rg)))).forEach(r => rows.push([r.date, r.type, accN(r.accountId), r.toAccountId ? accN(r.toAccountId) : '', r.item, r.qty, r.unitAmount, r2(num(r.amount)), catName(r), (subById(r.subCategoryId) || {}).name || '', r.payee, r.note, r.expiryDate || '', EXP_LABEL[r.expiryStatus] || '']));
   const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv' })); a.download = `records-${today()}.csv`; a.click();
+  saveFiles([{ name: `records-${today()}.csv`, type: 'text/csv', blob: new Blob(['\uFEFF' + csv], { type: 'text/csv' }) }], 'Records saved');
 };
 
 function sAssets() {
@@ -5633,7 +5685,7 @@ async function summaryImage() {
   }
   txt(`Generated ${fmtD(today())}  ·  Finance Tracker`, W / 2, y + 40, 24, 400, col.mut, 'center'); y += 90;
   const out = document.createElement('canvas'); out.width = W; out.height = Math.min(CH, Math.ceil(y)); out.getContext('2d').drawImage(cv, 0, 0);
-  out.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `summary-${today()}.png`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Summary image saved'); }, 'image/png');
+  out.toBlob(b => b ? saveFiles([{ name: `summary-${today()}.png`, type: 'image/png', blob: b }], 'Summary image saved', 'Summary image saved') : toast('Could not make the image'), 'image/png');
 }
 ACT.summaryimg = () => { toast('Creating image…'); summaryImage().catch(e => toast('Could not create the image: ' + (e.message || e))); };
 
@@ -6192,8 +6244,7 @@ ACT.accdel = () => {
     <ul style="margin:0 0 14px;padding-left:20px;line-height:1.5"><li>Accounts, records, planned payments and debts</li><li>Reminders, notes and birthdays</li><li>Receipts, photos and backups</li></ul>
     ${own ? `<fieldset class="ml-store"><legend>The folder in your Google Drive</legend>${[['keep', 'Keep my folder', 'The Sheet and images stay in your Drive. The app loses access to them.'], ['trash', 'Delete my folder too', 'It goes to your Google Drive trash, and Google empties that after 30 days.']].map(([k, l, t], i) =>
       `<label class="ml-opt"><input type="radio" name="del-folder" value="${k}"${i ? '' : ' checked'}><span><b>${l}</b><small>${t}</small></span></label>`).join('')}</fieldset>` : ''}
-    ${inAndroidWebView ? `<p class="mut" style="margin:0;line-height:1.45">Want a copy first? The Android app can’t save files, so open <b style="overflow-wrap:anywhere">dtejada3.github.io/FinTracker/home</b> in a browser, sign in and choose Download backup in Settings.</p>`
-      : `<p class="mut" style="margin:0 0 10px;line-height:1.45">Want a copy first? Your records are saved to a file on this device. Images are not in the file.</p><button class="btn full" data-act="backup">${ic('download', 18)}Download backup</button>`}`,
+    <p class="mut" style="margin:0 0 10px;line-height:1.45">Want a copy first? Your records are saved to a file on this device. Images are not in the file.</p><button class="btn full" data-act="backup">${ic('download', 18)}Download backup</button>`,
     `<button class="btn" data-act="lclose">Cancel</button><button class="btn danger" id="del-next">Continue</button>`);
   $('#del-next', d).onclick = () => { const folder = $('[name=del-folder]:checked', d)?.value || 'keep'; closeLayer(d); deletePinSheet(folder); };
 };
