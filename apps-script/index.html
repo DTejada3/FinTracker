@@ -538,6 +538,15 @@ b,strong{font-weight:700}
 .fmi:active,.fmi:focus-visible{background:#F1F5F9;outline:none}
 .fmi .fdot{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff}
 .fmi.inc .fdot{background:#16A34A}.fmi.exp .fdot{background:#DC2626}.fmi.trf .fdot{background:#2563EB}.fmi.scn .fdot{background:#7C3AED}
+.fmi.cht .fdot{background:#0E7490}
+.ch-log{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fff;border-radius:22px 22px 0 0;padding:16px 14px;display:flex;flex-direction:column;gap:10px;color:var(--txt)}
+.ch-m{align-self:flex-start;max-width:88%;padding:10px 13px;border-radius:16px 16px 16px 5px;background:#EEF2F8;font-size:calc(15.5px*var(--fz,1));line-height:1.45;overflow-wrap:anywhere}
+.ch-m.me{align-self:flex-end;border-radius:16px 16px 5px 16px;background:var(--blue2);color:#fff}.ch-m small{display:block;margin-top:4px;color:var(--mut)}
+.ch-chips{display:flex;flex-wrap:wrap;gap:8px}.ch-chips .btn{min-height:44px;white-space:normal;text-align:left;padding:8px 15px;font-size:calc(15px*var(--fz,1))}
+.ch-card{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:var(--card2);font-size:calc(15px*var(--fz,1));overflow-wrap:anywhere}.ch-card .ch-chips{margin-top:12px}
+.ch-top{display:flex;justify-content:space-between;gap:12px;font-size:calc(17px*var(--fz,1));margin-bottom:4px}.ch-top b:last-child{white-space:nowrap}
+.ch-form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}.ch-form input{flex:1;min-width:0;min-height:48px;border-radius:24px;padding:0 17px}.ch-form .btn{flex:none}
+html[data-theme="dark"] .ch-log,html[data-theme="dark"] .ch-form{background:#1E293B}html[data-theme="dark"] .ch-m:not(.me){background:#334155}
 .scanmsg{border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:calc(14px*var(--fz,1));line-height:1.45;border:1px solid var(--line);background:var(--card2);display:flex;gap:10px;align-items:center}
 .scanmsg.warn{border-color:var(--orange)}.scanmsg.warn b{color:var(--orange)}.scanmsg.ok b{color:var(--green)}
 .scanmsg button{width:48px;height:48px;border-radius:10px;overflow:hidden;padding:0;flex:none}.scanmsg img{width:100%;height:100%;object-fit:cover;display:block}
@@ -991,6 +1000,7 @@ const ICONS = {
   shield: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z',
   phone: 'M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z',
   savings: '<path d="M19.83 7.5l-2.27-2.27c.07-.42.18-.81.32-1.15.08-.18.12-.37.12-.58 0-.83-.67-1.5-1.5-1.5-1.64 0-3.09.79-4 2h-5C4.46 4 2 6.46 2 9.5S4.5 21 4.5 21H10v-2h2v2h5.5l1.68-5.59 2.82-.94V7.5h-2.17zM13 9H8V7h5v2zm3 2c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z"/>',
+  chat: 'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM7 11.2a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4zm5 0a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4zm5 0a1.2 1.2 0 110-2.4 1.2 1.2 0 010 2.4z',
   clip: 'M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z',
   camera: 'M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8a3 3 0 100 6 3 3 0 000-6z',
   sync: 'M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z',
@@ -1410,7 +1420,7 @@ async function api(action, payload = {}, auth = managedSession, timeoutMs = 9000
       const ms = j.timings?.[phase];
       if (Number.isFinite(ms) && ms >= 0) logPerformance(label + ' (' + action + ')', ms, 'measured');
     });
-    if (j.capabilities) canScan = j.capabilities.scan === true;
+    if (j.capabilities) { canScan = j.capabilities.scan === true; canChat = j.capabilities.chat === true; }
     if (!j.ok) {
       if (auth && (j.code === 'auth' || (auth.token && (j.code === 'setup' || j.error === 'Unknown action')))) {
         throw new ConnError('managedauth', j.error);
@@ -2225,9 +2235,9 @@ ACT.accdetail = () => { if (!UI.selAcc) return toast('Select an account first');
 ACT.recfor = () => { UI.rec.acc = UI.selAcc ? [UI.selAcc] : []; UI.rec.fopen = !!UI.selAcc; go('records'); };
 ACT.addtransfer = () => openRecord({ type: 'transfer' });
 // The floating + opens a small menu; picking an entry opens that kind of record form.
-const FAB_ITEMS = [['income', 'inc', 'plus', 'Income'], ['expense', 'exp', 'minus', 'Expense'], ['transfer', 'trf', 'swap', 'Transfer']];
+const FAB_ITEMS = [['income', 'inc', 'plus', 'Income'], ['expense', 'exp', 'minus', 'Expense'], ['transfer', 'trf', 'swap', 'Transfer'], ['chat', 'cht', 'chat', 'Chat']];
 // Scan receipt shows only while the server says it has a Gemini key.
-let canScan = false;
+let canScan = false, canChat = false;
 const fabItems = () => canScan ? [...FAB_ITEMS, ['scan', 'scn', 'receipt', 'Scan receipt']] : FAB_ITEMS;
 function fabMenu(open) {
   const menu = $('#fabmenu'), btn = $('#fab'); if (!menu || !btn) return;
@@ -2240,7 +2250,7 @@ function fabMenu(open) {
 }
 ACT.fab = () => fabMenu();
 ACT.fabclose = () => fabMenu(false);
-ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer, scan: scanSheet })[t.dataset.t](); };
+ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer, scan: scanSheet, chat: chatSheet })[t.dataset.t](); };
 // Scan receipt: the server has Gemini read the picture, then the expense form opens filled in.
 // Nothing is saved until the person saves that form.
 function scanSheet() {
@@ -2330,6 +2340,282 @@ function updScan() {
   const el = F.scan && g('f-scan'); if (!el) return;
   const [cls, html] = scanMsg(), text = $('span', el);
   el.className = 'scanmsg ' + cls; if (text.dataset.h !== html) { text.dataset.h = html; text.innerHTML = html; }
+}
+/* ===== Chat: add a record by typing a sentence =====
+ * chatParse() reads one sentence on the device, using this ledger's accounts, payees and categories, and never
+ * guesses: anything it is unsure of is asked, or can go to Gemini when the person taps Ask Gemini. */
+const CH_NUM = '(\\d+(?:,\\d{3})*(?:\\.\\d+)?k?)', CH_END = '(?![\\w,.]*\\d|\\w)';
+const chNum = s => { const n = num(String(s).replace(/,/g, '')); return /k$/i.test(s) ? r2(n * 1000) : n; };
+const chNorm = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const chCap = s => String(s || '').trim().replace(/^\S/u, c => c.toUpperCase());
+const chWord = s => '(?<![\\p{L}\\d])' + s + '(?![\\p{L}\\d])';
+const chNames = list => list.map(s => s.trim()).filter(Boolean).sort((a, b) => b.length - a.length).map(s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|');
+// Accounts whose name fits what was typed: the exact name, else every one that has all the typed words.
+function chAccounts(text) {
+  const list = activeAccounts(), q = chNorm(text).replace(/\b(my|the|account|ko)\b/g, '').replace(/\s+/g, ' ').trim(); if (!q) return [];
+  const exact = list.filter(a => chNorm(a.name) === q); if (exact.length) return exact;
+  const some = list.filter(a => { const w = chNorm(a.name).split(' '); return q.split(' ').every(x => w.includes(x)); }); if (some.length) return some;
+  return /^(credit )?card$|^cc$/.test(q) ? list.filter(a => a.type === 'credit') : q === 'cash' ? list.filter(a => a.type === 'cash') : [];
+}
+const chAccount = text => { const l = chAccounts(text); return l.length === 1 ? l[0].id : ''; };
+// Past expenses, newest first, for payee spellings, categories and suggestions.
+const chHistory = () => DB.records.filter(r => r.type === 'expense' && !r.debtId && !cardPayInfo(r) && r.payee).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+const chUnique = list => { const seen = new Set(); return list.filter(x => { const k = chNorm(x); return k && !seen.has(k) && seen.add(k); }); };
+const chPayee = (name, hist) => { const q = chNorm(name), r = hist.find(x => chNorm(x.payee) === q); return r ? r.payee : chCap(name); };
+function chAgo(n) { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); }
+function chatParse(raw, force, hist = chHistory()) {
+  let s = ' ' + raw.trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ') + ' ';
+  const r = { type: force || 'expense' }, names = chNames(activeAccounts().map(a => a.name));
+  // Runs f on the first match and removes the match, unless f returns false.
+  const take = (re, f) => { const m = re.exec(s); if (!m || f(m) === false) return false; s = s.slice(0, m.index) + ' | ' + s.slice(m.index + m[0].length); return true; };
+  const byName = (before, f) => names && take(new RegExp(before + '(?:my )?' + chWord('(' + names + ')'), 'iu'), m => f(chAccount(m[1])));
+  const spend = /\b(paid|pay|bought|buy|spent|bumili|binili|bayad|binayaran|nagbayad)\b/i.test(s) && !/\bgot paid\b/i.test(s);
+  if (!force && !spend) {
+    if (/\b(transfer(red)?|moved?|withdraw|withdrew|nilipat|lipat|cash[- ]?in)\b(?! fee)/i.test(s)) r.type = 'transfer';
+    else if (/\b(received|got paid|salary|sweldo|income|earned|natanggap|sahod)\b/i.test(s)) r.type = 'income';
+  }
+  if (r.type === 'transfer') {
+    const cash = activeAccounts().filter(a => a.type === 'cash');
+    if (/\bwithdr[ae]w\b/i.test(s) && cash.length === 1) r.toAccountId = cash[0].id;
+    s = s.replace(/\b(transfer(red)?|moved?|withdraw|withdrew|nilipat|lipat|cash[- ]?in)\b/i, ' ');
+  }
+  const y = new Date().getFullYear(), day = (yy, mo, d) => { const x = new Date(yy, mo, d); return x.getMonth() === mo && x.getDate() === d ? x : null; };
+  const past = (mo, d, yy) => { let x = day(yy || y, mo, d); if (x && !yy && x > new Date()) x = day(y - 1, mo, d); if (!x || ymd(x) > today()) return false; r.date = ymd(x); };
+  take(/\b(yesterday|kahapon|last night|kagabi)\b/i, () => { r.date = chAgo(1); })
+    || take(/\b(today|kanina|ngayon|tonight|this (?:morning|afternoon|evening))\b/i, () => { r.date = today(); })
+    || take(/\b(\d{1,3}) days? ago\b/i, m => { r.date = chAgo(+m[1]); })
+    || take(/\b(?:last|on|nung|noong) (sun|mon|tues|wednes|thurs|fri|satur)day\b/i, m => { r.date = chAgo((new Date().getDay() - ['sun', 'mon', 'tues', 'wednes', 'thurs', 'fri', 'satur'].indexOf(m[1].toLowerCase()) + 7) % 7 || 7); })
+    || take(new RegExp('\\b(?:on )?(' + MS.join('|') + ')[a-z]*\\.? (\\d{1,2})(?:,? (20\\d\\d))?(?![\\d.,]*\\d)', 'i'), m => past(MS.findIndex(x => x.toLowerCase() === m[1].toLowerCase()), +m[2], +m[3] || 0))
+    || take(/\b(?:on )?(\d{1,2})\/(\d{1,2})(?:\/(20\d\d))?\b/, m => past(+m[1] - 1, +m[2], +m[3] || 0));
+  const amount = re => take(new RegExp(re, re.includes('\\p{') ? 'iu' : 'i'), m => { r.amount = chNum(m[1]); });
+  if (r.type === 'transfer') {
+    const loose = (re, key) => !r[key] && take(re, m => { const id = chAccount(m[1]); if (!id) return false; r[key] = id; });
+    byName('(?:\\b(?:from|mula(?: sa)?|galing(?: sa)?) )', id => { r.accountId = id; }) || loose(/\b(?:from|mula(?: sa)?|galing(?: sa)?) ([^|,\d]+?)(?= (?:to|into|sa|for|on)\b| *[|,\d]| *$)/i, 'accountId');
+    byName('(?:\\b(?:to|into|sa) )', id => { r.toAccountId = id; }) || (() => { const had = r.toAccountId; r.toAccountId = ''; if (!loose(/\b(?:to|into|sa) ([^|,\d]+?)(?= (?:from|for|on)\b| *[|,\d]| *$)/i, 'toAccountId')) r.toAccountId = had; })();
+    if (!r.accountId) byName('', id => { r.accountId = id; });
+    if (r.accountId && r.accountId === r.toAccountId) r.toAccountId = '';
+    amount('(?:₱ ?|\\bphp ?|\\b)' + CH_NUM + '(?: ?(?:pesos?|piso|php)\\b|' + CH_END + ')');
+    r.hard = /\d/.test(s);
+    return r;
+  }
+  // "Paid my BDO card 5,000" is a payment to the card, not an expense on it.
+  if (r.type === 'expense') take(/\b(?:paid|pay|bayad|nagbayad|payment)(?: (?:for|to|sa|ng))? ((?:my |the )?[^|,\d]+?)(?= (?:from|using|with|via|for|on)\b| *[|,\d₱]| *$)/i, m => { const a = accById(chAccount(m[1])); if (!a || a.type !== 'credit') return false; r.cardPay = a.id; });
+  const how = '(?:\\b(?:paid |charged )?(?:using|with|via|by|thru|through|gamit(?: ang)?|from|to|into|on|in|sa) )';
+  byName(how, id => { r.accountId = id; })
+    || take(/\b(?:paid |charged )?(using|via|thru|through|gamit(?: ang)?|with|by|to|into) ([^|,\d]+?)(?= (?:for|at|from|on|sa)\b| *[|,\d]| *$)/i, m => { const id = chAccount(m[2]); if (!id && !/^(using|via|thru|gamit)/i.test(m[1])) return false; r.accountId = id; })
+    || byName('', id => { r.accountId = id; })
+    || take(/[ |,]([^\s|,\d]{3,})[ |]*$/, m => { const w = chNorm(m[1]), id = /^(account|savings?|card|bank|wallet|credit|debit|fund|food|money)$/.test(w) ? '' : chAccount(w); if (!id || !/[\p{L}\d]/u.test(s.slice(0, m.index))) return false; r.accountId = id; });
+  const cur = ' ?(?:pesos?|piso|php)';
+  if (!take(new RegExp('(?:\\b(?:for|at) )?(?:\\btig-? ?|₱ ?|\\bphp ?|\\b)' + CH_NUM + '(?:' + cur + ')? (?:each|apiece|isa|per piece)\\b', 'i'), m => { r.unit = chNum(m[1]); }) && !take(new RegExp('\\btig-? ?' + CH_NUM + '(?:' + cur + '\\b|' + CH_END + ')', 'i'), m => { r.unit = chNum(m[1]); })) {
+    const lead = '(?:\\b(?:for|at|worth|cost|of) )?';
+    amount(lead + '(?:₱ ?|\\bphp ?)' + CH_NUM + CH_END) || amount(lead + '\\b' + CH_NUM + cur + '\\b') || amount('\\b(?:(?:i|we) )?(?:spent|paid|pay|gastos|received|earned|got) ' + CH_NUM + CH_END)
+      || amount('\\b(?:for|worth|cost) ' + CH_NUM + CH_END) || amount('(?<=[ ,|])' + CH_NUM + '(?=[|, ]*$)') || (r.type === 'income' && amount('\\b' + CH_NUM + CH_END));
+  }
+  if (r.type === 'income') {
+    take(/\b(?:from|kay|galing(?: kay| sa)?|mula(?: kay| sa)?) (?:the )?([^|,\d]+?)(?= (?:for|to|on)\b| *[|,\d]| *$)/i, m => { r.payee = chCap(m[1]); });
+    const cats = userCats('income'), low = ' ' + chNorm(raw) + ' ';
+    const c = cats.find(x => low.includes(' ' + chNorm(x.name) + ' ')) || (/\b(salary|sweldo|sahod)\b/i.test(raw) && cats.find(x => /salary|sweldo|sahod|payroll|wage/i.test(x.name)));
+    if (c) r.categoryId = c.id;
+    const rest = s.replace(/\b(i|we|received|got paid|got|salary|sweldo|sahod|income|earned|natanggap|my|ko|ng|an?)\b/gi, ' ').replace(/[|, ]+/g, ' ').replace(/^ ?(?:for|as|of) /i, ' ').trim();
+    r.hard = /(^| )\d/.test(rest);
+    if (!r.hard && rest && !(c && chNorm(rest) === chNorm(c.name))) r.note = chCap(rest);
+    return r;
+  }
+  take(/\b(?:from|at|sa|in) (?:the )?([^|,\d][^|,]*?)(?= (?:for|using|with|via|on)\b| *[|,]| *$)/i, m => { if (/ \d/.test(m[1])) return false; r.payee = chPayee(m[1], hist); });
+  s = s.replace(/^[ |]*(?:i |we )?(?:just )?(?:bought|buy|paid(?: for)?|pay|spent(?: on)?|got|had|ordered|bumili(?: ng| ako ng)?|bili ng|binili)\b/i, ' ');
+  if (!r.payee) {
+    const known = chNames(chUnique(hist.map(x => x.payee)).filter(x => chNorm(x).length > 2));
+    if (known) take(new RegExp(chWord('(' + known + ')'), 'iu'), m => { r.payee = chPayee(m[1], hist); });
+  }
+  take(/(?:^|[ |])(\d+) ?(?:x|pcs?|pieces?|orders?(?: of)?)?(?= )/i, m => { if (/\p{L}/u.test(s.slice(0, m.index))) return false; r.qty = +m[1]; }) || take(/ x ?(\d+)(?= )/i, m => { r.qty = +m[1]; });
+  if (!(r.qty > 0)) delete r.qty;
+  // With no price yet, a lone number after the name is the price ("rice 300 from Shopwise"), and so is a large one before it ("150 lunch").
+  if (!r.amount && !r.unit && !amount('(?<=\\p{L}[^\\d]*[ ,|])' + CH_NUM + '(?=[ |,])') && r.qty > 20) { r.amount = r.qty; delete r.qty; }
+  const left = s.split('|').map(x => x.replace(/^[ ,]+|[ ,]+$/g, '').replace(/^(?:for|on|of|and|at|an?|some)\b ?/i, '').replace(/ ?\b(?:for|on|at|from|paid|using|and)$/i, '').trim()).filter(Boolean), text = left.join(' ');
+  r.hard = left.length > 1 || /(^|[ ,])\d[\d,.]*(?=$|[ ,])/.test(text) || text.split(' ').length > 6;
+  if (text && !r.hard) r.item = chCap(text);
+  else if (!text && r.payee && !r.cardPay) r.bare = true;
+  return r;
+}
+// Works out quantity and price. When a total does not divide evenly, the quantity goes into the name.
+function chPriced(R) {
+  if (R.unit > 0) return { item: R.item, qty: R.qty || 1, unit: R.unit, amount: r2(R.unit * (R.qty || 1)) };
+  const amount = r2(R.amount || 0), q = R.qty || 1, u = r2(amount / q);
+  return r2(u * q) === amount ? { item: R.item, qty: q, unit: u, amount } : { item: `${R.item} (${q})`, qty: 1, unit: amount, amount };
+}
+const chTotal = R => R.items ? r2(R.items.reduce((t, x) => t + itemSub(x), 0)) : chPriced(R).amount;
+function chatSheet() {
+  if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
+  const d = openLayer(`<div class="rec chat"><div class="rec-top"><button class="hbtn" data-act="lclose" aria-label="Close">${ic('close', 28)}</button><span>Chat</span><span style="width:48px"></span></div>
+    <div class="ch-log" role="log" aria-live="polite"></div>
+    <form class="ch-form"><input type="text" class="ch-in" autocomplete="off" maxlength="300" aria-label="Message" placeholder="Yumburger from Jollibee for 75"><button class="btn pri">Send</button></form></div>`, 'full t-transfer');
+  const log = $('.ch-log', d), input = $('.ch-in', d), hist = chHistory();
+  let R = null, ask = '', stage = '', run = 0;
+  const add = (cls, html) => { const x = document.createElement('div'); x.className = cls; x.innerHTML = html; log.append(x); log.scrollTop = log.scrollHeight; return x; };
+  const bot = html => add('ch-m', html), me = text => add('ch-m me', esc(text));
+  const dropChips = () => log.querySelectorAll(':scope > .ch-chips').forEach(x => x.remove());
+  const chips = list => {
+    const box = add('ch-chips', '');
+    list.forEach(([label, fn, pri]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm' + (pri ? ' pri' : ''); b.textContent = label; b.onclick = () => { dropChips(); me(label); fn(); }; box.append(b); });
+    log.scrollTop = log.scrollHeight;
+  };
+  const start = type => { R = { type }; next(); };
+  const menu = msg => { stage = ''; R = null; if (msg) bot(msg); chips([['Record an expense', () => start('expense')], ['Record income', () => start('income')], ['Transfer money', () => start('transfer')]]); };
+  // Fills in what earlier records already tell: the category last used for this payee or item.
+  const fill = () => {
+    if (R.type !== 'expense' || R.categoryId) return;
+    const p = chNorm(R.payee), i = chNorm(R.item || (R.items && R.items[0].n));
+    const r = (p && i && hist.find(x => chNorm(x.payee) === p && chNorm(x.item) === i)) || (p && hist.find(x => chNorm(x.payee) === p)) || (i && hist.find(x => chNorm(x.item) === i)), c = r && catById(r.categoryId);
+    if (c && c.type === 'expense') { R.categoryId = c.id; const sub = subById(r.subCategoryId); R.subCategoryId = sub && sub.categoryId === c.id ? sub.id : ''; }
+  };
+  const catList = () => {
+    const type = R.type === 'income' ? 'income' : 'expense', used = {};
+    DB.records.forEach(r => { if (r.type === type) used[r.categoryId] = (used[r.categoryId] || 0) + 1; });
+    return userCats(type).sort((a, b) => (used[b.id] || 0) - (used[a.id] || 0));
+  };
+  const pickCat = c => { R.categoryId = c.id; R.subCategoryId = ''; next(); };
+  function next() {
+    fill(); R.date = R.date || today();
+    const need = R.type === 'expense' ? ['item', 'amount', 'payee', 'categoryId', 'accountId'] : R.type === 'income' ? ['categoryId', 'amount', 'accountId'] : ['amount', 'accountId', 'toAccountId'];
+    ask = need.find(k => k === 'item' ? !R.item && !R.items : k === 'amount' ? !(chTotal(R) > 0) : !R[k]) || '';
+    if (!ask) return card();
+    stage = 'ask';
+    const T = R.type;
+    bot(ask === 'item' ? 'What did you buy?' : ask === 'amount' ? (T === 'expense' ? 'How much was it?' : 'How much is it?') : ask === 'payee' ? 'Where did you buy it, or who did you pay?' : ask === 'categoryId' ? (T === 'income' ? 'What kind of income is it?' : 'Which category?')
+      : ask === 'toAccountId' ? 'Which account did it go to?' : T === 'expense' ? 'Which account did you pay from?' : T === 'income' ? 'Which account did it go into?' : 'Which account is it from?');
+    if (ask === 'item' || ask === 'payee') {
+      const same = ask === 'item' ? hist.filter(x => R.payee && chNorm(x.payee) === chNorm(R.payee)).map(x => x.item) : hist.filter(x => R.item && chNorm(x.item) === chNorm(R.item)).concat(hist).map(x => x.payee), l = chUnique(same).slice(0, 6), key = ask;
+      if (l.length) chips(l.map(x => [x, () => { R[key] = x; next(); }]));
+    } else if (ask === 'amount') {
+      const l = MASK.on || !R.item ? [] : [...new Set(hist.filter(x => chNorm(x.item) === chNorm(R.item) && (!R.payee || chNorm(x.payee) === chNorm(R.payee))).map(x => r2(num(x.unitAmount))).filter(n => n > 0))].slice(0, 3);
+      if (l.length) chips(l.map(n => [fmtRaw(n) + (R.qty > 1 ? ' each' : ''), () => { R.unit = n; next(); }]));
+    } else if (ask === 'categoryId') {
+      const l = catList(), some = l.slice(0, 8).map(c => [c.name, () => pickCat(c)]);
+      chips(l.length > 9 ? [...some, ['More categories', () => chips(l.slice(8).map(c => [c.name, () => pickCat(c)]))]] : l.map(c => [c.name, () => pickCat(c)]));
+    } else accChips(ask, activeAccounts());
+  }
+  const accChips = (key, list) => chips(list.filter(a => a.id !== R[key === 'toAccountId' ? 'accountId' : 'toAccountId']).map(a => [a.name, () => { R[key] = a.id; next(); }]));
+  function answer(t) {
+    if (ask === 'item') {
+      const p = chatParse(t, 'expense', hist);
+      if (p.item || p.hard) { if (!p.hard) for (const k of ['qty', 'unit', 'amount', 'payee', 'accountId', 'date']) if (!R[k] && p[k]) R[k] = p[k]; R.item = p.hard ? chCap(t) : p.item; } else R.item = /\p{L}/u.test(t) ? chCap(t) : '';
+      if (!R.item) bot('Please type a name for it.');
+    } else if (ask === 'amount') {
+      const m = new RegExp('^\\D*' + CH_NUM + '\\D*$', 'i').exec(t), n = m && !/-\s*\d/.test(t) ? chNum(m[1]) : 0;
+      if (!(n > 0)) return bot('Please type one amount, such as 75.');
+      if (R.qty > 1 && /\b(each|apiece|isa)\b|\btig/i.test(t)) R.unit = n; else R.amount = n;
+    } else if (ask === 'payee') R.payee = chPayee(t, hist);
+    else {
+      const key = ask, q = chNorm(t), list = key === 'categoryId' ? catList() : activeAccounts().filter(a => a.id !== R[key === 'toAccountId' ? 'accountId' : 'toAccountId']);
+      const hit = list.filter(x => chNorm(x.name) === q), some = hit.length ? hit : key === 'categoryId' ? list.filter(x => q && chNorm(x.name).includes(q)) : chAccounts(t).filter(a => list.includes(a));
+      if (some.length === 1) { if (key === 'categoryId') return pickCat(some[0]); R[key] = some[0].id; }
+      else if (some.length > 1) { bot('Which one?'); return key === 'categoryId' ? chips(some.map(c => [c.name, () => pickCat(c)])) : accChips(key, some); }
+      else bot('I don’t have that one. Please choose from the list.');
+    }
+    next();
+  }
+  const cardOf = () => [...log.querySelectorAll('.ch-card')].pop();
+  function card() {
+    stage = 'confirm';
+    const T = R.type, p = R.items || T !== 'expense' ? null : chPriced(R), row = (k, v) => v ? `<div class="subrow" style="padding-left:0"><span class="mut">${k}</span><span style="text-align:right;max-width:65%">${v}</span></div>` : '';
+    const cat = catById(R.categoryId), sub = subById(R.subCategoryId), acc = accById(R.accountId), to = accById(R.toAccountId);
+    bot('Here is your record. Is it right?' + (R.warn ? `<br><b>${esc(R.warn)}</b>` : ''));
+    const c = add('ch-card', `<div class="ch-top"><b>${esc(T === 'transfer' ? 'Transfer' : T === 'income' ? cat.name : R.items ? itemsAutoName(R.items) : p.item)}</b><b class="${T === 'income' ? 'pos' : T === 'expense' ? 'neg' : ''}">${T === 'income' ? '+' : T === 'expense' ? '-' : ''}${fmtRaw(chTotal(R))}</b></div>
+      ${R.items ? R.items.map(x => row(esc(x.n), `${num(x.q)} × ${fmtRaw(num(x.u))}`)).join('') : p && p.qty > 1 ? row('Quantity', `${p.qty} × ${fmtRaw(p.unit)}`) : ''}
+      ${row(T === 'income' ? 'Received from' : 'Payee', esc(R.payee || ''))}${T === 'expense' ? row('Category', esc(cat.name + (sub ? ' › ' + sub.name : ''))) : ''}
+      ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}
+      <div class="ch-chips"><button type="button" class="btn sm pri" data-c="save">Save</button><button type="button" class="btn sm" data-c="edit">Edit</button><button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
+    c.onclick = e => {
+      const k = e.target.closest('[data-c]')?.dataset.c; if (!k || !R) return;
+      if (k === 'edit') { const copy = chatCopy(R); closeLayer(d); return openRecord({ type: R.type, copy }); }
+      $('.ch-chips', c).remove();
+      if (k === 'cancel') { c.remove(); return menu('Cancelled. Nothing was saved.'); }
+      saveChat(R); render(); menu('Saved. Add another?');
+    };
+    log.scrollTop = log.scrollHeight;
+  }
+  function correct(t) {
+    if (/^(yes|yep|ok(ay)?|save( it)?|oo|opo|sige|tama)$/i.test(t)) return $('[data-c="save"]', cardOf()).click();
+    const p = chatParse(t.replace(/^(?:no,? )?(?:actually,? )?(?:it was|it’s|it's|make it|change (?:it )?to|should be)\b/i, ''), R.type, hist), other = /\b(transfer(red)?|received|sweldo|salary)\b/i.test(t);
+    cardOf().remove();
+    if (other || p.item || p.payee || p.hard || p.cardPay || p.note || !(p.accountId || p.toAccountId || p.date || p.amount)) { bot('Let’s finish this one first. Save, edit or cancel it, or type a new amount, account or date.'); return card(); }
+    if (p.date) R.date = p.date;
+    if (p.amount) { if (R.items) bot('This record has several items. Tap Edit to change their prices.'); else { R.amount = p.amount; R.unit = 0; } }
+    if (p.accountId) R.accountId = p.accountId;
+    if (p.toAccountId) R.toAccountId = p.toAccountId;
+    if (R.toAccountId && R.toAccountId === R.accountId) R[p.toAccountId ? 'accountId' : 'toAccountId'] = '';
+    next();
+  }
+  function unsure(t, type) {
+    stage = 'unsure';
+    if (!canChat || isOffline()) { bot('I’m not sure I read that right, so let’s go step by step.'); return start(type); }
+    bot('I’m not sure I read that right. Gemini can read it for you, or we can go step by step.<br><small>Ask Gemini sends this sentence to Google. On its free service, Google may use it to improve its products, and people there may see it.</small>');
+    chips([['Ask Gemini', () => gemini(t, type), 1], ['Step by step', () => start(type)]]);
+  }
+  async function gemini(t, type) {
+    const mine = ++run, wait = bot('Reading…'); stage = 'wait';
+    let e = null, err = '';
+    try { e = (await api('chatRead', { text: t })).entry; } catch (x) { err = x instanceof ConnError ? 'Gemini could not be reached.' : x.message; }
+    if (mine !== run || !d.isConnected) return;
+    wait.remove();
+    if (!e) { bot(esc(err) + ' Let’s go step by step.'); return start(type); }
+    R = chatEntry(e, hist); next();
+  }
+  function say(t) {
+    const p = chatParse(t, '', hist);
+    if (p.cardPay) {
+      stage = 'unsure'; bot(`Is this a payment to ${esc(accById(p.cardPay).name)}?`);
+      return chips([['Open Make a payment', () => { closeLayer(d); cardPaySheet(p.cardPay); }, 1], ['No, it’s an expense', () => start('expense')]]);
+    }
+    if (p.hard || (p.type === 'expense' && !p.item && !p.amount && !p.unit && !p.payee)) return unsure(t, p.type);
+    // Only a store and an amount: "Grab 180" is recorded as Grab, paid to Grab.
+    if (p.bare && (p.amount || p.unit)) p.item = p.payee;
+    R = p; next();
+  }
+  $('.ch-form', d).onsubmit = e => {
+    e.preventDefault();
+    const t = input.value.trim(); if (!t || stage === 'wait') return;
+    input.value = ''; dropChips(); me(t);
+    if (/^(cancel|stop|start over)$/i.test(t)) { log.querySelectorAll('.ch-card').forEach(c => { if ($('.ch-chips', c)) c.remove(); }); return menu('Cancelled. Nothing was saved.'); }
+    if (stage === 'ask') answer(t); else if (stage === 'confirm') correct(t); else say(t);
+  };
+  menu('Tell me what to record in one sentence, such as “Yumburger from Jollibee for 75 pesos”, “Received 5,000 salary” or “Transfer 500 to savings”. Or choose below and I’ll ask you.');
+}
+// Turns Gemini's reading into the same fields. Accounts and categories are matched here, on the device.
+function chatEntry(e, hist) {
+  const R = { type: e.type, date: e.date && e.date <= today() ? e.date : '', accountId: chAccount(e.account), toAccountId: e.type === 'transfer' ? chAccount(e.toAccount) : '' };
+  if (R.accountId && R.accountId === R.toAccountId) R.toAccountId = '';
+  if (e.type === 'transfer') { R.amount = r2(e.total); return R; }
+  if (e.payee) R.payee = chPayee(e.payee, hist);
+  const q = chNorm(e.category), c = q && userCats(e.type).find(x => chNorm(x.name) === q);
+  if (e.type === 'income') { R.amount = r2(e.total); R.note = e.items.map(x => x.name).filter(x => chNorm(x) !== q).join(', '); if (c) R.categoryId = c.id; return R; }
+  const items = e.items.map(x => ({ ...newItem(), n: chCap(x.name) || 'Item', q: x.quantity, u: x.unitPrice || r2(x.lineTotal / x.quantity) }));
+  if (items.length > 1 && items.every(x => x.u > 0)) {
+    R.items = items; const t = chTotal(R);
+    if (e.total && r2(e.total) !== t) R.warn = `The items add up to ${fmtRaw(t)}, not ${fmtRaw(e.total)}.`;
+  } else if (items.length) { R.item = items.map(x => x.n).join(', '); if (items.length === 1) { R.qty = items[0].q; R.unit = items[0].u; } if (!R.unit) R.amount = r2(e.total); }
+  else R.amount = r2(e.total);
+  if (c && !hist.some(x => R.payee && x.payee === R.payee)) R.categoryId = c.id;
+  return R;
+}
+// The same fields for the normal record form (Edit).
+function chatCopy(R) {
+  const base = { date: R.date, accountId: R.accountId, payee: R.payee || '', note: R.note || '', categoryId: R.categoryId || '', subCategoryId: R.subCategoryId || '' };
+  if (R.type === 'transfer') return { ...base, toAccountId: R.toAccountId, amount: chTotal(R) };
+  if (R.type === 'income') return { ...base, amount: chTotal(R) };
+  if (R.items) return { ...base, items: R.items };
+  const p = chPriced(R);
+  return { ...base, item: p.item, qty: p.qty, unit: p.unit };
+}
+// Saves the confirmed record with the same fields as the record form.
+function saveChat(R) {
+  const T = R.type, amount = chTotal(R), p = T === 'expense' && !R.items ? chPriced(R) : null;
+  const rec = { id: uid(), date: R.date, type: T, accountId: R.accountId, toAccountId: T === 'transfer' ? R.toAccountId : '', qty: p ? p.qty : 1, item: T === 'transfer' ? 'Transfer' : T === 'income' ? catName({ categoryId: R.categoryId }) : R.items ? itemsAutoName(R.items) : p.item,
+    categoryId: R.categoryId || '', subCategoryId: R.subCategoryId || '', unitAmount: p ? p.unit : amount, amount, payee: T === 'transfer' ? '' : R.payee || '', note: R.note || '', image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
+  if (T === 'transfer' && canSetReportExclusion()) rec.excludeFromReport = true;
+  if (R.items) writeItems(null, itemsKey(rec), R.items.map(x => ({ ...x, a: itemSub(x) })), null);
+  up('Records', rec);
+  return rec;
 }
 // The scanned picture is kept as a receipt linked to the saved record.
 function saveScan(recordId, rec) {
