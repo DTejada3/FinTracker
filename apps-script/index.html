@@ -539,6 +539,12 @@ b,strong{font-weight:700}
 .fab:active{filter:brightness(.92)}
 .fab svg{transition:transform .18s ease}
 .fab.open svg{transform:rotate(45deg)}
+.fab.chat.busy::after{content:"";position:absolute;right:-3px;bottom:-3px;width:18px;height:18px;border-radius:50%;background:#F59E0B;border:3px solid var(--bg)}
+.fabx{display:none;position:fixed;right:calc(max(18px,50% - 430px + 18px) + 42px);bottom:calc(127px + env(safe-area-inset-bottom));width:44px;height:44px;place-items:center;z-index:17}
+.fab.chat:not([hidden])+.fabx{display:grid}
+.fabx span{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#1E293B;color:#fff;border:2px solid var(--bg)}
+.fabx:focus-visible{outline:3px solid #FDE68A;outline-offset:-6px;border-radius:50%}
+.layer[hidden]{display:none}
 .fab:focus-visible{outline:3px solid #FDE68A;outline-offset:2px}
 .fabmenu{position:fixed;inset:0;z-index:15;background:rgba(15,23,42,.28)}
 .fabpanel{position:absolute;right:max(18px,calc(50% - 430px + 18px));bottom:calc(160px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;min-width:184px;padding:8px;border-radius:18px;background:#fff;box-shadow:0 16px 36px -10px rgba(15,23,42,.45);animation:fabin .14s ease-out}
@@ -938,6 +944,7 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--blue2);outline-offset
   <button class="fab" id="fab" data-act="fab" aria-label="Add a record" aria-haspopup="menu" aria-expanded="false" hidden>
     <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
   </button>
+  <button class="fabx" id="fabx" data-act="chatend" aria-label="End chat"></button>
 </div>
 <nav id="nav" hidden></nav>
 <div id="layers"></div>
@@ -1869,6 +1876,8 @@ const accN = id => id ? (accById(id) || { name: '(deleted)' }).name : 'No accoun
 let toastT = null;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 const LAYERS = [];
+// The open or minimized chat (see chatSheet), or null.
+let CHAT = null;
 // While any sheet, dialog or menu is open the page behind it is pinned in place, which also stops
 // touch scrolling on iOS, and it returns to the same position when the last one closes.
 let scrollLockY = null;
@@ -1898,8 +1907,11 @@ function closeLayer(d) {
   if (d === keyLayer) keyLayer = null;
   d.inert = true;
   d.classList.remove('open'); setTimeout(() => d.remove(), 200);
+  // A form opened from the chat tells it whether it was saved (d.saved).
+  const done = d.onClose; d.onClose = null; if (done) done(!!d.saved);
 }
-const closeAllLayers = () => [...LAYERS].forEach(closeLayer);
+// The chat is minimized, not closed, when the app moves to another screen.
+const closeAllLayers = () => [...LAYERS].forEach(d => CHAT && d === CHAT.d ? chatMin() : closeLayer(d));
 function sheet(title, body, footer = '', cls = '') {
   return openLayer(`<div class="sheet ${cls}"><div class="sh-h"><h3>${title}</h3><button class="hbtn" data-act="lclose">${ic('close')}</button></div><div class="sh-b">${body}</div>${footer ? `<div class="sh-f">${footer}</div>` : ''}</div>`);
 }
@@ -1998,8 +2010,8 @@ function renderHeader() {
    <button class="hbtn logout" data-act="logout" title="Log out to switch accounts" aria-label="Log out">${ic('logout', 24)}</button>` : ''}`;
   renderSyncBtn();
   // The floating + shows only on Home and Records. It asks whether to add Income, an Expense or a Transfer.
-  const fabOn = UI.view === 'home' || (UI.view === 'records' && !RSEL.on); // hidden while picking records
-  $('#fab').hidden = !fabOn; if (!fabOn) fabMenu(false);
+  // While the chat is minimized the button is the way back to it, on every screen.
+  paintFab();
   document.title = (n ? `(${n}) ` : '') + 'Finance Tracker';
 }
 // Credit card tile: "owed / available" (with cents) on top, the total limit (temporary limit included) below.
@@ -2489,7 +2501,19 @@ function fabMenu(open) {
   btn.setAttribute('aria-label', on ? 'Close menu' : 'Add a record');
   if (on) $('#fabpanel button').focus({ preventScroll: true });
 }
-ACT.fab = () => fabMenu();
+// The floating button: + (the add menu), or the chat icon while the chat is minimized. A dot means something in the chat isn't finished.
+const FAB_PLUS = $('#fab').innerHTML;
+function paintFab() {
+  const b = $('#fab'), chat = !!(CHAT && CHAT.min), picking = UI.view === 'records' && RSEL.on, on = !picking && (chat || UI.view === 'home' || UI.view === 'records');
+  b.hidden = !on; if (!on || chat) fabMenu(false);
+  if (chat !== b.classList.contains('chat')) {
+    b.classList.toggle('chat', chat); b.innerHTML = chat ? ic('chat', 30) : FAB_PLUS; $('#fabx').innerHTML = `<span>${ic('close', 16)}</span>`;
+    if (chat) { b.removeAttribute('aria-haspopup'); b.removeAttribute('aria-expanded'); } else { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); }
+  }
+  const busy = chat && CHAT.busy(); b.classList.toggle('busy', busy);
+  if (chat || $('#fabmenu').hidden) b.setAttribute('aria-label', chat ? 'Open chat' + (busy ? ', something is not finished' : '') : 'Add a record');
+}
+ACT.fab = () => CHAT && CHAT.min ? chatOpen() : fabMenu();
 ACT.fabclose = () => fabMenu(false);
 ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer, chat: chatSheet })[t.dataset.t](); };
 // Turns a receipt read by Gemini (see picture() in the chat) into items. The printed line amounts win over unit prices.
@@ -2766,14 +2790,77 @@ function chBought() {
   });
   return out;
 }
-function chatSheet() {
+// The chat stays in memory (CHAT) while it is minimized: its layer is only hidden, so it comes back exactly as it was.
+// A copy is also kept on this device (saveChatState), so it survives the app being closed or reloaded.
+const CHAT_IDLE = 5 * 60000;
+function chatMin() {
+  const C = CHAT; if (!C || C.min) return;
+  const i = LAYERS.indexOf(C.d); if (i >= 0) LAYERS.splice(i, 1);
+  const l = $('.ch-log', C.d); C.top = l.scrollTop; C.tall = l.scrollHeight; C.min = true; C.d.inert = true; C.d.hidden = true;
+  syncScrollLock(); C.touch(); paintFab();
+}
+function chatOpen() {
+  const C = CHAT; if (!C || !C.min) return;
+  C.min = false; C.d.inert = false; C.d.hidden = false; C.d.classList.add('open');
+  $('#layers').appendChild(C.d); LAYERS.push(C.d); syncScrollLock();
+  // A reply that came meanwhile is shown; otherwise the messages stay where they were.
+  const l = $('.ch-log', C.d); l.scrollTop = l.scrollHeight > C.tall ? l.scrollHeight : C.top; C.back(); C.touch(); paintFab();
+}
+// Ends the chat for good and removes its copy from the device.
+function endChat() {
+  const C = CHAT; if (!C) return;
+  CHAT = null; clearTimeout(C.timer); C.stop(); deviceStore.del(C.key);
+  if (LAYERS.includes(C.d)) closeLayer(C.d); else C.d.remove();
+  paintFab();
+}
+ACT.chatmin = chatMin;
+ACT.chatend = () => {
+  if (!CHAT) return;
+  if (!CHAT.busy()) return endChat();
+  confirmDlg('End this chat? What you started in it isn’t saved yet.', 'End chat', endChat);
+};
+// A minimized chat closes after 5 minutes without activity in it. Reading a receipt or sentence counts as activity.
+function chatIdle() {
+  const C = CHAT; if (!C || !C.min) return;
+  if (C.waiting()) C.at = Date.now();
+  if (Date.now() - C.at >= CHAT_IDLE) { endChat(); toast('Chat closed after 5 minutes without activity'); }
+}
+function saveChatState() {
+  const C = CHAT; if (!C) return;
+  clearTimeout(C.timer); C.timer = 0; deviceStore.set(C.key, C.state());
+}
+// Brings back a chat the app was closed with, as the chat icon.
+async function chatRestore() {
+  if (CHAT || BG_SYNC) return;
+  const key = devicePrefKey('chat'), saved = await deviceStore.get(key);
+  if (!saved || CHAT || key !== devicePrefKey('chat')) return;
+  if (!(Date.now() - saved.at < CHAT_IDLE) || !activeAccounts().length) return deviceStore.del(key);
+  try { chatSheet(saved); } catch (e) { endChat(); }
+}
+function chatSheet(saved) {
+  if (CHAT) return chatOpen();
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
-  const d = openLayer(`<div class="rec chat"><div class="rec-top"><button class="hbtn" data-act="lclose" aria-label="Close">${ic('close', 28)}</button><span>Chat</span><span style="width:48px"></span></div>
+  const d = openLayer(`<div class="rec chat"><div class="rec-top"><span style="width:96px"></span><span>Chat</span><div style="display:flex"><button class="hbtn" data-act="chatmin" aria-label="Minimize chat" title="Minimize">${ic('minus', 28)}</button><button class="hbtn" data-act="chatend" aria-label="End chat" title="End chat">${ic('close', 28)}</button></div></div>
     <div class="ch-log" role="log" aria-live="polite"></div>
     <form class="ch-form"><button type="button" class="ch-cam"${canScan ? '' : ' hidden'} aria-label="Add a receipt picture">${ic('camera', 24)}</button><input type="file" class="ch-shot" accept="image\x2f*" capture="environment" hidden><input type="file" class="ch-file" accept="image\x2f*" hidden><input type="text" class="ch-in" autocomplete="off" maxlength="300" aria-label="Message" placeholder="Yumburger from Jollibee for 75"><button class="btn pri">Send</button></form></div>`, 'full t-transfer');
   const log = $('.ch-log', d), input = $('.ch-in', d);
   const askKey = devicePrefKey('askGemini');
-  let hist = chHistory(), bought = null, R = null, ask = '', stage = '', run = 0;
+  // pend is what waits for a choice or a reply when there is no record yet: a receipt picture { image } or a sentence { t, type }.
+  let hist = chHistory(), bought = null, R = null, ask = '', stage = '', run = 0, pend = null;
+  const C = CHAT = {
+    d, min: false, at: Date.now(), timer: 0, key: devicePrefKey('chat'), form: null,
+    busy: () => !!(R || pend || stage === 'wait' || input.value.trim()), waiting: () => stage === 'wait', stop: () => { run++; },
+    touch: () => { if (CHAT !== C) return; C.at = Date.now(); if (!C.timer) C.timer = setTimeout(saveChatState, 400); if (C.min) paintFab(); },
+    // Choices and the open card are drawn again from the record, so only the messages are kept.
+    state: () => ({ at: C.at, stage, pend, text: input.value, R: R && { ...R, ed: C.form ? C.form() : R.ed },
+      log: [...log.children].filter(x => !x.classList.contains('ch-chips') && !x.classList.contains('tmp') && !(x.classList.contains('ch-card') && $('.ch-chips', x))).map(x => { const y = x.cloneNode(true); y.querySelectorAll('.ch-chips').forEach(z => z.remove()); return [y.className, y.innerHTML]; }) }),
+    // Records, accounts and categories can change while the chat is minimized.
+    back: () => { hist = chHistory(); bought = null; if (R && stage === 'confirm' && stale()) { cardOf().remove(); popBot(); next(); } }
+  };
+  ['input', 'click', 'submit', 'change'].forEach(k => d.addEventListener(k, C.touch, true));
+  const stale = () => ['accountId', 'toAccountId', 'categoryId'].filter(k => R[k] && (k === 'categoryId' ? !catById(R[k]) : !accById(R[k]) || accById(R[k]).archived)).map(k => { R[k] = ''; if (k === 'categoryId') R.subCategoryId = ''; if (R.guess) delete R.guess[k]; if (R.opts) delete R.opts[k]; }).length > 0;
+  // Takes away the last message of the app, when the same question is about to be asked again.
+  const popBot = () => { const m = log.lastElementChild; if (m && m.classList.contains('ch-m') && !m.classList.contains('me')) m.remove(); };
   const add = (cls, html) => { const x = document.createElement('div'); x.className = cls; x.innerHTML = html; log.append(x); log.scrollTop = log.scrollHeight; return x; };
   const bot = html => add('ch-m', html), me = text => add('ch-m me', esc(text));
   const dropChips = () => log.querySelectorAll(':scope > .ch-chips').forEach(x => x.remove());
@@ -2784,7 +2871,7 @@ function chatSheet() {
     log.scrollTop = log.scrollHeight;
   };
   const start = type => { R = { type }; next(); };
-  const menu = msg => { stage = ''; R = null; if (msg) bot(msg); chips([...(canScan ? [['Scan a receipt', picture]] : []), ['Record an expense', () => start('expense')], ['Record income', () => start('income')], ['Transfer money', () => start('transfer')]]); };
+  const menu = msg => { stage = ''; R = pend = null; C.touch(); if (msg) bot(msg); chips([...(canScan ? [['Scan a receipt', picture]] : []), ['Record an expense', () => start('expense')], ['Record income', () => start('income')], ['Transfer money', () => start('transfer')]]); };
   // "Always ask Gemini when unsure" is kept on this device for this account, and can be turned off here.
   const autoNote = text => {
     const m = bot(`${text}<div class="ch-chips" style="margin-top:8px"><button type="button" class="btn sm">Ask me first</button></div>`);
@@ -2811,7 +2898,7 @@ function chatSheet() {
   };
   const pickCat = c => { R.categoryId = c.id; R.subCategoryId = ''; next(); };
   function next() {
-    fill(); settle(); R.date = R.date || today();
+    pend = null; C.touch(); fill(); settle(); R.date = R.date || today();
     const need = R.type === 'expense' ? ['item', 'amount', 'payee', 'categoryId', 'accountId'] : R.type === 'income' ? ['categoryId', 'amount', 'accountId'] : ['amount', 'accountId', 'toAccountId'];
     ask = need.find(k => k === 'item' ? !R.item && !R.items : k === 'amount' ? !(chTotal(R) > 0) : !R[k]) || '';
     if (R.type === 'expense' && R.item && !R.items && !R.asked) { const l = matches(); if (l.length && (ask || !l.some(x => chNorm(x.item) === chNorm(R.item)))) return suggest(l); }
@@ -2869,7 +2956,7 @@ function chatSheet() {
   // A receipt picture: Gemini reads it on the server, and the record card opens with what it found.
   function picture() {
     if (stage === 'wait') return;
-    dropChips();
+    dropChips(); pend = null;
     if (R) { if (stage === 'confirm') cardOf().remove(); bot('Let’s finish this record first, or type “cancel”. Then add the picture.'); return next(); }
     stage = '';
     bot('Add a picture of the whole receipt, laid flat in good light.<br><small>Google Gemini’s free service reads it. Google may use it to improve its products, and people there may see it. Cover names, card numbers and other private details first.</small>');
@@ -2881,23 +2968,25 @@ function chatSheet() {
     const f = e.target.files[0]; e.target.value = ''; if (!f || stage === 'wait' || R) return;
     stage = 'wait'; dropChips(); let image = '';
     try { image = await compressImage(f, 1600, 0.8); } catch (x) { }
-    if (!d.isConnected) return;
+    if (CHAT !== C) return;
     stage = '';
     if (!image) { bot('That picture could not be opened. Try another one.'); return picture(); }
     add('ch-m me ch-pic', `<button type="button" data-act="imgview" data-src="${esc(image)}" aria-label="View the receipt"><img src="${esc(image)}" alt=""></button>`);
     scan(image);
   }
+  function scanFailed(msg, image) {
+    stage = ''; pend = { image }; C.touch(); if (msg) bot(esc(msg));
+    chips([['Try again', () => scan(image), 1], ['Enter step by step', () => { R = { type: 'expense', scan: scannedCopy(null, image).scan }; next(); }], ['Use another picture', () => { pend = null; picture(); }]]);
+  }
   async function scan(image) {
-    const failed = msg => {
-      stage = ''; bot(esc(msg));
-      chips([['Try again', () => scan(image), 1], ['Enter step by step', () => { R = { type: 'expense', scan: scannedCopy(null, image).scan }; next(); }], ['Use another picture', picture]]);
-    };
+    const failed = msg => scanFailed(msg, image);
+    pend = { image };
     if (isOffline()) return failed('You are offline. Reading a receipt needs an internet connection.');
-    const mine = ++run, wait = bot('Reading the receipt… This can take up to a minute.'); stage = 'wait';
+    const mine = ++run, wait = bot('Reading the receipt… This can take up to a minute.'); wait.classList.add('tmp'); stage = 'wait'; C.touch();
     chips([['Cancel', () => { run++; wait.remove(); stage = ''; menu('Cancelled. Nothing was saved.'); }]]);
     let rc = null, err = '';
     try { rc = (await api('scanReceipt', { image })).receipt; } catch (x) { err = x instanceof ConnError && x.kind !== 'managedauth' ? 'The receipt reader could not be reached.' : x.message; }
-    if (mine !== run || !d.isConnected) return;
+    if (mine !== run || CHAT !== C) return;
     wait.remove(); dropChips();
     if (!rc) return failed(err);
     R = { type: 'expense', ...scannedCopy(rc, image), asked: true }; next();
@@ -2923,6 +3012,20 @@ function chatSheet() {
     next();
   }
   const cardOf = () => [...log.querySelectorAll('.ch-card')].pop();
+  const redraw = () => { cardOf().remove(); popBot(); card(); C.touch(); };
+  // Edit opens the normal form on top of the chat, so Back returns here. Changes that were not saved are kept in R.ed.
+  function edit() {
+    const was = FL, ed = R.ed; openRecord({ type: (ed || R).type, copy: ed || chatCopy(R) }); if (FL === was) return;
+    const start = JSON.stringify(formCopy());
+    C.form = () => { const s = formCopy(); return JSON.stringify(s) === start ? ed : s; };
+    ['input', 'click', 'change'].forEach(k => FL.addEventListener(k, C.touch, true));
+    FL.onClose = saved => {
+      if (CHAT !== C) return;
+      if (!saved) R.ed = C.form(); C.form = null;
+      if (!saved) return redraw();
+      cardOf().remove(); popBot(); hist = chHistory(); bought = null; menu('Saved. Add another?');
+    };
+  }
   function card() {
     stage = 'confirm';
     const T = R.type, p = R.items || T !== 'expense' ? null : chPriced(R), row = (k, v) => v ? `<div class="subrow" style="padding-left:0"><span class="mut">${k}</span><span style="text-align:right;max-width:65%">${v}</span></div>` : '';
@@ -2934,12 +3037,13 @@ function chatSheet() {
       ${row(T === 'income' ? 'Received from' : 'Payee', esc(R.payee || ''))}${T === 'expense' ? row('Category', esc(cat.name + (sub ? ' › ' + sub.name : ''))) : ''}
       ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}${note ? `<div class="scanmsg ${note[0]}" style="margin:10px 0 0"><span>${note[1]}${broken ? ' <b>Tap Edit to fix the marked items before saving.</b>' : ''}</span></div>` : ''}
       ${Object.entries(R.guess || {}).filter(([k]) => R[k]).map(([k, ids]) => `<div class="ch-guess"><p class="mut" style="margin:10px 0 6px;font-size:calc(13px * var(--fz))">I used ${esc(accById(R[k]).name)} because of your last record like this. Change it to:</p><div class="ch-chips">${ids.map(id => `<button type="button" class="btn sm" data-key="${k}" data-acc="${esc(id)}">${esc(accById(id).name)}</button>`).join('')}</div></div>`).join('')}
-      <div class="ch-chips">${broken ? '' : `<button type="button" class="btn sm pri" data-c="save">${off ? 'Save anyway' : 'Save'}</button>`}<button type="button" class="btn sm" data-c="edit">Edit</button><button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
+      ${R.ed ? '<div class="scanmsg warn" style="margin:10px 0 0"><span><b>You have unsaved edits.</b> Tap Continue editing to finish them.</span></div>' : ''}<div class="ch-chips">${R.ed ? '<button type="button" class="btn sm pri" data-c="edit">Continue editing</button><button type="button" class="btn sm" data-c="undo">Discard edits</button>' : `${broken ? '' : `<button type="button" class="btn sm pri" data-c="save">${off ? 'Save anyway' : 'Save'}</button>`}<button type="button" class="btn sm" data-c="edit">Edit</button>`}<button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
     c.onclick = e => {
       const other = e.target.closest('[data-acc]');
       if (other && R) { me(other.textContent); c.remove(); R[other.dataset.key] = other.dataset.acc; delete R.guess[other.dataset.key]; return next(); }
       const k = e.target.closest('[data-c]')?.dataset.c; if (!k || !R) return;
-      if (k === 'edit') { const copy = chatCopy(R); closeLayer(d); return openRecord({ type: R.type, copy }); }
+      if (k === 'edit') return edit();
+      if (k === 'undo') { R.ed = null; return redraw(); }
       c.querySelectorAll('.ch-chips, .ch-guess').forEach(x => x.remove());
       if (k === 'cancel') { c.remove(); return menu('Cancelled. Nothing was saved.'); }
       saveChat(R); hist = chHistory(); bought = null; render(); menu('Saved. Add another?');
@@ -2947,6 +3051,7 @@ function chatSheet() {
     log.scrollTop = log.scrollHeight;
   }
   function correct(t) {
+    if (R.ed) return bot('You have unsaved edits. Tap Continue editing or Discard edits first.');
     if (/^(yes|yep|ok(ay)?|save( it)?|oo|opo|sige|tama)$/i.test(t)) { const b = $('[data-c="save"]', cardOf()); if (b) return b.click(); return bot('Tap Edit to fix the marked items first.'); }
     const p = chatParse(chFix(t), R.type, hist), other = /\b(transfer(red)?|received|sweldo|salary)\b/i.test(t);
     cardOf().remove();
@@ -2959,18 +3064,22 @@ function chatSheet() {
     next();
   }
   function unsure(t, type) {
-    stage = 'unsure';
+    stage = 'unsure'; pend = { t, type }; C.touch();
     if (!canChat || isOffline()) { bot('I’m not sure I read that right, so let’s go step by step.'); return start(type); }
     if (LS.get(askKey, false) === true) return gemini(t, type, true);
+    offer(t, type);
+  }
+  function offer(t, type) {
+    stage = 'unsure'; pend = { t, type };
     bot('I’m not sure I read that right. Gemini can read it for you, or we can go step by step.<br><small>Ask Gemini sends this sentence to Google. On its free service, Google may use it to improve its products, and people there may see it.</small>');
     chips([['Ask Gemini', () => gemini(t, type), 1], ['Always ask Gemini when unsure', () => { LS.set(askKey, true); gemini(t, type, true); }], ['Step by step', () => start(type)]]);
   }
   async function gemini(t, type, auto) {
     if (auto) autoNote('I wasn’t sure about that one, so I’m sending it to Google Gemini to read.');
-    const mine = ++run, wait = bot('Reading…'); stage = 'wait';
+    const mine = ++run, wait = bot('Reading…'); wait.classList.add('tmp'); stage = 'wait'; pend = { t, type }; C.touch();
     let e = null, err = '';
     try { e = (await api('chatRead', { text: t })).entry; } catch (x) { err = x instanceof ConnError ? 'Gemini could not be reached.' : x.message; }
-    if (mine !== run || !d.isConnected) return;
+    if (mine !== run || CHAT !== C) return;
     wait.remove();
     if (!e) { bot(esc(err) + ' Let’s go step by step.'); return start(type); }
     R = chatEntry(e, hist); next();
@@ -2978,8 +3087,15 @@ function chatSheet() {
   function say(t) {
     const p = chatParse(t, '', hist);
     if (p.cardPay) {
-      stage = 'unsure'; bot(`Is this a payment to ${esc(accById(p.cardPay).name)}?`);
-      return chips([['Open Make a payment', () => { closeLayer(d); cardPaySheet(p.cardPay); }, 1], ['No, it’s an expense', () => start('expense')]]);
+      stage = 'unsure'; pend = { t, pay: 1 }; bot(`Is this a payment to ${esc(accById(p.cardPay).name)}?`);
+      const pay = () => {
+        dropChips(); cardPaySheet(p.cardPay);
+        const s = LAYERS.at(-1), done = saved => { if (CHAT === C) { hist = chHistory(); bought = null; menu(saved ? 'Payment saved. Add another?' : 'The payment wasn’t saved. What would you like to record?'); } };
+        if (s === d) done(false); else s.onClose = done;
+      };
+      // While amounts are hidden the PIN comes first. Without it, the question is asked again.
+      const unlock = () => { askPin(() => { setMask(false, true); if (CHAT === C) pay(); }, { msg: 'Unlock to see or change amounts.' }); LAYERS.at(-1).onClose = () => setTimeout(() => { if (CHAT === C && MASK.on) say(t); }); };
+      return chips([['Open Make a payment', () => MASK.on ? unlock() : pay(), 1], ['No, it’s an expense', () => start('expense')]]);
     }
     if (p.hard || (p.type === 'expense' && !p.item && !p.amount && !p.unit && !p.payee)) return unsure(t, p.type);
     // Only a store and an amount: "Grab 180" is recorded as Grab, paid to Grab.
@@ -2994,6 +3110,16 @@ function chatSheet() {
     if (stage === 'ask') answer(t); else if (stage === 'prev') choose(t); else if (stage === 'confirm') correct(t); else say(t);
   };
   $('.ch-cam', d).onclick = picture; $('.ch-shot', d).onchange = $('.ch-file', d).onchange = gotPicture;
+  if (saved) {
+    // The app was closed with this chat. Ask the open question again, but send nothing to Gemini without a new tap.
+    ({ R, pend, stage } = saved); const was = stage; input.value = saved.text || '';
+    saved.log.forEach(([cls, html]) => add(cls, html));
+    if (pend && pend.image) scanFailed(was === 'wait' ? 'The app was closed before the receipt was read.' : '', pend.image);
+    else if (pend) { if (was === 'unsure') popBot(); if (pend.pay) say(pend.t); else if (canChat) offer(pend.t, pend.type); else { bot('Your last sentence wasn’t finished, so let’s go step by step.'); start(pend.type); } }
+    else if (R) { popBot(); stale(); next(); }
+    else menu();
+    chatMin(); C.at = saved.at; return;
+  }
   menu((canScan ? 'Add a receipt picture, or tell me' : 'Tell me') + ' what to record in one sentence, such as “Yumburger from Jollibee for 75 pesos”, “Received 5,000 salary” or “Transfer 500 to savings”. Or choose below and I’ll ask you.');
   if (LS.get(askKey, false) === true) { const c = $(':scope > .ch-chips', log), m = autoNote('Sentences I’m not sure about go to Google Gemini. Leave out anything private.'); log.insertBefore(m, c); }
 }
@@ -3014,6 +3140,11 @@ function chatEntry(e, hist) {
   else R.amount = r2(e.total);
   if (c && !hist.some(x => R.payee && x.payee === R.payee)) R.categoryId = c.id;
   return R;
+}
+// What is typed in the open record form, in the shape openRecord takes as a copy.
+function formCopy() {
+  const s = {}; for (const k of ['type', 'date', 'accountId', 'toAccountId', 'payee', 'note', 'categoryId', 'subCategoryId', 'item', 'qty', 'unit', 'amount', 'splitOn', 'expiryDate', 'excludeFromReport', 'scan']) if (F[k] !== undefined) s[k] = F[k];
+  return { ...s, split: (F.split || []).map(x => ({ ...x })), disc: { ...F.disc }, tax: { ...F.tax }, pics: F.P.list.slice(), items: F.items ? F.items.map(({ P, ...x }) => ({ ...x, pics: P ? P.list.slice() : x.pics })) : null };
 }
 // The same fields for the normal record form (Edit).
 function chatCopy(R) {
@@ -4606,7 +4737,7 @@ function cardPaySheet(cardId, group, copy) {
     const receipt = writePics(null, PICS_PREFIX + 'cp_' + g, P.list, `Payment to ${card.name}`);
     up('Records', { ...(ox || {}), ...base, id: `cp_${g}_x`, type: 'expense', accountId: from.id, item: `Payment to ${card.name}`, categoryId: catId, subCategoryId: subId || '', payee: card.name, image: receipt, createdAt: ox?.createdAt || now });
     up('Records', { ...(oc || {}), ...base, id: `cp_${g}_c`, type: 'income', accountId: card.id, item: `Payment from ${from.name}`, categoryId: incCat, subCategoryId: '', payee: from.name, image: '', createdAt: oc?.createdAt || now });
-    closeLayer(d); toast(group ? 'Card payment updated' : `Paid ${fmt(amt)} to ${card.name}`); render();
+    d.saved = true; closeLayer(d); toast(group ? 'Card payment updated' : `Paid ${fmt(amt)} to ${card.name}`); render();
   };
 }
 ACT.cardpay = t => cardPaySheet(t.dataset.id || UI.selAcc);
@@ -4618,7 +4749,7 @@ function openRecord(o = {}) {
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
   if (!ex && o.copy) Object.assign(F, o.copy);
-  F.P = newPics(ex ? recPics(ex) : []);
+  F.P = newPics(ex ? recPics(ex) : (F.pics || []).slice());
   { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; F.disc = { ...((ex ? discOf(ex) : F.disc) || { v: '', t: 'f' }) }; F.tax = { ...((ex ? taxOf(ex) : F.tax) || { v: '', t: 'f' }) }; }
   // A name made from the items ("Milk + 2 more") stays automatic, so it follows later item changes.
   if (F.items && F.type === 'expense' && String(F.item || '').trim() === itemsAutoName(F.items)) F.item = '';
@@ -4913,7 +5044,7 @@ ACT.rsave = () => {
   writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its || (t === 'expense' ? [{ q: F.qty, u: F.unit }] : null), formDisc(), formTax());
   rec.image = writePics(F.edit ? picsKey({ id: F.id }) : null, picsKey(rec), F.P.list, rec.item);
   up('Records', rec); if (t === 'expense') saveScan(rec.id, rec);
-  closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
+  FL.saved = true; closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
 };
 // Saves a split payment as one record per account. The amounts must add up to the exact total.
 function saveSplit(rec, its) {
@@ -4936,7 +5067,7 @@ function saveSplit(rec, its) {
   if (F.edit && !info) moveReceipt(F.id, ids[0]);
   writeItems(F.edit ? itemsKey({ id: F.id }) : null, ITEMS_PREFIX + 'sp_' + group, its || [{ q: F.qty, u: F.unit }], formDisc(), formTax());
   saveScan(ids[0], { ...rec, amount: total });
-  closeLayer(FL); toast(F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`); render();
+  FL.saved = true; closeLayer(FL); toast(F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`); render();
 }
 
 ACT.recopen = t => recDetail(t.dataset.id);
@@ -6108,7 +6239,8 @@ function armBrowserBack() {
 
 function closeTopLayer() {
   if (!LAYERS.length) return false;
-  closeLayer(LAYERS[LAYERS.length - 1]);
+  const d = LAYERS[LAYERS.length - 1];
+  if (CHAT && d === CHAT.d) chatMin(); else closeLayer(d);
   return true;
 }
 
@@ -6623,6 +6755,7 @@ function endManagedSession(message) {
   queueDirty = dbDirty = false;
   clearTimeout(syncT);
   clearTimeout(visibleRefreshT);
+  endChat();
   closeAllLayers();
   forgetCachedPictures();
   forgetManagedSession(managedSession?.token);
@@ -6723,6 +6856,7 @@ function openManagedLedger(auth, result, cached = false) {
   if (!cached) { seedIfNeeded(); ensureColors(); processPlanned(); }
   render();
   loadPendingPictures();
+  chatRestore();
   if (!GAS) LS.set('ft_managed_connected', true);
 }
 
@@ -6856,6 +6990,7 @@ async function configureAccess() {
   }
 }
 function showDriveLogin(message = '') {
+  endChat();
   closeAllLayers();
   $('#app').hidden = $('#nav').hidden = true;
   const panel = $('#drive-login');
@@ -7079,11 +7214,14 @@ function registerOfflineShell() {
   try { await configureAccess(); }
   catch (err) { window.__ftShowStartupError(err.message || 'Could not initialize the tracker.'); return; }
   logPerformance('Startup · first view ready', performance.now());
+  if (!managedMode) chatRestore();
+  setInterval(chatIdle, 5000);
   setInterval(refreshVisible, SYNC_POLL_MS);
   setInterval(checkReminders, 30000); setTimeout(checkReminders, 1500);
   document.addEventListener('visibilitychange', () => {
     if (BG_SYNC) return;
-    if (document.visibilityState !== 'visible') { LS.set(devicePrefKey('left'), Date.now()); persistNow(); return; }
+    if (document.visibilityState !== 'visible') { LS.set(devicePrefKey('left'), Date.now()); persistNow(); if (CHAT && CHAT.timer) saveChatState(); return; }
+    chatIdle();
     checkReminders();
     const maskChanged = awayCheck();
     if ((managedMode && !managedSession) || (driveProfile && !ledgerStore)) return;
