@@ -1088,8 +1088,8 @@ const performanceLog = [];
 const serverPhases = {
   lock: 'Server · wait for Sheet lock', auth: 'Server · check sign-in',
   check: 'Server · check for changes', open: 'Server · open spreadsheet',
-  read: 'Server · read tabs', write: 'Server · write changes',
-  image: 'Server · upload images (part of writes)', total: 'Server · total'
+  upkeep: 'Server · folder and backup check', read: 'Server · read tabs', write: 'Server · write changes',
+  image: 'Server · pictures', total: 'Server · total'
 };
 function logPerformance(stage, ms, status = 'ok', characters) {
   performanceLog.push({ at: Date.now(), stage, ms: Math.round(ms), status, characters });
@@ -1611,7 +1611,7 @@ async function pullSnapshot(sent) {
   }
   if (sent.length && combinedSync !== false) {
     let result;
-    try { result = await api('sync', serverRev ? { ops: sent, since: serverRev } : { ops: sent }); }
+    try { result = await api('sync', serverRev ? { ops: sent, since: serverRev, tabs: 1 } : { ops: sent }); }
     catch (e) {
       if (e.message !== 'Unknown action') throw e;
       combinedSync = false;
@@ -1623,19 +1623,30 @@ async function pullSnapshot(sent) {
       // Nothing else changed the Sheet, so this device already has the whole ledger. Save the new revision with the copy.
       if (result.unchanged === true && typeof result.rev === 'string') { serverRev = result.rev; persistSoon(); return LEDGER_UNCHANGED; }
       serverRev = typeof result.rev === 'string' ? result.rev : null;
-      return result.data;
+      return result.partial === true ? wholeLedger(result.data) : result.data;
     }
   }
   await flush(sent);
   if (sent.length) serverRev = null;
-  const j = await api('getAll', serverRev ? { since: serverRev } : {});
-  if (j.unchanged === true && serverRev && j.rev === serverRev) return LEDGER_UNCHANGED;
+  const j = await api('getAll', serverRev ? { since: serverRev, tabs: 1 } : {});
+  // Drive's time can settle a moment after a save, so an unchanged ledger may come with a slightly newer revision.
+  if (j.unchanged === true && serverRev) { if (typeof j.rev === 'string') serverRev = j.rev; return LEDGER_UNCHANGED; }
   serverRev = typeof j.rev === 'string' ? j.rev : null;
-  return j.data;
+  return j.partial === true ? wholeLedger(j.data) : j.data;
+}
+// The server sends only the tabs that changed since this device's revision. The others are already here.
+const partLedgers = new WeakSet();
+function wholeLedger(part) {
+  if (!part || typeof part !== 'object') return part;
+  const d = { settings: part.settings || DB.settings };
+  Object.values(TABLES).forEach(k => { d[k] = part[k] || DB[k] || []; });
+  partLedgers.add(d);
+  return d;
 }
 function applyServer(d, rememberSnapshot = true, persist = true) {
   // Save the server snapshot before applying unsent changes to its arrays.
-  if (rememberSnapshot && managedSession?.token && isCompleteManagedLedger(d)) {
+  // One pieced together from changed tabs may hold unsent changes, so it is never saved as the server's.
+  if (rememberSnapshot && !partLedgers.has(d) && managedSession?.token && isCompleteManagedLedger(d)) {
     const key = managedLedgerSnapshotKey();
     const snapshot = { token: managedSession.token, accountId: managedSession.accountId, data: d, rev: serverRev };
     if (!tabStorage.set(key, snapshot, 1500000)) tabStorage.del(key);
@@ -4463,10 +4474,16 @@ function tapToPick(box, pick) {
   box.addEventListener('mousedown', e => e.preventDefault());
   box.addEventListener('click', e => { const d = e.target.closest('.si'); if (d && box.contains(d)) pick(d); });
 }
-function compressImage(file, max = 1000, q = 0.75) {
+async function compressImage(file, max = 1000, q = 0.75) {
+  const small = (im, iw, ih) => { const s = Math.min(1, max / Math.max(iw, ih)), w = Math.round(iw * s), h = Math.round(ih * s); const c = document.createElement('canvas'); c.width = w; c.height = h; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(im, 0, 0, w, h); return c.toDataURL('image/jpeg', q); };
+  // Decoded off the main thread and freed at once, so several camera photos don't freeze the page or fill the memory.
+  let bmp = null;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); return small(bmp, bmp.width, bmp.height); }
+  catch (e) { /* an older browser, or a type it can't read this way: use the picture element */ }
+  finally { if (bmp) bmp.close(); }
   return new Promise((res, rej) => {
     const fr = new FileReader();
-    fr.onload = () => { const im = new Image(); im.onload = () => { const s = Math.min(1, max / Math.max(im.width, im.height)), w = Math.round(im.width * s), h = Math.round(im.height * s); const c = document.createElement('canvas'); c.width = w; c.height = h; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(im, 0, 0, w, h); res(c.toDataURL('image/jpeg', q)); }; im.onerror = rej; im.src = fr.result; };
+    fr.onload = () => { const im = new Image(); im.onload = () => res(small(im, im.width, im.height)); im.onerror = rej; im.src = fr.result; };
     fr.onerror = rej; fr.readAsDataURL(file);
   });
 }

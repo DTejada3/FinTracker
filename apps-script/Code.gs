@@ -156,8 +156,18 @@ function handle_(req) {
     try { return finish(exportTrackerImage_(req.id)); }
     catch (err) { return finish({ ok: false, error: String(err && err.message || err) }); }
   }
+  let uploads = null, seen = '';
+  if (managed && req.sessionToken !== undefined) {
+    try {
+      const early = beforeLock_(props, req, timings);
+      if (early && early.reply) { authUser = early.user; return finish(early.reply); }
+      uploads = early;
+    } catch (err) { console.warn('Before the lock: ' + (err && err.message || err)); }
+  }
   const lock = LockService.getScriptLock();
   let locked = false;
+  // Reading needs no lock: the revision is taken first, so a change made during the read is fetched next time.
+  const unlock = () => { if (locked) { locked = false; lock.releaseLock(); } };
   try {
     timed_(timings, 'lock', () => lock.waitLock(25000));
     locked = true;
@@ -198,8 +208,9 @@ function handle_(req) {
     }
     // A poll that already has the current ledger gets a short "unchanged" reply instead of every tab.
     if (req.action === 'getAll' && typeof req.since === 'string' && req.since) {
-      const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
-      if (revMatches_(rev, req.since)) return finish({ ok: true, unchanged: true, rev });
+      seen = uploads && uploads.rev || timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
+      // The device's own revision goes back: earlier app versions accept only that one.
+      if (revMatches_(seen, req.since)) return finish({ ok: true, unchanged: true, rev: req.since });
     }
     let ss;
     try { ss = timed_(timings, 'open', () => SpreadsheetApp.openById(spreadsheetId)); }
@@ -210,10 +221,12 @@ function handle_(req) {
     if (req.action === 'login' || req.action === 'resume') {
       // The revision is taken before the read, so a change made during the read is fetched next time.
       const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
-      const result = { ok: true, accountId: trackerAccountId_(user), data: timed_(timings, 'read', () => getAll_(ss)), rev };
+      const result = { ok: true, accountId: trackerAccountId_(user), rev };
       if (req.action === 'login' && !tokenAuth && req.remember === true) {
         result.sessionToken = issueTrackerSession_(props, user);
       }
+      unlock();
+      result.data = timed_(timings, 'read', () => getAll_(ss));
       return finish(result);
     }
     if (req.action === 'pinResetRequest') return finish(pinResetRequest_(ss, user?.email));
@@ -236,22 +249,31 @@ function handle_(req) {
     if (!Array.isArray(ops)) return finish({ ok: false, error: 'Invalid batch' });
     // A save from a device that already has the current ledger gets a short "unchanged" reply
     // instead of every tab. It is checked before writing, so another device's change is never hidden.
-    const current = req.action === 'sync' && ops.length > 0 && typeof req.since === 'string' && req.since !== '' &&
-      revMatches_(timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId)), req.since);
+    const since = typeof req.since === 'string' ? req.since : '';
+    const was = ops.length ? timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId)) : '';
+    const current = req.action === 'sync' && ops.length > 0 && since !== '' && revMatches_(was, since);
+    let wrote = '';
     const result = ops.length ? timed_(timings, 'write', () => {
-      const batch = runBatch_(ss, ops, timings, user);
+      const batch = runBatch_(ss, ops, timings, user, uploads);
       SpreadsheetApp.flush();
-      bumpLedgerRev_(props, spreadsheetId);
+      const marker = bumpLedgerRev_(props, spreadsheetId);
+      logLedgerChange_(spreadsheetId, was, marker, ops.map(op => op && op.sheet));
+      // Drive's time for this write is never later than the marker (see revMatches_), so it isn't asked again.
+      wrote = marker + '-' + marker;
       return batch;
     }) : { ok: true, errors: [], failedOps: [] };
     // Uploaded pictures get new Drive links, and failed writes must be read back, so those send the full ledger.
     if (current && !result.uploaded && !result.errors.length) {
-      return finish({ ...result, unchanged: true, rev: timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId)) });
+      return finish({ ...result, unchanged: true, rev: wrote });
     }
     if (req.action !== 'batch') {
       try {
-        const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
-        result.data = timed_(timings, 'read', () => getAll_(ss));
+        const rev = wrote || seen || timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
+        // A device that knows an earlier revision gets only the tabs changed since then.
+        const tabs = req.tabs === 1 && since ? changedTabs_(spreadsheetId, since, rev) : null;
+        unlock();
+        result.data = timed_(timings, 'read', () => tabs ? getTabs_(ss, tabs) : getAll_(ss));
+        if (tabs) result.partial = true;
         result.rev = rev;
       } catch (err) {
         if (req.action !== 'sync') throw err;
@@ -263,8 +285,69 @@ function handle_(req) {
   } catch (err) {
     return finish({ ok: false, error: String(err && err.message || err) });
   } finally {
-    if (locked) lock.releaseLock();
+    unlock();
   }
+}
+
+/**
+ * What a signed-in request can do before it waits for the lock, which everyone shares:
+ * answer a poll that finds nothing new, and upload the pictures of a save.
+ * Returns { reply, user }, { rev } when the poll must read, the uploads ({ user, saved, errors } by op index), or null.
+ */
+function beforeLock_(props, req, timings) {
+  const poll = req.action === 'getAll' && typeof req.since === 'string' && req.since !== '';
+  const ops = ['sync', 'batch'].includes(req.action) && Array.isArray(req.ops) ? req.ops : [];
+  const pictures = ops.some(isPictureOp_);
+  if (!poll && !pictures) return null;
+  const session = timed_(timings, 'auth', () => authenticateTrackerSession_(props, req.email, req.sessionToken));
+  // Anything out of the ordinary (no session, no folder yet) is handled under the lock.
+  if (!session || !session.user.folderId) return null;
+  const user = session.user;
+  if (poll) {
+    if (trackerBackupDue_(props, user) || session.entry.expires - Date.now() < TRACKER_SESSION_LIFETIME - 86400000) return null;
+    const rev = timed_(timings, 'check', () => ledgerRev_(props, user.sheetId));
+    return revMatches_(rev, req.since) ? { user, reply: { ok: true, unchanged: true, rev: req.since } } : { user, rev };
+  }
+  const saved = {}, errors = {};
+  timed_(timings, 'image', () => {
+    const folder = managedImageFolder_(props, user, true);
+    ops.forEach((op, i) => {
+      if (!isPictureOp_(op)) return;
+      try { saved[i] = 'managed:' + storeImage_(props, user, trackerImageBlob_(op.row.image, op.row.id, imageSize_(op)), folder); }
+      catch (err) { errors[i] = err; }
+    });
+  });
+  return { user, saved, errors };
+}
+const isPictureOp_ = op => !!op && op.op === 'upsert' && ['Records', 'Receipts'].includes(op.sheet) && !!op.row && String(op.row.image || '').indexOf('data:') === 0;
+// Receipts, and card payment receipts (record ids cp_<group>_x), are kept larger so text stays readable.
+const imageSize_ = op => op.sheet === 'Receipts' ? 2000 : /^cp_/.test(String(op.row.id)) ? 1600 : 1000;
+
+/**
+ * The tabs each app write touched, kept for up to 6 hours, so another device can be sent only those.
+ * Each entry says which revision it started from. A gap (a hand edit, a write that wasn't logged,
+ * or an expired list) breaks the chain, and the device gets every tab.
+ */
+const ledgerLogKey_ = spreadsheetId => 'LEDGER_LOG_' + spreadsheetId;
+function ledgerLog_(spreadsheetId) {
+  try { return JSON.parse(CacheService.getScriptCache().get(ledgerLogKey_(spreadsheetId)) || '[]') || []; } catch (err) { return []; }
+}
+function logLedgerChange_(spreadsheetId, from, marker, names) {
+  try {
+    const tabs = [...new Set(names)].filter(n => Object.prototype.hasOwnProperty.call(SHEETS, n));
+    const log = ledgerLog_(spreadsheetId).slice(-39).concat([{ from, to: marker + '-' + marker, tabs }]);
+    CacheService.getScriptCache().put(ledgerLogKey_(spreadsheetId), JSON.stringify(log), 21600);
+  } catch (err) { /* the next device reads every tab */ }
+}
+function changedTabs_(spreadsheetId, since, rev) {
+  const log = ledgerLog_(spreadsheetId), tabs = new Set();
+  let at = since;
+  for (let i = log.findIndex(e => revMatches_(e.from, since)); i >= 0 && i < log.length; i++) {
+    if (!revMatches_(log[i].from, at)) return null;
+    log[i].tabs.forEach(t => tabs.add(t));
+    at = log[i].to;
+  }
+  return tabs.size && revMatches_(rev, at) ? [...tabs] : null;
 }
 
 /**
@@ -291,7 +374,10 @@ function revMatches_(rev, since) {
   return Number(now[1]) <= limit && Number(held[1]) <= limit;
 }
 function bumpLedgerRev_(props, spreadsheetId) {
-  props.setProperty('LEDGER_REV_' + spreadsheetId, String(Date.now()));
+  // Always later than the last one, so two quick writes never share a marker.
+  const key = 'LEDGER_REV_' + spreadsheetId, marker = String(Math.max(Date.now(), (Number(props.getProperty(key)) || 0) + 1));
+  props.setProperty(key, marker);
+  return marker;
 }
 
 function timed_(timings, key, fn) {
@@ -465,8 +551,31 @@ function getAll_(ss) {
   return data;
 }
 
-function runBatch_(ss, ops, timings = {}, user) {
-  const cache = Object.create(null); // sheet name -> { sh, ids, last }
+/** Only some tabs, in the same form as getAll_. */
+function getTabs_(ss, names) {
+  const tz = Session.getScriptTimeZone(), data = {};
+  Object.keys(KEYS).filter(k => names.includes(KEYS[k])).forEach(k => { data[k] = readSheet_(ss, KEYS[k], tz, ss.getSheetByName(KEYS[k])); });
+  if (names.includes('Settings')) {
+    data.settings = {};
+    readSheet_(ss, 'Settings', tz, ss.getSheetByName('Settings')).forEach(r => { data.settings[r.id] = r.value; });
+  }
+  return data;
+}
+
+/** Calls fn(first, last) for each run of neighbouring rows. */
+function rowRuns_(rows, same, fn) {
+  for (let i = 0, j; i < rows.length; i = j) {
+    for (j = i + 1; j < rows.length && rows[j] === rows[j - 1] + 1 && same(rows[i], rows[j]); j++);
+    fn(rows.slice(i, j));
+  }
+}
+
+/**
+ * Applies the ops in order, then writes them together: neighbouring rows in one call, and rows to delete last,
+ * from the bottom up, so every row number stays valid until then.
+ */
+function runBatch_(ss, ops, timings = {}, user, uploads) {
+  const cache = Object.create(null); // sheet name -> { sh, ids, last, writes: row -> { values, ops }, gone: row -> op }
   const errors = [];
   const failedOps = [];
   let imageFolder, uploaded = false;
@@ -479,9 +588,16 @@ function runBatch_(ss, ops, timings = {}, user) {
     if (last >= 2) {
       sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r, i) { if (r[0] !== '') ids[String(r[0])] = i + 2; });
     }
-    cache[name] = { sh: sh, ids: ids, last: Math.max(last, 1) };
+    cache[name] = { sh: sh, ids: ids, last: Math.max(last, 1), writes: new Map(), gone: new Map() };
     return cache[name];
   }
+
+  function failed(index, err) {
+    failedOps.push(index);
+    errors.push((ops[index] && ops[index].sheet) + ': ' + (err && err.message || err));
+  }
+  // Uploaded before the lock, unless the person's folder changed in between.
+  const early = uploads && uploads.saved && user && uploads.user.folderId === user.folderId && uploads.user.sheetId === user.sheetId ? uploads : null;
 
   ops.forEach(function (op, index) {
     try {
@@ -493,8 +609,9 @@ function runBatch_(ss, ops, timings = {}, user) {
         const image = row.image && ['Records', 'Receipts'].includes(op.sheet) && String(row.image).indexOf('data:') === 0
           ? timed_(timings, 'image', () => {
             uploaded = true;
-            // Receipts, and card payment receipts (record ids cp_<group>_x), are kept larger so text stays readable.
-            const size = op.sheet === 'Receipts' ? 2000 : /^cp_/.test(String(row.id)) ? 1600 : 1000;
+            if (early && early.errors[index]) throw early.errors[index];
+            if (early && early.saved[index]) return early.saved[index];
+            const size = imageSize_(op);
             if (user) {
               if (!imageFolder) imageFolder = managedImageFolder_(PropertiesService.getScriptProperties(), user, true);
               return 'managed:' + storeImage_(PropertiesService.getScriptProperties(), user, trackerImageBlob_(row.image, row.id, size), imageFolder);
@@ -522,27 +639,44 @@ function runBatch_(ss, ops, timings = {}, user) {
           if (op.sheet === 'Accounts' && row.tempLimit === undefined && row.tempLimitExpires === undefined) values.splice(-2, 2);
           // Clients from before category locks omit the flag. Keep the stored lock.
           if ((op.sheet === 'Categories' || op.sheet === 'SubCategories') && typeof row.locked !== 'boolean') values.pop();
-          c.sh.getRange(c.ids[id], 1, 1, values.length).setValues([values]);
+          const at = c.ids[id], held = c.writes.get(at);
+          // A second edit of the same row keeps the columns that only the first one sent.
+          c.writes.set(at, { values: held ? values.concat(held.values.slice(values.length)) : values, ops: (held ? held.ops : []).concat(index) });
         } else {
           c.last += 1;
-          c.sh.getRange(c.last, 1, 1, cols.length).setValues([values]);
+          c.writes.set(c.last, { values, ops: [index] });
           c.ids[id] = c.last;
         }
       } else if (op.op === 'delete') {
         const id = String(op.id);
         if (c.ids[id]) {
-          // Rows below move up by one. Shift the map instead of reading the ID column again.
-          const row = c.ids[id];
-          c.sh.deleteRow(row);
+          c.gone.set(c.ids[id], index);
           delete c.ids[id];
-          for (const key in c.ids) if (c.ids[key] > row) c.ids[key] -= 1;
-          c.last -= 1;
         }
       }
     } catch (err) {
-      failedOps.push(index);
-      errors.push((op && op.sheet) + ': ' + (err && err.message || err));
+      failed(index, err);
     }
+  });
+
+  Object.keys(cache).forEach(function (name) {
+    const c = cache[name], up = (a, b) => a - b;
+    // A tab whose last row is filled gets more rows, in the format of the row above.
+    if (c.writes.size && c.last > c.sh.getMaxRows()) c.sh.insertRowsAfter(c.sh.getMaxRows(), c.last - c.sh.getMaxRows());
+    const write = rows => c.sh.getRange(rows[0], 1, rows.length, c.writes.get(rows[0]).values.length).setValues(rows.map(r => c.writes.get(r).values));
+    rowRuns_([...c.writes.keys()].sort(up), (a, b) => c.writes.get(a).values.length === c.writes.get(b).values.length, function (rows) {
+      try { write(rows); }
+      catch (err) {
+        // One bad row must not hold back its neighbours.
+        rows.forEach(r => { try { write([r]); } catch (e) { c.writes.get(r).ops.forEach(i => failed(i, e)); } });
+      }
+    });
+    const runs = [];
+    rowRuns_([...c.gone.keys()].sort(up), () => true, rows => runs.push(rows));
+    runs.reverse().forEach(function (rows) {
+      try { c.sh.deleteRows(rows[0], rows.length); }
+      catch (err) { rows.slice().reverse().forEach(r => { try { c.sh.deleteRow(r); } catch (e) { failed(c.gone.get(r), e); } }); }
+    });
   });
   return { ok: true, errors, failedOps, uploaded };
 }
@@ -1260,7 +1394,13 @@ function managedImageFolder_(props, user, create) {
 /** The picture's file if it is in this person's Receipts folder, or null. */
 function managedImageFile_(props, user, id) {
   if (typeof id !== 'string' || !/^[-\w]{10,}$/.test(id)) return null;
-  const folderId = managedImageFolder_(props, user, false).getId();
+  // The Receipts folder of this person's folder is looked up once in 6 hours. The picture must still be inside it.
+  const cache = CacheService.getScriptCache(), key = user.folderId ? 'TRACKER_PICS_' + user.folderId : '';
+  let folderId = key ? cache.get(key) : null;
+  if (!folderId) {
+    folderId = managedImageFolder_(props, user, false).getId();
+    if (key) cache.put(key, folderId, 21600);
+  }
   let file;
   try { file = DriveApp.getFileById(id); }
   catch (err) {
@@ -1908,6 +2048,10 @@ function sendReminderEmails() {
 }
 
 function remindLedger_(props, ledger, tz, now) {
+  // A ledger that had no email reminders isn't opened again until the app writes to it (or 6 hours pass, for hand edits).
+  const cache = CacheService.getScriptCache(), quiet = 'REMIND_NONE_' + ledger.sheetId;
+  const marker = props.getProperty('LEDGER_REV_' + ledger.sheetId) || '0';
+  if (cache.get(quiet) === marker) return;
   const ss = SpreadsheetApp.openById(ledger.sheetId);
   const sh = ss.getSheetByName('Settings');
   if (!sh || sh.getLastRow() < 2) return;
@@ -1915,13 +2059,14 @@ function remindLedger_(props, ledger, tz, now) {
   const key = 'REMINDERS_SENT_' + ledger.sheetId;
   let sent = {};
   try { sent = JSON.parse(props.getProperty(key) || '{}') || {}; } catch (e) {}
-  let to = ledger.email, changed = false;
+  let to = ledger.email, changed = false, emails = 0;
   rows.forEach(([id, value]) => {
     id = String(id);
     if (id.indexOf('rem:') !== 0) return;
     let r;
     try { r = JSON.parse(String(value)); } catch (e) { return; }
     if (!r || typeof r !== 'object' || r.active === false || r.channel !== 'email') return;
+    emails++;
     reminderAlertsDue_(r, tz, now).forEach(a => {
       // The app's Mark as done skips this due date and every earlier one.
       if (r.doneThrough && a.due <= String(r.doneThrough)) return;
@@ -1944,6 +2089,7 @@ function remindLedger_(props, ledger, tz, now) {
       changed = true;
     });
   });
+  if (!emails) cache.put(quiet, marker, 21600);
   if (!changed) return;
   Object.keys(sent).forEach(k => { if (now - sent[k] > 60 * 86400000) delete sent[k]; });
   props.setProperty(key, JSON.stringify(sent));
