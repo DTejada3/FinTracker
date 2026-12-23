@@ -1,0 +1,118 @@
+---
+layout: none
+permalink: /delete-account/
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Delete your account - Personal Finance Tracker</title>
+<style>
+:root{color-scheme:light dark;--bg:#f1f5f9;--card:#fff;--ink:#1e293b;--mut:#5b6b82;--line:#b9c5d4;--red:#be123c;--link:#1d4ed8;--sel:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#e2e8f0;--mut:#a3b1c6;--line:#4a5b75;--red:#fda4af;--link:#93b8ff;--sel:#7aa7ff}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px;background:var(--bg);color:var(--ink);font:17px/1.5 Inter,system-ui,"Segoe UI",Roboto,sans-serif}
+main{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;overflow-wrap:anywhere}
+h1{font-size:23px;line-height:1.3;margin:4px 0 10px}p{margin:0 0 14px}ul{margin:0 0 16px;padding-left:22px}.mut{color:var(--mut);font-size:15px}a{color:var(--link)}
+label.f{display:block;margin:0 0 16px;font-size:15px;color:var(--mut)}label.f input{display:block;width:100%;min-height:50px;margin-top:6px;padding:8px 14px;font:inherit;font-size:17px;color:var(--ink);background:none;border:1px solid var(--line);border-radius:12px}
+fieldset{border:0;margin:0 0 8px;padding:0;min-width:0}legend{padding:0;margin-bottom:8px;color:var(--mut);font-size:15px}
+.opt{display:flex;gap:12px;border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:8px;cursor:pointer}.opt:has(:checked){border-color:var(--sel)}.opt input{width:20px;height:20px;margin:3px 0 0;flex:none}.opt b{display:block}.opt small{display:block;color:var(--mut);font-size:15px}
+button{width:100%;min-height:50px;font:inherit;font-weight:600;color:inherit;background:none;border:1px solid var(--line);border-radius:25px;cursor:pointer;margin-top:4px}
+button+button{margin-top:10px}button.pri{background:#2563eb;border-color:#2563eb;color:#fff}button.del{background:#be123c;border-color:#be123c;color:#fff}button:disabled{opacity:.6;cursor:default}
+.err{color:var(--red)}:focus-visible{outline:3px solid #7aa7ff;outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<div class="mut">Personal Finance Tracker</div>
+<form id="s1" novalidate>
+<h1>Delete your account</h1>
+<p>Enter the email you sign in with. We&rsquo;ll send a 6-digit code to check that it&rsquo;s you.</p>
+<label class="f">Email address<input type="email" id="email" autocomplete="email" maxlength="254"></label>
+<button class="pri">Email me a code</button>
+</form>
+<form id="s2" novalidate hidden>
+<h1>Check your email</h1>
+<p>If <b class="who"></b> has an account, a code is on its way. It works for 15 minutes.</p>
+<label class="f">6-digit code<input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code"></label>
+<button class="pri">Continue</button>
+<button type="button" id="back">Use another email</button>
+</form>
+<form id="s3" novalidate hidden>
+<h1>Delete your account?</h1>
+<p>This deletes the account <b class="who"></b> and everything in it:</p>
+<ul><li>Accounts, records, planned payments and debts</li><li>Reminders, notes and birthdays</li><li>Receipts, photos and backups</li></ul>
+<fieldset id="folder" hidden><legend>The folder in your Google Drive</legend>
+<label class="opt"><input type="radio" name="folder" value="keep" checked><span><b>Keep my folder</b><small>The Sheet and images stay in your Drive. The app loses access to them.</small></span></label>
+<label class="opt" id="trash"><input type="radio" name="folder" value="trash"><span><b>Delete my folder too</b><small>It goes to your Google Drive trash, and Google empties that after 30 days.</small></span></label>
+</fieldset>
+<p><b>You have 14 days to change your mind.</b> You&rsquo;ll be signed out on every device. Sign in to the app before then to keep your account. After that it can&rsquo;t be brought back.</p>
+<button class="del">Delete account</button>
+<button type="button" id="cancel">Cancel</button>
+</form>
+<div id="s4" hidden><h1 id="t"></h1><p id="m"></p></div>
+<p class="err" id="err" role="alert" style="margin:14px 0 0" hidden></p>
+<p class="mut" style="margin:18px 0 0">You can also do this in the app, in Settings. <a href="../privacy/">Privacy policy</a></p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const endpoint = 'https://script.google.com/macros/s/AKfycbxNBrkv3MuNP_pcBk8r_K6uzaiujoA7zxxxuPBg8pHkKaaBTVWhuLqJy5eCj0l8hYub/exec';
+  const $ = id => document.getElementById(id);
+  let email = '', code = '', busy = false;
+  const say = text => { $('err').textContent = text; $('err').hidden = !text; };
+  const step = n => { for (let i = 1; i <= 4; i++) $('s' + i).hidden = i !== n; say(''); scrollTo(0, 0); };
+  const end = (title, text) => { $('t').textContent = title; $('m').textContent = text; step(4); };
+  const day = at => new Date(at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  async function send(button, label, body, lost) {
+    if (busy) return null;
+    const text = button.textContent;
+    busy = button.disabled = true; button.textContent = label; say('');
+    try {
+      const response = await fetch(endpoint, { method: 'POST', body: JSON.stringify({ email, ...body }), credentials: 'omit' });
+      const reply = JSON.parse(await response.text());
+      if (reply.ok) return reply;
+      say(reply.error || 'Something went wrong. Try again.');
+    } catch (err) { say(lost || 'The tracker could not be reached. Check your internet connection and try again.'); }
+    finally { busy = button.disabled = false; button.textContent = text; }
+    return null;
+  }
+  $('s1').onsubmit = async event => {
+    event.preventDefault();
+    if (busy) return;
+    email = $('email').value.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return say('Enter a valid email address.');
+    if (!await send(event.target.querySelector('.pri'), 'Sending\u2026', { action: 'deleteStart' })) return;
+    document.querySelectorAll('.who').forEach(el => { el.textContent = email; });
+    $('code').value = '';
+    step(2);
+  };
+  $('code').oninput = () => { $('code').value = $('code').value.replace(/\D/g, ''); };
+  $('s2').onsubmit = async event => {
+    event.preventDefault();
+    if (busy) return;
+    code = $('code').value;
+    if (code.length !== 6) return say('Enter the 6-digit code from the email.');
+    const info = await send(event.target.querySelector('.pri'), 'Checking\u2026', { action: 'deleteInfo', code });
+    if (!info) return;
+    if (info.deleteAt) return end('Your account is already set to be deleted', 'This happens on ' + day(info.deleteAt) + '. To keep it, sign in to the app before then.');
+    $('folder').hidden = info.storage !== 'own';
+    $('trash').hidden = !info.storageOk;
+    document.querySelector('[name=folder][value=keep]').checked = true;
+    step(3);
+  };
+  $('s3').onsubmit = async event => {
+    event.preventDefault();
+    const folder = document.querySelector('[name=folder]:checked').value;
+    const done = await send(event.target.querySelector('.del'), 'Deleting\u2026', { action: 'deleteFinish', code, folder },
+      'The connection was lost, so this may or may not have gone through. Check your email, or try again.');
+    if (done) end('Your account will be deleted', 'This happens on ' + day(done.deleteAt) + '. To keep it, sign in to the app before then. We also sent this date to your email.');
+  };
+  $('back').onclick = () => { if (!busy) step(1); };
+  $('cancel').onclick = () => { if (!busy) end('Nothing was deleted', 'Your account stays as it is. You can close this page.'); };
+})();
+</script>
+</body>
+</html>
