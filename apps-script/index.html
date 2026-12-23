@@ -537,7 +537,7 @@ b,strong{font-weight:700}
 .fmi{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 14px 6px 8px;border-radius:12px;font-size:calc(16px*var(--fz,1));font-weight:600;color:var(--txt);text-align:left}
 .fmi:active,.fmi:focus-visible{background:#F1F5F9;outline:none}
 .fmi .fdot{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff}
-.fmi.inc .fdot{background:#16A34A}.fmi.exp .fdot{background:#DC2626}.fmi.trf .fdot{background:#2563EB}.fmi.scn .fdot{background:#7C3AED}
+.fmi.inc .fdot{background:#16A34A}.fmi.exp .fdot{background:#DC2626}.fmi.trf .fdot{background:#2563EB}
 .fmi.cht .fdot{background:#0E7490}
 .ch-log{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;background:#fff;border-radius:22px 22px 0 0;padding:16px 14px;display:flex;flex-direction:column;gap:10px;color:var(--txt)}
 .ch-m{align-self:flex-start;max-width:88%;padding:10px 13px;border-radius:16px 16px 16px 5px;background:#EEF2F8;font-size:calc(15.5px*var(--fz,1));line-height:1.45;overflow-wrap:anywhere}
@@ -550,7 +550,9 @@ html[data-theme="dark"] .ch-log,html[data-theme="dark"] .ch-form{background:#1E2
 .scanmsg{border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:calc(14px*var(--fz,1));line-height:1.45;border:1px solid var(--line);background:var(--card2);display:flex;gap:10px;align-items:center}
 .scanmsg.warn{border-color:var(--orange)}.scanmsg.warn b{color:var(--orange)}.scanmsg.ok b{color:var(--green)}
 .scanmsg button{width:48px;height:48px;border-radius:10px;overflow:hidden;padding:0;flex:none}.scanmsg img{width:100%;height:100%;object-fit:cover;display:block}
-.scanpic{display:block;max-width:100%;max-height:46vh;margin:0 auto 12px;border-radius:12px}
+.ch-m.ch-pic{padding:5px;line-height:0}.ch-pic img{width:150px;max-height:210px;object-fit:cover;border-radius:12px}
+.ch-prev{width:100%;border:1px solid var(--line);border-radius:16px;padding:11px 13px;background:var(--card2);font-size:calc(15px*var(--fz,1));overflow-wrap:anywhere}.ch-prev b{display:flex;justify-content:space-between;gap:12px}.ch-prev b span:last-child{white-space:nowrap}.ch-prev p{margin:2px 0 9px;color:var(--mut);font-size:calc(14px*var(--fz,1))}
+.ch-cam{flex:none;width:48px;height:48px;border-radius:24px;border:1px solid var(--line);display:grid;place-items:center;color:var(--blue)}
 .irow.unsure{border-color:var(--orange)}.irow .ichk{color:var(--orange);font-size:calc(13px*var(--fz,1));margin-bottom:6px}.irow:not(.unsure) .ichk{display:none}
 /* Press and hold an account tile to open its details. */
 .achip[data-act="selacc"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;transition:transform .15s ease}
@@ -2238,55 +2240,19 @@ ACT.addtransfer = () => openRecord({ type: 'transfer' });
 const FAB_ITEMS = [['income', 'inc', 'plus', 'Income'], ['expense', 'exp', 'minus', 'Expense'], ['transfer', 'trf', 'swap', 'Transfer'], ['chat', 'cht', 'chat', 'Chat']];
 // Scan receipt shows only while the server says it has a Gemini key.
 let canScan = false, canChat = false;
-const fabItems = () => canScan ? [...FAB_ITEMS, ['scan', 'scn', 'receipt', 'Scan receipt']] : FAB_ITEMS;
 function fabMenu(open) {
   const menu = $('#fabmenu'), btn = $('#fab'); if (!menu || !btn) return;
   const on = open === undefined ? menu.hidden : !!open;
   if (on === !menu.hidden) return;
-  if (on) $('#fabpanel').innerHTML = fabItems().map(([t, c, i, n]) => `<button type="button" role="menuitem" class="fmi ${c}" data-act="fabpick" data-t="${t}"><span class="fdot">${ic(i, 20)}</span>${n}</button>`).join('');
+  if (on) $('#fabpanel').innerHTML = FAB_ITEMS.map(([t, c, i, n]) => `<button type="button" role="menuitem" class="fmi ${c}" data-act="fabpick" data-t="${t}"><span class="fdot">${ic(i, 20)}</span>${n}</button>`).join('');
   menu.hidden = !on; btn.classList.toggle('open', on); btn.setAttribute('aria-expanded', String(on)); syncScrollLock();
   btn.setAttribute('aria-label', on ? 'Close menu' : 'Add a record');
   if (on) $('#fabpanel button').focus({ preventScroll: true });
 }
 ACT.fab = () => fabMenu();
 ACT.fabclose = () => fabMenu(false);
-ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer, scan: scanSheet, chat: chatSheet })[t.dataset.t](); };
-// Scan receipt: the server has Gemini read the picture, then the expense form opens filled in.
-// Nothing is saved until the person saves that form.
-function scanSheet() {
-  if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
-  const d = sheet('Scan receipt', '<div id="sc-body"></div>'), box = $('#sc-body', d);
-  let image = '', run = 0;
-  const byHand = () => { closeLayer(d); openScanned(null, image); };
-  const start = msg => {
-    box.innerHTML = `${msg ? `<div class="scanmsg warn" role="alert"><span><b>${esc(msg)}</b></span></div>` : ''}${image ? `<img class="scanpic" src="${esc(image)}" alt="Receipt picture">` : ''}
-      <label class="filebtn" for="sc-img">${ic('camera', 24)}${image ? 'Choose another picture' : 'Take or choose a picture'}</label><input type="file" id="sc-img" accept="image\x2f*" hidden>
-      ${image ? '<div class="row" style="gap:8px;margin-top:12px"><button class="btn" id="sc-hand">Enter by hand</button><button class="btn pri" id="sc-again">Try again</button></div>' : ''}
-      <p class="mut" style="font-size:calc(13.5px*var(--fz,1));line-height:1.5;margin:14px 0 4px">Lay the receipt flat in good light, with the whole receipt in the picture.</p>
-      <p class="mut" style="font-size:calc(13.5px*var(--fz,1));line-height:1.5;margin:0"><b>Before you scan:</b> Google Gemini's free service reads the picture. Google may use it to improve its products, and people there may see it. Cover names, card numbers and other private details first.</p>`;
-    $('#sc-img', d).onchange = async e => {
-      const f = e.target.files[0]; if (!f) return;
-      try { image = await compressImage(f, 1600, 0.8); } catch (x) { return toast('Could not read that image'); }
-      if (d.isConnected) read();
-    };
-    if (image) { $('#sc-hand', d).onclick = byHand; $('#sc-again', d).onclick = read; }
-  };
-  const read = async () => {
-    if (isOffline()) return start('You are offline. Scanning needs an internet connection.');
-    const mine = ++run;
-    box.innerHTML = `<img class="scanpic" src="${esc(image)}" alt="Receipt picture"><p role="status" style="text-align:center;margin:0 0 12px"><b>Reading the receipt…</b><br><span class="mut">This can take up to a minute.</span></p><button class="btn full" id="sc-stop">Cancel</button>`;
-    $('#sc-stop', d).onclick = () => { run++; start(''); };
-    try {
-      const { receipt } = await api('scanReceipt', { image });
-      if (mine !== run || !d.isConnected) return;
-      closeLayer(d); openScanned(receipt, image);
-    } catch (e) {
-      if (mine === run && d.isConnected) start(e instanceof ConnError && e.kind !== 'managedauth' ? 'The receipt reader could not be reached.' : e.message);
-    }
-  };
-  start('');
-}
-// Turns what was read into the expense form. The printed line amounts win over unit prices.
+ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer, chat: chatSheet })[t.dataset.t](); };
+// Turns a receipt read by Gemini (see picture() in the chat) into items. The printed line amounts win over unit prices.
 function scannedItems(rc) {
   const items = rc.items.map((x, i) => {
     let q = x.quantity, u = x.unitPrice || r2(x.lineTotal / q), unsure = x.unsure;
@@ -2302,7 +2268,8 @@ function scannedItems(rc) {
   if (rc.charges > 0) items.push({ ...newItem(), n: 'Service charge or tax', u: r2(rc.charges) });
   return items;
 }
-function openScanned(rc, image) {
+// The expense made from a receipt: rc is what was read, or null when only the picture is kept.
+function scannedCopy(rc, image) {
   const copy = { scan: { image, total: rc ? r2(rc.total) : 0, read: !!rc, ok: 0 }, item: '' };
   if (rc) {
     const items = scannedItems(rc), store = rc.store, low = store.toLowerCase();
@@ -2322,17 +2289,15 @@ function openScanned(rc, image) {
     }
   }
   const list = activeAccounts();
-  openRecord({ type: 'expense', copy });
-  F.accountId = UI.selAcc && list.some(a => a.id === UI.selAcc) ? UI.selAcc : list.length === 1 ? list[0].id : '';
-  renderForm();
+  copy.accountId = UI.selAcc && list.some(a => a.id === UI.selAcc) ? UI.selAcc : list.length === 1 ? list[0].id : '';
+  return copy;
 }
 const scanOff = () => F.scan && F.scan.total > 0 && F.type === 'expense' ? r2(formTotal() - F.scan.total) : 0;
-function scanMsg() {
-  const s = F.scan, off = scanOff();
+function scanMsg(s = F.scan, total = formTotal(), off = scanOff()) {
   const more = (s.noDate ? ' The date could not be read, so today is filled in.' : '') + (s.unsure ? ' Some of it was hard to read.' : '');
   if (!s.read) return ['', 'The receipt picture will be saved with this record.'];
   if (!s.total) return ['warn', '<b>The printed total could not be read.</b> Check every amount.' + more];
-  if (off) return ['warn', `<b>The total here is ${fmtRaw(formTotal())}, but the receipt says ${fmtRaw(s.total)}</b> (${fmtRaw(Math.abs(off))} ${off > 0 ? 'too much' : 'missing'}). Check the prices.${more}`];
+  if (off) return ['warn', `<b>The total here is ${fmtRaw(total)}, but the receipt says ${fmtRaw(s.total)}</b> (${fmtRaw(Math.abs(off))} ${off > 0 ? 'too much' : 'missing'}). Check the prices.${more}`];
   return ['ok', `<b>Matches the printed total of ${fmtRaw(s.total)}.</b> Check the details, then save.${more}`];
 }
 const scanBox = () => `<div class="scanmsg" id="f-scan"><button type="button" data-act="imgview" data-src="${esc(F.scan.image)}" aria-label="View the receipt"><img src="${esc(F.scan.image)}" alt=""></button><span role="status"></span></div>`;
@@ -2443,29 +2408,52 @@ function chPriced(R) {
   const amount = r2(R.amount || 0), q = R.qty || 1, u = r2(amount / q);
   return r2(u * q) === amount ? { item: R.item, qty: q, unit: u, amount } : { item: `${R.item} (${q})`, qty: 1, unit: amount, amount };
 }
-const chTotal = R => R.items ? r2(R.items.reduce((t, x) => t + itemSub(x), 0)) : chPriced(R).amount;
+const chTotal = R => R.items ? itemSums(R.items, R.disc).total : chPriced(R).amount;
+// True when a scanned item or discount can't be saved as it is and has to be fixed in the form.
+const chBroken = R => !!R.items && (R.items.some(x => !x.n || !(num(x.q) > 0) || !(itemGross(x) > 0) || discTooBig(itemGross(x), x.d, x.dt)) || (!!R.disc && discTooBig(itemSums(R.items).net, R.disc.v, R.disc.t)));
+const chFix = t => t.replace(/^(?:no,? )?(?:actually,? )?(?:it was|it’s|it's|make it|change (?:it )?to|should be)\b/i, '');
+const chWords = s => chNorm(normText(s)).split(' ').filter(Boolean);
+// True when every typed word starts a word of the name ("yum" finds "Yumburger").
+const chLike = (typed, name) => { const w = chWords(name); return chWords(typed).every(x => w.some(y => y.startsWith(x))); };
+// What was bought before, newest first: plain records, and each item of records with an item list.
+// The same thing from the same place at the same price is listed once, with its latest details.
+function chBought() {
+  const seen = new Set(), out = [];
+  const add = (r, item, unit, categoryId, subCategoryId) => {
+    const k = chNorm(item) + '|' + chNorm(r.payee) + '|' + r2(unit); if (!chNorm(item) || !(unit > 0) || seen.has(k)) return; seen.add(k);
+    const c = catById(categoryId), s = subById(subCategoryId), a = accById(r.accountId);
+    out.push({ item, unit, payee: r.payee || '', date: r.date, accountId: a && !a.archived ? a.id : '', categoryId: c && c.type === 'expense' ? c.id : '', subCategoryId: c && s && s.categoryId === c.id ? s.id : '' });
+  };
+  DB.records.filter(r => r.type === 'expense' && !r.debtId && !cardPayInfo(r)).sort((a, b) => a.date !== b.date ? (a.date < b.date ? 1 : -1) : String(a.createdAt) < String(b.createdAt) ? 1 : -1).forEach(r => {
+    const its = itemsOf(r);
+    if (its.length > 1) its.forEach(x => add(r, x.n, x.u, x.c || r.categoryId, x.c ? x.s : r.subCategoryId));
+    else add(r, r.item, num(r.unitAmount) || num(r.amount), r.categoryId, r.subCategoryId);
+  });
+  return out;
+}
 function chatSheet() {
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   const d = openLayer(`<div class="rec chat"><div class="rec-top"><button class="hbtn" data-act="lclose" aria-label="Close">${ic('close', 28)}</button><span>Chat</span><span style="width:48px"></span></div>
     <div class="ch-log" role="log" aria-live="polite"></div>
-    <form class="ch-form"><input type="text" class="ch-in" autocomplete="off" maxlength="300" aria-label="Message" placeholder="Yumburger from Jollibee for 75"><button class="btn pri">Send</button></form></div>`, 'full t-transfer');
-  const log = $('.ch-log', d), input = $('.ch-in', d), hist = chHistory();
-  let R = null, ask = '', stage = '', run = 0;
+    <form class="ch-form">${canScan ? `<button type="button" class="ch-cam" aria-label="Add a receipt picture">${ic('camera', 24)}</button><input type="file" class="ch-shot" accept="image\x2f*" capture="environment" hidden><input type="file" class="ch-file" accept="image\x2f*" hidden>` : ''}<input type="text" class="ch-in" autocomplete="off" maxlength="300" aria-label="Message" placeholder="Yumburger from Jollibee for 75"><button class="btn pri">Send</button></form></div>`, 'full t-transfer');
+  const log = $('.ch-log', d), input = $('.ch-in', d);
+  let hist = chHistory(), bought = null, R = null, ask = '', stage = '', run = 0;
   const add = (cls, html) => { const x = document.createElement('div'); x.className = cls; x.innerHTML = html; log.append(x); log.scrollTop = log.scrollHeight; return x; };
   const bot = html => add('ch-m', html), me = text => add('ch-m me', esc(text));
   const dropChips = () => log.querySelectorAll(':scope > .ch-chips').forEach(x => x.remove());
-  const chips = list => {
+  const before = () => bought || (bought = chBought());
+  const chips = (list, keep) => {
     const box = add('ch-chips', '');
-    list.forEach(([label, fn, pri]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm' + (pri ? ' pri' : ''); b.textContent = label; b.onclick = () => { dropChips(); me(label); fn(); }; box.append(b); });
+    list.forEach(([label, fn, pri]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm' + (pri ? ' pri' : ''); b.textContent = label; b.onclick = () => { if (keep) return fn(); dropChips(); me(label); fn(); }; box.append(b); });
     log.scrollTop = log.scrollHeight;
   };
   const start = type => { R = { type }; next(); };
-  const menu = msg => { stage = ''; R = null; if (msg) bot(msg); chips([['Record an expense', () => start('expense')], ['Record income', () => start('income')], ['Transfer money', () => start('transfer')]]); };
+  const menu = msg => { stage = ''; R = null; if (msg) bot(msg); chips([...(canScan ? [['Scan a receipt', picture]] : []), ['Record an expense', () => start('expense')], ['Record income', () => start('income')], ['Transfer money', () => start('transfer')]]); };
   // Fills in what earlier records already tell: the category last used for this payee or item.
   const fill = () => {
     if (R.type !== 'expense' || R.categoryId) return;
     const p = chNorm(R.payee), i = chNorm(R.item || (R.items && R.items[0].n));
-    const r = (p && i && hist.find(x => chNorm(x.payee) === p && chNorm(x.item) === i)) || (p && hist.find(x => chNorm(x.payee) === p)) || (i && hist.find(x => chNorm(x.item) === i)), c = r && catById(r.categoryId);
+    const r = (p && i && before().find(x => x.categoryId && chNorm(x.payee) === p && chNorm(x.item) === i)) || (p && hist.find(x => chNorm(x.payee) === p)) || (i && before().find(x => x.categoryId && chNorm(x.item) === i)), c = r && catById(r.categoryId);
     if (c && c.type === 'expense') { R.categoryId = c.id; const sub = subById(r.subCategoryId); R.subCategoryId = sub && sub.categoryId === c.id ? sub.id : ''; }
   };
   const catList = () => {
@@ -2478,21 +2466,93 @@ function chatSheet() {
     fill(); R.date = R.date || today();
     const need = R.type === 'expense' ? ['item', 'amount', 'payee', 'categoryId', 'accountId'] : R.type === 'income' ? ['categoryId', 'amount', 'accountId'] : ['amount', 'accountId', 'toAccountId'];
     ask = need.find(k => k === 'item' ? !R.item && !R.items : k === 'amount' ? !(chTotal(R) > 0) : !R[k]) || '';
+    if (R.type === 'expense' && R.item && !R.items && !R.asked) { const l = matches(); if (l.length && (ask || !l.some(x => chNorm(x.item) === chNorm(R.item)))) return suggest(l); }
     if (!ask) return card();
     stage = 'ask';
     const T = R.type;
     bot(ask === 'item' ? 'What did you buy?' : ask === 'amount' ? (T === 'expense' ? 'How much was it?' : 'How much is it?') : ask === 'payee' ? 'Where did you buy it, or who did you pay?' : ask === 'categoryId' ? (T === 'income' ? 'What kind of income is it?' : 'Which category?')
       : ask === 'toAccountId' ? 'Which account did it go to?' : T === 'expense' ? 'Which account did you pay from?' : T === 'income' ? 'Which account did it go into?' : 'Which account is it from?');
     if (ask === 'item' || ask === 'payee') {
-      const same = ask === 'item' ? hist.filter(x => R.payee && chNorm(x.payee) === chNorm(R.payee)).map(x => x.item) : hist.filter(x => R.item && chNorm(x.item) === chNorm(R.item)).concat(hist).map(x => x.payee), l = chUnique(same).slice(0, 6), key = ask;
+      const same = ask === 'item' ? before().filter(x => !R.payee || chNorm(x.payee) === chNorm(R.payee)).map(x => x.item) : hist.filter(x => R.item && chNorm(x.item) === chNorm(R.item)).concat(hist).map(x => x.payee), l = chUnique(same).slice(0, 6), key = ask;
       if (l.length) chips(l.map(x => [x, () => { R[key] = x; next(); }]));
     } else if (ask === 'amount') {
-      const l = MASK.on || !R.item ? [] : [...new Set(hist.filter(x => chNorm(x.item) === chNorm(R.item) && (!R.payee || chNorm(x.payee) === chNorm(R.payee))).map(x => r2(num(x.unitAmount))).filter(n => n > 0))].slice(0, 3);
+      const l = MASK.on || !R.item ? [] : [...new Set(before().filter(x => chNorm(x.item) === chNorm(R.item) && (!R.payee || chNorm(x.payee) === chNorm(R.payee))).map(x => r2(x.unit)))].slice(0, 3);
       if (l.length) chips(l.map(n => [fmtRaw(n) + (R.qty > 1 ? ' each' : ''), () => { R.unit = n; next(); }]));
     } else if (ask === 'categoryId') {
       const l = catList(), some = l.slice(0, 8).map(c => [c.name, () => pickCat(c)]);
       chips(l.length > 9 ? [...some, ['More categories', () => chips(l.slice(8).map(c => [c.name, () => pickCat(c)]))]] : l.map(c => [c.name, () => pickCat(c)]));
     } else accChips(ask, activeAccounts());
+  }
+  // Earlier records with the typed name, and the same payee when one was typed: exact names first, then the newest.
+  const matches = () => { const q = chNorm(R.item), l = before().filter(x => chLike(R.item, x.item) && (!R.payee || chLike(R.payee, x.payee))); return [...l.filter(x => chNorm(x.item) === q), ...l.filter(x => chNorm(x.item) !== q)].slice(0, 3); };
+  // Same details fills in only what was not typed. The price stays behind the PIN while amounts are hidden.
+  function reuse(x, all) {
+    if (all && MASK.on) return askPin(() => { setMask(false, true); if (d.isConnected && R) reuse(x, all); }, { msg: 'Unlock to use the earlier amount.' });
+    dropChips(); me((all ? 'Same details: ' : 'Name only: ') + x.item);
+    R.item = x.item; R.asked = true;
+    if (all) {
+      if (!R.payee) R.payee = x.payee;
+      if (!R.accountId) R.accountId = x.accountId;
+      if (x.categoryId) { R.categoryId = x.categoryId; R.subCategoryId = x.subCategoryId; }
+      if (!(chTotal(R) > 0)) R.unit = x.unit;
+    }
+    next();
+  }
+  function suggest(l) {
+    stage = 'prev'; bot(l.length > 1 ? 'You’ve recorded these before. Is it one of them?' : 'You’ve recorded this before. Is it the same?');
+    const box = add('ch-chips', '');
+    l.forEach(x => {
+      const c = document.createElement('div'); c.className = 'ch-prev';
+      c.innerHTML = `<b><span>${esc(x.item)}</span><span>${fmt(x.unit)}</span></b><p>${[x.payee, x.accountId && accById(x.accountId).name, x.categoryId && catById(x.categoryId).name, x.date === today() ? 'Today' : x.date === chAgo(1) ? 'Yesterday' : fmtD(x.date)].filter(Boolean).map(esc).join(' · ')}</p><div class="ch-chips"><button type="button" class="btn sm pri">Same details</button><button type="button" class="btn sm">Name only</button></div>`;
+      const [all, name] = c.querySelectorAll('button'); all.onclick = () => reuse(x, true); name.onclick = () => reuse(x, false); box.append(c);
+    });
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = 'It’s something new'; b.onclick = () => { dropChips(); me(b.textContent); R.asked = true; next(); };
+    box.append(b); log.scrollTop = log.scrollHeight;
+  }
+  function choose(t) {
+    const l = matches();
+    if (/^(yes|yep|ok(ay)?|same|oo|opo|sige)$/i.test(t) && l.length === 1) return reuse(l[0], true);
+    if (/^(no|none|new|hindi)$/i.test(t)) { R.asked = true; return next(); }
+    const p = chatParse(chFix(t), 'expense', hist);
+    if (!p.item && !p.hard && !p.cardPay && (p.amount || p.payee || p.accountId || p.date)) for (const k of ['amount', 'payee', 'accountId', 'date']) { if (p[k]) R[k] = p[k]; }
+    else bot('Tap one of the choices, or “It’s something new”.');
+    next();
+  }
+  // A receipt picture: Gemini reads it on the server, and the record card opens with what it found.
+  function picture() {
+    if (stage === 'wait') return;
+    dropChips();
+    if (R) { if (stage === 'confirm') cardOf().remove(); bot('Let’s finish this record first, or type “cancel”. Then add the picture.'); return next(); }
+    stage = '';
+    bot('Add a picture of the whole receipt, laid flat in good light.<br><small>Google Gemini’s free service reads it. Google may use it to improve its products, and people there may see it. Cover names, card numbers and other private details first.</small>');
+    // The Android app's own picker already offers both the camera and the gallery.
+    const shot = () => $('.ch-shot', d).click(), file = () => $('.ch-file', d).click();
+    chips(inAndroidWebView ? [['Take or choose a picture', file, 1]] : [['Take a picture', shot, 1], ['Choose a picture', file]], true);
+  }
+  async function gotPicture(e) {
+    const f = e.target.files[0]; e.target.value = ''; if (!f || stage === 'wait' || R) return;
+    stage = 'wait'; dropChips(); let image = '';
+    try { image = await compressImage(f, 1600, 0.8); } catch (x) { }
+    if (!d.isConnected) return;
+    stage = '';
+    if (!image) { bot('That picture could not be opened. Try another one.'); return picture(); }
+    add('ch-m me ch-pic', `<button type="button" data-act="imgview" data-src="${esc(image)}" aria-label="View the receipt"><img src="${esc(image)}" alt=""></button>`);
+    scan(image);
+  }
+  async function scan(image) {
+    const failed = msg => {
+      stage = ''; bot(esc(msg));
+      chips([['Try again', () => scan(image), 1], ['Enter step by step', () => { R = { type: 'expense', scan: scannedCopy(null, image).scan }; next(); }], ['Use another picture', picture]]);
+    };
+    if (isOffline()) return failed('You are offline. Reading a receipt needs an internet connection.');
+    const mine = ++run, wait = bot('Reading the receipt… This can take up to a minute.'); stage = 'wait';
+    chips([['Cancel', () => { run++; wait.remove(); stage = ''; menu('Cancelled. Nothing was saved.'); }]]);
+    let rc = null, err = '';
+    try { rc = (await api('scanReceipt', { image })).receipt; } catch (x) { err = x instanceof ConnError && x.kind !== 'managedauth' ? 'The receipt reader could not be reached.' : x.message; }
+    if (mine !== run || !d.isConnected) return;
+    wait.remove(); dropChips();
+    if (!rc) return failed(err);
+    R = { type: 'expense', ...scannedCopy(rc, image), asked: true }; next();
   }
   const accChips = (key, list) => chips(list.filter(a => a.id !== R[key === 'toAccountId' ? 'accountId' : 'toAccountId']).map(a => [a.name, () => { R[key] = a.id; next(); }]));
   function answer(t) {
@@ -2519,24 +2579,25 @@ function chatSheet() {
     stage = 'confirm';
     const T = R.type, p = R.items || T !== 'expense' ? null : chPriced(R), row = (k, v) => v ? `<div class="subrow" style="padding-left:0"><span class="mut">${k}</span><span style="text-align:right;max-width:65%">${v}</span></div>` : '';
     const cat = catById(R.categoryId), sub = subById(R.subCategoryId), acc = accById(R.accountId), to = accById(R.toAccountId);
+    const s = R.scan, off = s && s.total > 0 ? r2(chTotal(R) - s.total) : 0, broken = chBroken(R), note = s && scanMsg(s, chTotal(R), off);
     bot('Here is your record. Is it right?' + (R.warn ? `<br><b>${esc(R.warn)}</b>` : ''));
     const c = add('ch-card', `<div class="ch-top"><b>${esc(T === 'transfer' ? 'Transfer' : T === 'income' ? cat.name : R.items ? itemsAutoName(R.items) : p.item)}</b><b class="${T === 'income' ? 'pos' : T === 'expense' ? 'neg' : ''}">${T === 'income' ? '+' : T === 'expense' ? '-' : ''}${fmtRaw(chTotal(R))}</b></div>
-      ${R.items ? R.items.map(x => row(esc(x.n), `${num(x.q)} × ${fmtRaw(num(x.u))}`)).join('') : p && p.qty > 1 ? row('Quantity', `${p.qty} × ${fmtRaw(p.unit)}`) : ''}
+      ${R.items ? R.items.map(x => row(esc(x.n) + (x.unsure ? ' <b class="neg">(check)</b>' : ''), `${num(x.q)} × ${fmtRaw(num(x.u))}` + (num(x.d) > 0 ? ' less ' + fmtRaw(r2(itemGross(x) - itemSub(x))) : ''))).join('') + (R.disc && num(R.disc.v) > 0 ? row('Discount', '-' + fmtRaw(itemSums(R.items, R.disc).off)) : '') : p && p.qty > 1 ? row('Quantity', `${p.qty} × ${fmtRaw(p.unit)}`) : ''}
       ${row(T === 'income' ? 'Received from' : 'Payee', esc(R.payee || ''))}${T === 'expense' ? row('Category', esc(cat.name + (sub ? ' › ' + sub.name : ''))) : ''}
-      ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}
-      <div class="ch-chips"><button type="button" class="btn sm pri" data-c="save">Save</button><button type="button" class="btn sm" data-c="edit">Edit</button><button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
+      ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}${note ? `<div class="scanmsg ${note[0]}" style="margin:10px 0 0"><span>${note[1]}${broken ? ' <b>Tap Edit to fix the marked items before saving.</b>' : ''}</span></div>` : ''}
+      <div class="ch-chips">${broken ? '' : `<button type="button" class="btn sm pri" data-c="save">${off ? 'Save anyway' : 'Save'}</button>`}<button type="button" class="btn sm" data-c="edit">Edit</button><button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
     c.onclick = e => {
       const k = e.target.closest('[data-c]')?.dataset.c; if (!k || !R) return;
       if (k === 'edit') { const copy = chatCopy(R); closeLayer(d); return openRecord({ type: R.type, copy }); }
       $('.ch-chips', c).remove();
       if (k === 'cancel') { c.remove(); return menu('Cancelled. Nothing was saved.'); }
-      saveChat(R); render(); menu('Saved. Add another?');
+      saveChat(R); hist = chHistory(); bought = null; render(); menu('Saved. Add another?');
     };
     log.scrollTop = log.scrollHeight;
   }
   function correct(t) {
-    if (/^(yes|yep|ok(ay)?|save( it)?|oo|opo|sige|tama)$/i.test(t)) return $('[data-c="save"]', cardOf()).click();
-    const p = chatParse(t.replace(/^(?:no,? )?(?:actually,? )?(?:it was|it’s|it's|make it|change (?:it )?to|should be)\b/i, ''), R.type, hist), other = /\b(transfer(red)?|received|sweldo|salary)\b/i.test(t);
+    if (/^(yes|yep|ok(ay)?|save( it)?|oo|opo|sige|tama)$/i.test(t)) { const b = $('[data-c="save"]', cardOf()); if (b) return b.click(); return bot('Tap Edit to fix the marked items first.'); }
+    const p = chatParse(chFix(t), R.type, hist), other = /\b(transfer(red)?|received|sweldo|salary)\b/i.test(t);
     cardOf().remove();
     if (other || p.item || p.payee || p.hard || p.cardPay || p.note || !(p.accountId || p.toAccountId || p.date || p.amount)) { bot('Let’s finish this one first. Save, edit or cancel it, or type a new amount, account or date.'); return card(); }
     if (p.date) R.date = p.date;
@@ -2577,9 +2638,10 @@ function chatSheet() {
     const t = input.value.trim(); if (!t || stage === 'wait') return;
     input.value = ''; dropChips(); me(t);
     if (/^(cancel|stop|start over)$/i.test(t)) { log.querySelectorAll('.ch-card').forEach(c => { if ($('.ch-chips', c)) c.remove(); }); return menu('Cancelled. Nothing was saved.'); }
-    if (stage === 'ask') answer(t); else if (stage === 'confirm') correct(t); else say(t);
+    if (stage === 'ask') answer(t); else if (stage === 'prev') choose(t); else if (stage === 'confirm') correct(t); else say(t);
   };
-  menu('Tell me what to record in one sentence, such as “Yumburger from Jollibee for 75 pesos”, “Received 5,000 salary” or “Transfer 500 to savings”. Or choose below and I’ll ask you.');
+  if (canScan) { $('.ch-cam', d).onclick = picture; $('.ch-shot', d).onchange = $('.ch-file', d).onchange = gotPicture; }
+  menu((canScan ? 'Add a receipt picture, or tell me' : 'Tell me') + ' what to record in one sentence, such as “Yumburger from Jollibee for 75 pesos”, “Received 5,000 salary” or “Transfer 500 to savings”. Or choose below and I’ll ask you.');
 }
 // Turns Gemini's reading into the same fields. Accounts and categories are matched here, on the device.
 function chatEntry(e, hist) {
@@ -2603,7 +2665,8 @@ function chatCopy(R) {
   const base = { date: R.date, accountId: R.accountId, payee: R.payee || '', note: R.note || '', categoryId: R.categoryId || '', subCategoryId: R.subCategoryId || '' };
   if (R.type === 'transfer') return { ...base, toAccountId: R.toAccountId, amount: chTotal(R) };
   if (R.type === 'income') return { ...base, amount: chTotal(R) };
-  if (R.items) return { ...base, items: R.items };
+  if (R.scan) base.scan = R.scan;
+  if (R.items) return { ...base, items: R.items, disc: R.disc };
   const p = chPriced(R);
   return { ...base, item: p.item, qty: p.qty, unit: p.unit };
 }
@@ -2613,15 +2676,16 @@ function saveChat(R) {
   const rec = { id: uid(), date: R.date, type: T, accountId: R.accountId, toAccountId: T === 'transfer' ? R.toAccountId : '', qty: p ? p.qty : 1, item: T === 'transfer' ? 'Transfer' : T === 'income' ? catName({ categoryId: R.categoryId }) : R.items ? itemsAutoName(R.items) : p.item,
     categoryId: R.categoryId || '', subCategoryId: R.subCategoryId || '', unitAmount: p ? p.unit : amount, amount, payee: T === 'transfer' ? '' : R.payee || '', note: R.note || '', image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   if (T === 'transfer' && canSetReportExclusion()) rec.excludeFromReport = true;
-  if (R.items) writeItems(null, itemsKey(rec), R.items.map(x => ({ ...x, a: itemSub(x) })), null);
+  if (R.items) writeItems(null, itemsKey(rec), R.items.map(x => ({ ...x, a: itemSub(x) })), R.disc || null);
   up('Records', rec);
+  if (R.scan) addScan(rec.id, rec, R.scan.image);
   return rec;
 }
 // The scanned picture is kept as a receipt linked to the saved record.
 function saveScan(recordId, rec) {
-  if (!F.scan || F.edit) return;
-  up('Receipts', { id: uid(), title: rec.payee || rec.item, date: rec.date, amount: rec.amount, note: '', image: F.scan.image, recordId, createdAt: new Date().toISOString() });
+  if (F.scan && !F.edit) addScan(recordId, rec, F.scan.image);
 }
+const addScan = (recordId, rec, image) => up('Receipts', { id: uid(), title: rec.payee || rec.item, date: rec.date, amount: rec.amount, note: '', image, recordId, createdAt: new Date().toISOString() });
 ACT.addincome = () => openRecord({ type: 'income', accountId: UI.selAcc || undefined });
 ACT.addexpense = () => openRecord({ type: 'expense', accountId: UI.selAcc || undefined });
 ACT.addacc = () => accountSheet();
