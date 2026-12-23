@@ -1,0 +1,70 @@
+---
+layout: none
+permalink: /connect/
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Connect Google Drive - Finance Tracker</title>
+<style>
+:root{color-scheme:light dark;--bg:#f1f5f9;--card:#fff;--ink:#1e293b;--mut:#5b6b82;--line:#d8e0ea;--red:#be123c}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--ink:#e2e8f0;--mut:#a3b1c6;--line:#3b4a61;--red:#fda4af}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px;background:var(--bg);color:var(--ink);font:17px/1.5 Inter,system-ui,"Segoe UI",Roboto,sans-serif}
+main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px}
+h1{font-size:22px;line-height:1.3;margin:0 0 8px}p{margin:0 0 14px;overflow-wrap:anywhere}.mut{color:var(--mut);font-size:15px}
+.row{display:flex;gap:10px;flex-wrap:wrap}[hidden]{display:none!important}
+button{flex:1;min-width:130px;min-height:48px;font:inherit;font-weight:600;color:inherit;background:none;border:1px solid var(--line);border-radius:24px;cursor:pointer}
+button.pri{background:#2563eb;border-color:#2563eb;color:#fff}button:disabled{opacity:.6}
+:focus-visible{outline:3px solid #7aa7ff;outline-offset:2px}
+</style>
+</head>
+<body>
+<main aria-live="polite">
+<h1 id="t">Checking&hellip;</h1>
+<p id="m"></p>
+<div class="row" id="b" hidden><button id="no">Cancel</button><button class="pri" id="ok">Connect</button></div>
+</main>
+<script>
+(async () => {
+  'use strict';
+  const endpoint = 'https://script.google.com/macros/s/AKfycbxNBrkv3MuNP_pcBk8r_K6uzaiujoA7zxxxuPBg8pHkKaaBTVWhuLqJy5eCj0l8hYub/exec';
+  const query = new URLSearchParams(location.search), link = query.get('state') || '', code = query.get('code') || '';
+  // Google's one-time code is taken out of the address and history straight away.
+  history.replaceState(null, '', location.pathname);
+  const $ = id => document.getElementById(id);
+  const show = (title, text) => { $('t').textContent = title; $('m').textContent = text; $('b').hidden = true; };
+  const call = async body => {
+    const response = await fetch(endpoint, { method: 'POST', body: JSON.stringify(body), credentials: 'omit' });
+    return JSON.parse(await response.text());
+  };
+  const back = 'Go back to Finance Tracker and try again.';
+  if (!/^dl_[a-f0-9]{64}$/.test(link)) return show('Nothing to connect', 'Open Finance Tracker and start from there.');
+  try {
+    if (!code) { await call({ action: 'driveLinkFinish', link }); return show('Google Drive was not connected', back); }
+    const info = await call({ action: 'driveLinkInfo', link });
+    if (!info.ok) return show('Google Drive was not connected', info.error);
+    if (info.done) return show('Connected', 'Go back to Finance Tracker to finish. You can close this page.');
+    $('t').textContent = 'Keep this account\u2019s data in your Google Drive?';
+    $('m').textContent = 'Finance Tracker account: ' + info.account + '. Connect only if this is your account and you started this yourself.';
+    $('b').hidden = false;
+    $('no').onclick = async () => {
+      show('Google Drive was not connected', back);
+      try { await call({ action: 'driveLinkFinish', link }); } catch (err) { /* the app stops waiting on its own */ }
+    };
+    $('ok').onclick = async () => {
+      $('ok').disabled = $('no').disabled = true; $('ok').textContent = 'Connecting\u2026';
+      try {
+        const done = await call({ action: 'driveLinkFinish', link, code });
+        show(done.ok ? 'Connected' : 'Google Drive was not connected', done.ok ? 'Go back to Finance Tracker to finish. You can close this page.' : done.error + ' ' + back);
+      } catch (err) { show('Google Drive was not connected', 'The tracker could not be reached. ' + back); }
+    };
+  } catch (err) { show('Google Drive was not connected', 'The tracker could not be reached. ' + back); }
+})();
+</script>
+</body>
+</html>
