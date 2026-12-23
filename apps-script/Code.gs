@@ -406,6 +406,33 @@ function maskEmail_(email) {
   return p[0].charAt(0) + '***@' + p[1];
 }
 
+/**
+ * Every email goes out through the small script in mail-script/, which runs as fintrackforsuccess@gmail.com,
+ * so that address is the sender. It never falls back to the account that runs this script.
+ * MAIL_URL (that script's /exec address) and MAIL_KEY are Script Properties. Throws when the email wasn't sent.
+ */
+function sendMail_(to, subject, body) {
+  const props = PropertiesService.getScriptProperties(), url = props.getProperty('MAIL_URL'), key = props.getProperty('MAIL_KEY');
+  let code = 'setup';
+  if (url && key) {
+    try {
+      const res = UrlFetchApp.fetch(url.trim(), { method: 'post', contentType: 'application/json', payload: JSON.stringify({ key: key.trim(), to, subject, body }), muteHttpExceptions: true });
+      const reply = JSON.parse(res.getContentText());
+      if (reply.ok === true) return;
+      code = String(reply.code || 'failed');
+    } catch (err) { code = 'unreachable'; }
+  }
+  console.error('Email not sent: ' + code);
+  throw new Error(code === 'limit' ? 'The tracker has reached its email limit for today. Try again tomorrow.' : 'The email could not be sent. Try again in a few minutes.');
+}
+
+/** Run this in the editor to check the sender. It emails a sample code to the account that runs this script. */
+function checkMailSender() {
+  sendMail_(Session.getEffectiveUser().getEmail(), 'Your Finance Tracker sign-up code (test)',
+    'This is a test of the Finance Tracker email sender. A real email has a 6 digit code here: 000000\n\nThis code does nothing.');
+  console.log('Sent. Check the sender, the reply address and whether it is in Spam.');
+}
+
 /** Emails a one-time 6 digit code to the owner of the sheet. */
 function pinResetRequest_(ss, emailAddress) {
   const props = PropertiesService.getScriptProperties();
@@ -421,14 +448,11 @@ function pinResetRequest_(ss, emailAddress) {
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + now);
   let code = '';
   for (let i = 0; i < 6; i++) code += String((bytes[i] & 255) % 10);
-  props.setProperty(resetKey, JSON.stringify({ h: sha_('ft-reset|' + code), exp: now + PIN_RESET_MINUTES * 60 * 1000, tries: 0, sent: now }));
-  MailApp.sendEmail({
-    to: email,
-    subject: 'Finance Tracker PIN reset code',
-    body: 'Your Finance Tracker PIN reset code is: ' + code + '\n\n' +
+  sendMail_(email, 'Finance Tracker PIN reset code',
+    'Your Finance Tracker PIN reset code is: ' + code + '\n\n' +
           'It expires in ' + PIN_RESET_MINUTES + ' minutes. After you enter it, your PIN goes back to 000000 and you will be asked to choose a new one.\n\n' +
-          'If you did not ask for this, you can ignore this email. Your PIN has not been changed.'
-  });
+          'If you did not ask for this, you can ignore this email. Your PIN has not been changed.');
+  props.setProperty(resetKey, JSON.stringify({ h: sha_('ft-reset|' + code), exp: now + PIN_RESET_MINUTES * 60 * 1000, tries: 0, sent: now }));
   return { ok: true, sentTo: maskEmail_(email), minutes: PIN_RESET_MINUTES };
 }
 
@@ -901,7 +925,7 @@ const TRACKER_CODE_MINUTES = 15;
 const TRACKER_CODE_TRIES = 5;
 const TRACKER_PIN_TRIES = 5;
 const TRACKER_LOCK_MINUTES = [15, 60, 360];
-const TRACKER_MAIL_DAILY_CAP = 40;   // sign-up and reset emails per day, below the MailApp quota
+const TRACKER_MAIL_DAILY_CAP = 40;   // sign-up and reset emails per day, below the sender's own quota of 100
 const TRACKER_BACKUP_KEEP = 7;
 const TRACKER_BACKUP_HOURS = 20;
 
@@ -1001,7 +1025,7 @@ function trackerMailAllowed_(props) {
   let count = null;
   try { count = JSON.parse(props.getProperty('TRACKER_MAIL_COUNT') || 'null'); } catch (err) { count = null; }
   if (!count || count.day !== day) count = { day, n: 0 };
-  if (count.n >= TRACKER_MAIL_DAILY_CAP || MailApp.getRemainingDailyQuota() < 5) return false;
+  if (count.n >= TRACKER_MAIL_DAILY_CAP) return false;
   count.n++;
   props.setProperty('TRACKER_MAIL_COUNT', JSON.stringify(count));
   return true;
@@ -1038,7 +1062,7 @@ function sendTrackerCode_(props, purpose, email, user) {
   }
   if (subject) {
     if (!trackerMailAllowed_(props)) return { ok: false, error: 'The tracker has reached its email limit for today. Try again tomorrow.' };
-    MailApp.sendEmail({ to: email, subject, body });
+    sendMail_(email, subject, body);
   }
   cache.put(key, JSON.stringify(entry), TRACKER_CODE_MINUTES * 60);
   return { ok: true, minutes: TRACKER_CODE_MINUTES };
@@ -1902,9 +1926,9 @@ function requestDeletion_(props, user, folder) {
   if (!pending) {
     if (!trackerMailAllowed_(props)) return { ok: false, error: 'The tracker has reached its email limit for today, so nothing was deleted. Try again tomorrow.' };
     // The email goes first: an account is never set to be deleted without its owner being told.
-    MailApp.sendEmail({ to: user.email, subject: 'Your Finance Tracker account will be deleted',
-      body: 'Your Finance Tracker account will be deleted on ' + deletionDay_(at) + '.\n\nIf you want to keep it, or this was not you, sign in before then and choose "Keep my account". ' +
-        'If someone else may know your PIN, choose "Forgot PIN?" on the sign-in screen instead and set a new one.\n\nAfter that date the account can\'t be brought back.' });
+    sendMail_(user.email, 'Your Finance Tracker account will be deleted',
+      'Your Finance Tracker account will be deleted on ' + deletionDay_(at) + '.\n\nIf you want to keep it, or this was not you, sign in before then and choose "Keep my account". ' +
+        'If someone else may know your PIN, choose "Forgot PIN?" on the sign-in screen instead and set a new one.\n\nAfter that date the account can\'t be brought back.');
   }
   updateTrackerUser_(props, user.email, { deleteAt: new Date(at).toISOString() + ' ' + choice });
   return { ok: true, deleteAt: at };
@@ -1990,8 +2014,9 @@ function purgeAccount_(props, email) {
     'REMINDERS_SENT_' + user.sheetId, 'PIN_RESET_' + user.sheetId].forEach(key => props.deleteProperty(key));
   forgetDriveToken_(props, email);
   if (own && due.folder === 'trash' && !gone && trackerMailAllowed_(props)) {
-    MailApp.sendEmail({ to: email, subject: 'Your Finance Tracker account was deleted',
-      body: 'Your Finance Tracker account was deleted, but the app could no longer reach your Google Drive.\n\nThe folder "Finance Tracker – ' + email + '" is still in your Google Drive. You can delete it there yourself.' });
+    // The account is already gone, so a failed email must not stop the rest.
+    try { sendMail_(email, 'Your Finance Tracker account was deleted',
+      'Your Finance Tracker account was deleted, but the app could no longer reach your Google Drive.\n\nThe folder "Finance Tracker – ' + email + '" is still in your Google Drive. You can delete it there yourself.'); } catch (err) {}
   }
   return true;
 }
@@ -2079,12 +2104,11 @@ function remindLedger_(props, ledger, tz, now) {
       const bday = r.kind === 'birthday', turns = bday && Number(r.bYear) ? Number(a.due.slice(0, 4)) - Number(r.bYear) : 0;
       const when = (a.kind === 'before' ? (bday ? 'is in ' : 'is due in ') + reminderDays_(a.before) + ', on ' + dueText : (bday ? 'is today, ' : 'is due today, ') + dueText) +
         (turns > 0 ? ' (turns ' + turns + ')' : '');
-      MailApp.sendEmail({
-        to,
-        subject: 'Reminder: ' + String(r.title || 'Finance Tracker'),
-        body: String(r.title || 'Your reminder') + ' ' + when + '.' + (r.note ? '\n\n' + String(r.note) : '') +
-              '\n\nYou set this reminder in Finance Tracker. Edit or delete it on the Reminders tab' + (r.kind === 'birthday' ? ', under Birthdays.' : '.')
-      });
+      // One that couldn't be sent is tried again at the next run, for up to 6 hours after its time.
+      try { sendMail_(to, 'Reminder: ' + String(r.title || 'Finance Tracker'),
+        String(r.title || 'Your reminder') + ' ' + when + '.' + (r.note ? '\n\n' + String(r.note) : '') +
+              '\n\nYou set this reminder in Finance Tracker. Edit or delete it on the Reminders tab' + (r.kind === 'birthday' ? ', under Birthdays.' : '.'));
+      } catch (err) { return; }
       sent[sentKey] = now;
       changed = true;
     });
