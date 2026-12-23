@@ -4477,6 +4477,8 @@ document.addEventListener('focusout', e => { if (isSugInput(e)) setTimeout(() =>
 tapToPick(SB, d => {
   const it = sugItems[+d.dataset.i], inp = sugFor; sugHide(); if (!inp || !it) return;
   inp.value = it.v; sugMute = true; inp.dispatchEvent(new Event('input', { bubbles: true })); sugMute = false;
+  // A picked search is finished typing, so close the phone keyboard and show the results.
+  if (inp.closest('.searchbar')) inp.blur();
 });
 window.addEventListener('scroll', e => { if (e.target !== SB && e.target !== document) sugHide(); else if (e.target === document) sugHide(); }, true);
 
