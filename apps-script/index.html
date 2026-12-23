@@ -380,6 +380,15 @@ hr.sp{border:0;border-top:1px solid #2a2a2e;margin:8px 0}
 .ml-links{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:4px}
 .ml-links .link{min-height:44px;font-size:calc(14px*var(--fz,1))}
 .ml-hint{display:block;margin:-6px 0 14px}
+.ml-store{border:0;padding:0;margin:0 0 16px;min-width:0}
+.ml-store legend{padding:0;margin-bottom:8px;color:var(--mut);font-size:calc(14px*var(--fz,1))}
+.ml-opt{display:flex;gap:12px;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px;cursor:pointer}
+.ml-opt:has(input:checked){border-color:var(--blue2)}
+.ml-opt.off{opacity:.65;cursor:default}
+.ml-opt input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--blue2)}
+.ml-opt b{display:block;font-weight:600}
+.ml-opt small{display:block;margin-top:2px;line-height:1.45}
+.btn[aria-disabled=true],.btn:disabled{opacity:.5;pointer-events:none}
 .ml-note{display:block;margin:16px 0 0;background:var(--card);border-radius:12px;padding:10px 12px;line-height:1.45}
 #managed-restore{max-width:400px;margin:auto;padding:25vh 20px 24px;text-align:center}
 #managed-restore .btn{margin-top:14px}
@@ -1501,7 +1510,8 @@ async function api(action, payload = {}, auth = managedSession, timeoutMs = 9000
       const ms = j.timings?.[phase];
       if (Number.isFinite(ms) && ms >= 0) logPerformance(label + ' (' + action + ')', ms, 'measured');
     });
-    if (j.capabilities) { canScan = j.capabilities.scan === true; canChat = j.capabilities.chat === true; showScan(); }
+    if (j.capabilities) { canScan = j.capabilities.scan === true; canChat = j.capabilities.chat === true; canOwnDrive = j.capabilities.ownDrive === true; showScan(); }
+    if (auth && j.storage) noteStorage(j);
     if (!j.ok) {
       if (auth && (j.code === 'auth' || (auth.token && (j.code === 'setup' || j.error === 'Unknown action')))) {
         throw new ConnError('managedauth', j.error);
@@ -1589,7 +1599,7 @@ function acknowledgeBatch(sent, result) {
   }
   if (errs.length) {
     SYNC.warn = bad.size ? 'Update Code.gs in Apps Script to sync the pending changes.'
-      : 'Some changes could not be saved and are still pending.';
+      : errs.map(error => /(?:Your Google Drive is full|Google Drive is no longer connected)[^]*/.exec(error)?.[0]).find(Boolean) || 'Some changes could not be saved and are still pending.';
     toast(SYNC.warn);
   }
 }
@@ -4028,6 +4038,7 @@ function vSettings() {
    <small style="display:block;margin-top:8px">While amounts are shown, anyone who opens the app can see them without a PIN, so hide them before you hand over your phone.</small>
    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="pinchange">Change PIN</button><button class="btn sm" data-act="pinforgot">Forgot PIN</button></div></div>
 
+  ${storageCard()}
   <div class="sec"><h2>Data & Sync</h2></div>
   <div class="card" style="margin-top:0">
    ${managedSession ? `<p>Signed in as ${esc(managedSession.email)}</p>
@@ -6042,7 +6053,128 @@ function showManagedLogin(message = '') {
 /* ---------- Email + 6-digit PIN sign-in, Create account and Forgot PIN ----------
  * Create account and Forgot PIN confirm the email with a 6-digit code and finish signed in.
  * "I have an access key" signs in an account made before PINs once; it must then choose a PIN. */
-const newMLS = () => ({ view: 'signin', step: 1, email: '', keyMode: false, minutes: 15 });
+/* ---------- Where the data is kept: the person's own Google Drive or the app's ---------- */
+let STORE = null, canOwnDrive = false;   // STORE { at: own | app, folder, ok }, from every signed-in reply
+const STORE_NAMES = { own: 'My Google Drive', app: 'Shared app Drive' };
+const STORE_INFO = {
+  own: 'You own the Sheet, folder and images, and they use your Google storage. You sign in with Google once to allow it.',
+  app: 'Kept in a private folder of your own in the app’s Drive. No Google sign-in needed.'
+};
+function noteStorage(reply) {
+  STORE = { at: reply.storage === 'own' ? 'own' : 'app', folder: /^[-\w]{10,}$/.test(reply.storageFolder || '') ? reply.storageFolder : '', ok: reply.storageOk !== false };
+  if (managedSession) LS.set(cacheKey('storage'), STORE);
+}
+function storageCard() {
+  if (!managedSession || !STORE) return '';
+  const to = STORE.at === 'own' ? 'app' : 'own', off = to === 'own' && !canOwnDrive;
+  return `<div class="sec"><h2>Data storage</h2></div>
+  <div class="card" style="margin-top:0"><p style="margin:0 0 4px">Your data is in <b>${STORE_NAMES[STORE.at]}</b>.</p><small>${STORE_INFO[STORE.at]}</small>
+   ${STORE.ok ? '' : `<p class="neg" role="alert" style="margin:12px 0 8px;line-height:1.45">Google Drive is no longer connected. New images and backups can’t be saved until you reconnect.</p><button class="btn pri full" data-act="streconnect">Reconnect Google Drive</button>`}
+   ${STORE.at === 'own' && STORE.folder ? `<p style="margin:12px 0 0"><a class="link" href="https://drive.google.com/drive/folders/${STORE.folder}" target="_blank" rel="noopener noreferrer">Open my folder in Google Drive</a></p>` : ''}
+   <button class="btn full" style="margin-top:12px" data-act="stmove"${off && !isOffline() ? ' disabled' : ''}>Move to ${STORE_NAMES[to]}</button>
+   ${off ? `<small style="display:block;margin-top:8px">${isOffline() ? 'Connect to the internet to move your data.' : 'Using your own Google Drive isn’t available on this tracker yet.'}</small>` : ''}</div>`;
+}
+// Google's page opens outside the app (a new tab, or the phone's browser), so this waits for the server to say it is
+// connected. A real link is used because phones block a page that opens by itself. Resolves to the link, or null.
+function linkDrive(email) {
+  return new Promise(resolve => {
+    let link = '', timer = 0, over = false, opened = false;
+    const d = sheet('Connect your Google Drive', `<p style="margin:4px 0 12px;line-height:1.45">Google opens in a new page. Choose your Google account and allow one thing: files this app creates. The app can’t see your other files.</p>
+      <p style="margin:0 0 12px;line-height:1.45">Your Finance Tracker folder is then shared with the app’s Google account, so it can save your records there.</p><p class="mut" id="dl-msg" role="status">Getting ready…</p>`,
+      `<button class="btn" data-act="lclose">Cancel</button><a class="btn pri" id="dl-go" aria-disabled="true" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Continue with Google</a>`);
+    const say = (text, bad) => { const m = $('#dl-msg', d); m.textContent = text; m.className = bad ? 'neg' : 'mut'; };
+    const end = value => { if (over) return; over = true; clearTimeout(timer); document.removeEventListener('visibilitychange', look); closeLayer(d); resolve(value); };
+    const go = $('#dl-go', d);
+    const auth = email ? { email } : managedSession;
+    const begin = async () => {
+      link = ''; go.removeAttribute('href'); go.setAttribute('aria-disabled', 'true');
+      const r = await api('driveLinkStart', {}, auth);
+      if (!/^https:\/\/accounts\.google\.com\//.test(r.url)) throw new Error('The server returned an unexpected address.');
+      link = r.link; go.href = r.url; go.removeAttribute('aria-disabled');
+    };
+    async function check() {
+      clearTimeout(timer);
+      if (over) return;
+      if (!LAYERS.includes(d)) return end(null);
+      if (link && opened && !document.hidden) {
+        try {
+          const r = await api('driveLinkStatus', { link }, { email: auth.email }, 30000);
+          if (r.ready) return end(link);
+          if (r.problem && !over) { opened = false; await begin(); say(r.problem, true); }
+        } catch (err) { if (!(err instanceof ConnError)) { opened = false; go.removeAttribute('href'); go.setAttribute('aria-disabled', 'true'); say(err.message, true); } }
+      }
+      if (!over) timer = setTimeout(check, 2500);
+    }
+    const look = () => { if (!document.hidden) { clearTimeout(timer); timer = setTimeout(check, 300); } };
+    document.addEventListener('visibilitychange', look);
+    go.addEventListener('click', e => { if (!link) return e.preventDefault(); opened = true; say('Waiting for Google. Come back here when it says Connected.'); });
+    begin().then(() => say('Tap Continue with Google.')).catch(err => say(err instanceof ConnError ? 'Could not reach the tracker. Close this and try again.' : err.message, true));
+    timer = setTimeout(check, 1000);
+  });
+}
+ACT.streconnect = async () => {
+  if (isOffline()) return toast('Connect to the internet first.');
+  const link = await linkDrive();
+  if (!link || !managedSession) return;
+  try { await api('driveRelink', { link }); toast('Google Drive is connected again'); sync(true); }
+  catch (err) { storageProblem('Google Drive was not reconnected', err.message); }
+};
+const storageProblem = (title, text) => sheet(title, `<p style="margin:4px 0 8px;line-height:1.45">${esc(text)}</p>`, `<button class="btn pri" data-act="lclose">OK</button>`);
+ACT.stmove = () => {
+  if (!STORE) return;
+  if (isOffline()) return toast('Connect to the internet to move your data.');
+  const to = STORE.at === 'own' ? 'app' : 'own';
+  const d = sheet(`Move your data to ${STORE_NAMES[to]}?`, `<p style="margin:4px 0 10px;line-height:1.45">Your Sheet and every image are copied and checked first. The app switches only if everything matches.</p>
+    <ul style="margin:0 0 6px;padding-left:20px;line-height:1.5"><li>Unsynced changes are sent before it starts.</li><li>Keep the app open. Many images can take several minutes.</li><li>Your other devices stay signed in and switch by themselves.</li>
+    <li>The old copy, with its earlier backups, stays for 30 days, then goes to the trash.</li><li>Tabs or notes you added to the Sheet yourself are not copied.</li></ul>`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="st-ok">${to === 'own' ? 'Connect Google Drive' : 'Move my data'}</button>`);
+  $('#st-ok', d).onclick = async () => {
+    closeLayer(d);
+    const link = to === 'own' ? await linkDrive() : '';
+    if (link !== null && managedSession) moveStorage(to, link);
+  };
+};
+async function moveStorage(to, link) {
+  const session = managedSession, from = STORE.at;
+  if (syncing || connecting) return toast('Wait for the current sync to finish, then try again.');
+  const say = text => { $('#busy-msg').textContent = text; };
+  let done = null, problem = '';
+  setBusy(true, 'Sending unsynced changes…');
+  try {
+    for (let i = 0; QUEUE.length && i < 40; i++) { const before = QUEUE.length; await sync(); if (QUEUE.length >= before) break; }
+    if (managedSession !== session) return;
+    if (QUEUE.length) throw new Error('Some changes on this device could not be sent yet. ' + (SYNC.warn || 'Sync, then try again.'));
+    connecting = true;   // nothing syncs from here until the switch
+    say(`Preparing ${STORE_NAMES[to]}…`);
+    for (let drops = 0; !done;) {
+      let r;
+      try { r = await api('storageMove', { to, link }, session, 370000); }
+      catch (err) {
+        // A dropped connection doesn't stop the copy on the server. Asking again carries on from where it is.
+        if (!(err instanceof ConnError) || err.kind === 'managedauth' || ++drops > 5) throw err;
+        say('Connection lost. Trying again…');
+        await new Promise(ok => setTimeout(ok, 4000 * drops));
+        continue;
+      }
+      if (r.done === true) done = r;
+      else if (r.busy) await new Promise(ok => setTimeout(ok, 5000));
+      else { drops = 0; say(r.total ? `Copying images (${r.done} of ${r.total})…` : 'Copying your Sheet…'); }
+    }
+  } catch (err) { problem = err; }
+  finally { connecting = false; setBusy(false); }
+  if (managedSession !== session) return;
+  if (problem) {
+    if (problem instanceof ConnError && problem.kind === 'managedauth') return endManagedSession('Your sign-in expired. Sign in again.');
+    render();
+    return storageProblem('Your data was not moved', (problem instanceof ConnError ? 'The connection was lost. Try again to carry on from where it stopped.' : problem.message) + ` Your data is still in ${STORE_NAMES[STORE.at] || STORE_NAMES[from]}.`);
+  }
+  serverRev = null;
+  await sync(false, true);
+  render();
+  toast(`Your data is now in ${STORE_NAMES[to]}` + (done.missing ? `. ${done.missing} ${done.missing === 1 ? 'image was' : 'images were'} already missing from Drive.` : ''));
+}
+
+const newMLS = () => ({ store: 'app', view: 'signin', step: 1, email: '', keyMode: false, minutes: 15 });
 let MLS = newMLS(), mlBusy = false;
 const mlEmailOk = e => e.length <= 254 && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(e);
 function setManagedStatus(message, ok) {
@@ -6052,6 +6184,7 @@ function setManagedStatus(message, ok) {
   status.classList.toggle('neg', !ok);
   status.classList.toggle('ok', !!ok);
 }
+const mlCreateLabel = () => MLS.store === 'own' && canOwnDrive ? 'Continue with Google' : 'Create account';
 function renderManagedLogin() {
   const v = MLS.view, step = MLS.step;
   $('#ml-title').textContent = v === 'create' ? 'Create account' : v === 'forgot' ? 'Reset your PIN' : 'Sign in';
@@ -6073,15 +6206,17 @@ function renderManagedLogin() {
     body = `<form id="ml-form" novalidate><p class="mut" style="margin:0 0 14px;line-height:1.45">${v === 'create' ? 'We sent a code to' : 'If it has an account, we sent a code to'} <b>${esc(MLS.email)}</b>. It works for ${MLS.minutes} minutes.</p>
       ${fld('Code from the email', '<input type="text" id="ml-code" class="pininp" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="······">')}
       ${pinField('ml-pin1', v === 'create' ? 'Choose a 6-digit PIN' : 'New PIN').replace(' <i>*</i>', '')}${pinField('ml-pin2', v === 'create' ? 'Confirm PIN' : 'Confirm new PIN').replace(' <i>*</i>', '')}
-      <button class="btn pri full" type="submit">${v === 'create' ? 'Create account' : 'Save PIN and sign in'}</button></form>
+      ${v === 'create' ? `<fieldset class="ml-store"><legend>Where should your data be kept?</legend>${['own', 'app'].map(k => { const off = k === 'own' && !canOwnDrive; return `<label class="ml-opt${off ? ' off' : ''}"><input type="radio" name="ml-store" value="${k}"${MLS.store === k && !off ? ' checked' : ''}${off ? ' disabled' : ''}><span><b>${STORE_NAMES[k]}</b><small>${off ? 'Not available on this tracker yet.' : STORE_INFO[k]}</small></span></label>`; }).join('')}</fieldset>` : ''}
+      <button class="btn pri full" type="submit">${v === 'create' ? mlCreateLabel() : 'Save PIN and sign in'}</button></form>
       <div class="ml-links"><button type="button" class="link" data-ml="back">Change email</button><button type="button" class="link" data-ml="resend">Send a new code</button></div>`;
   }
   if (v === 'forgot') body += `<div class="ml-links"><button type="button" class="link" data-ml="signin">Back to sign in</button></div>`;
   $('#ml-foot').innerHTML = v === 'forgot' ? '<small class="ml-note">Resetting your PIN signs out every device that is signed in to this account.</small>'
-    : v === 'create' ? '<small class="ml-note">Your ledger, receipts and backups get their own private Google Drive folder. This PIN also unhides amounts in the app.</small>' : '';
+    : v === 'create' ? '<small class="ml-note">Your ledger, receipts and backups get their own private folder. You can move them later in Settings. This PIN also unhides amounts in the app.</small>' : '';
   const root = $('#ml-body');
   root.innerHTML = tabs + steps + body;
   root.querySelectorAll('.pininp').forEach(digits6);
+  root.querySelectorAll('[name=ml-store]').forEach(r => r.addEventListener('change', () => { MLS.store = r.value; $('#ml-form button[type=submit]').textContent = mlCreateLabel(); }));
   $('#ml-form', root).addEventListener('submit', managedSubmit);
   root.querySelectorAll('[data-ml]').forEach(b => b.addEventListener('click', () => managedNav(b.dataset.ml)));
 }
@@ -6097,6 +6232,7 @@ function managedNav(to) {
   if (to === 'key') MLS.keyMode = !MLS.keyMode;
   else if (to === 'back') MLS.step = 1;
   else { MLS.view = to; MLS.step = 1; }
+  if (MLS.step === 1) MLS.link = '';
   renderManagedLogin();
   setManagedStatus('');
 }
@@ -6136,8 +6272,16 @@ function managedFinish() {
   const bad = pinProblem(a) || (a !== b ? 'The two PINs do not match.' : '');
   if (bad) return setManagedStatus(bad);
   const create = MLS.view === 'create', auth = { email: MLS.email };
-  return mlRun(create ? 'Creating your account…' : 'Saving…', async () => {
-    const result = await api(create ? 'signupFinish' : 'pinForgotFinish', { code, newPin: a }, auth);
+  const own = create && MLS.store === 'own' && canOwnDrive;
+  return mlRun(own ? 'Connecting Google Drive…' : create ? 'Creating your account…' : 'Saving…', async () => {
+    if (own && !MLS.link) MLS.link = await linkDrive(MLS.email);
+    if (own && !MLS.link) return setManagedStatus('Google Drive wasn’t connected. No account was made yet.');
+    const button = $('#ml-form button[type=submit]');
+    if (button && create) button.textContent = 'Creating your account…';
+    let result;
+    // The connection is kept for another try with a corrected code. It is asked for again only when it has ended.
+    try { result = await api(create ? 'signupFinish' : 'pinForgotFinish', { code, newPin: a, ...(own ? { storage: 'own', link: MLS.link } : {}) }, auth, own ? 200000 : undefined); }
+    catch (err) { if (/^Connect your Google Drive first|Google account|no longer connected/.test(err.message)) MLS.link = ''; throw err; }
     finishManagedSignIn(auth, result);
     toast(create ? 'Account created' : 'PIN saved. Other devices were signed out.');
   });
@@ -6165,7 +6309,7 @@ function endManagedSession(message) {
   closeAllLayers();
   forgetCachedPictures();
   forgetManagedSession(managedSession?.token);
-  managedSession = null;
+  managedSession = STORE = null;
   serverRev = null;
   DB = emptyDB(); QUEUE = []; META = { last: 0 }; ver++;
   F = FL = RS = TS = null;
@@ -6258,6 +6402,7 @@ function openManagedLedger(auth, result, cached = false) {
   $('#app').hidden = $('#nav').hidden = false;
   SYNC.warn = '';
   setSync(cached || QUEUE.length ? 'pend' : 'ok');
+  if (result.storage) noteStorage(result); else STORE = LS.get(cacheKey('storage'), null);
   if (!cached) { seedIfNeeded(); ensureColors(); processPlanned(); }
   render();
   loadPendingPictures();

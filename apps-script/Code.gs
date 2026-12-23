@@ -80,12 +80,12 @@ function handle_(req) {
   if (req?.action === 'accessMode') {
     return { ok: true, managedAuth: managed, ownerUrl: managed ? ScriptApp.getService().getUrl() : null };
   }
-  if (!req || !['login', 'resume', 'logout', 'ping', 'getAll', 'batch', 'sync', 'pinResetRequest', 'pinResetVerify', 'migrationImage', 'managedImage', 'setPin', 'scanReceipt', 'chatRead', ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) {
+  if (!req || !['login', 'resume', 'logout', 'ping', 'getAll', 'batch', 'sync', 'pinResetRequest', 'pinResetVerify', 'migrationImage', 'managedImage', 'setPin', 'scanReceipt', 'chatRead', ...STORAGE_ACTIONS, ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) {
     return { ok: false, error: 'Unknown action' };
   }
   let spreadsheetId = props.getProperty('SPREADSHEET_ID');
   if (!managed) {
-    if (['login', 'resume', 'logout', 'managedImage', 'setPin', ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) return { ok: false, error: 'Managed sign-in is not available on this deployment.', code: 'setup' };
+    if (['login', 'resume', 'logout', 'managedImage', 'setPin', ...STORAGE_ACTIONS, ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) return { ok: false, error: 'Managed sign-in is not available on this deployment.', code: 'setup' };
     const apiKey = props.getProperty('API_KEY');
     if (!apiKey || !apiKey.trim()) return { ok: false, error: 'Set API_KEY in Apps Script Project Settings.' };
     if (req.key !== apiKey) return { ok: false, error: 'Invalid API key' };
@@ -94,8 +94,8 @@ function handle_(req) {
   let authUser = null;
   function finish(result) {
     timings.total = Date.now() - started;
-    const extra = authUser ? { pinSet: !!authUser.pinHash } : {};
-    return { ...result, ...extra, capabilities: { syncBatch: true, reportExclusion: true, pinLogin: true, syncUnchanged: true, scan: !!props.getProperty('GEMINI_API_KEY'), chat: !!props.getProperty('GEMINI_API_KEY') }, timings };
+    const extra = authUser ? { pinSet: !!authUser.pinHash, ...storageState_(props, authUser) } : {};
+    return { ...result, ...extra, capabilities: { syncBatch: true, reportExclusion: true, pinLogin: true, syncUnchanged: true, scan: !!props.getProperty('GEMINI_API_KEY'), chat: !!props.getProperty('GEMINI_API_KEY'), ownDrive: managed && ownDriveReady_(props) }, timings };
   }
   // Pictures are read without the Sheet lock, so several load at once and never wait behind a sync.
   if (managed && req.action === 'managedImage' && req.sessionToken !== undefined) {
@@ -104,6 +104,24 @@ function handle_(req) {
       if (!session) return finish({ ok: false, error: 'Your sign-in has expired. Sign in again.', code: 'auth' });
       authUser = session.user;
       return finish(timed_(timings, 'image', () => readManagedImage_(props, session.user, req.id)));
+    } catch (err) {
+      return finish({ ok: false, error: String(err && err.message || err) });
+    }
+  }
+  // Connecting Google Drive and copying pictures wait on Google, so they run without the Sheet lock too.
+  if (managed && STORAGE_ACTIONS.includes(req.action)) {
+    try {
+      if (!trackerOwnerReady_(props)) return finish({ ok: false, error: 'Accounts are not set up on this tracker yet.' });
+      let user = null;
+      // The connect page knows only its one-time link, and someone creating an account has no session yet.
+      if (!DRIVE_LINK_ACTIONS.includes(req.action) || (req.action === 'driveLinkStart' && req.sessionToken !== undefined)) {
+        const session = timed_(timings, 'auth', () => authenticateTrackerSession_(props, req.email, req.sessionToken));
+        if (!session) return finish({ ok: false, error: 'Your sign-in has expired. Sign in again.', code: 'auth' });
+        authUser = user = session.user;
+      }
+      const result = storageAction_(props, req, user);
+      if (user) authUser = trackerUser_(props, user.email) || user;
+      return finish(result);
     } catch (err) {
       return finish({ ok: false, error: String(err && err.message || err) });
     }
@@ -175,11 +193,16 @@ function handle_(req) {
       const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
       if (revMatches_(rev, req.since)) return finish({ ok: true, unchanged: true, rev });
     }
-    const ss = timed_(timings, 'open', () => SpreadsheetApp.openById(spreadsheetId));
+    let ss;
+    try { ss = timed_(timings, 'open', () => SpreadsheetApp.openById(spreadsheetId)); }
+    catch (err) {
+      if (!user || trackerStorage_(user) !== 'own') throw err;
+      return finish({ ok: false, error: 'The app can’t open your Sheet in your Google Drive. Check that your Finance Tracker folder isn’t in the trash, then reconnect in Settings, under Data storage.' });
+    }
     if (req.action === 'login' || req.action === 'resume') {
       // The revision is taken before the read, so a change made during the read is fetched next time.
       const rev = timed_(timings, 'check', () => ledgerRev_(props, spreadsheetId));
-      const result = { ok: true, accountId: sha_(user.sheetId), data: timed_(timings, 'read', () => getAll_(ss)), rev };
+      const result = { ok: true, accountId: trackerAccountId_(user), data: timed_(timings, 'read', () => getAll_(ss)), rev };
       if (req.action === 'login' && !tokenAuth && req.remember === true) {
         result.sessionToken = issueTrackerSession_(props, user);
       }
@@ -466,7 +489,7 @@ function runBatch_(ss, ops, timings = {}, user) {
             const size = op.sheet === 'Receipts' ? 2000 : /^cp_/.test(String(row.id)) ? 1600 : 1000;
             if (user) {
               if (!imageFolder) imageFolder = managedImageFolder_(PropertiesService.getScriptProperties(), user, true);
-              return 'managed:' + imageFolder.createFile(trackerImageBlob_(row.image, row.id, size)).getId();
+              return 'managed:' + storeImage_(PropertiesService.getScriptProperties(), user, trackerImageBlob_(row.image, row.id, size), imageFolder);
             }
             if (!imageFolder) {
               const folders = DriveApp.getFoldersByName(IMAGE_FOLDER);
@@ -551,10 +574,12 @@ const TRACKER_FIELDS = {
   nonce: ['Key nonce'],
   state: ['Ledger status'],
   pinHash: ['PIN hash'],
-  folderId: ['Folder ID']
+  folderId: ['Folder ID'],
+  storage: ['Storage'],
+  accountId: ['Account ID']
 };
 // Columns added after the first release. A registry without them still loads; they are added when first written.
-const TRACKER_OPTIONAL_FIELDS = ['pinHash', 'folderId'];
+const TRACKER_OPTIONAL_FIELDS = ['pinHash', 'folderId', 'storage', 'accountId'];
 
 function managedTrackerEnabled_(props) {
   return props.getProperty('TRACKER_MANAGED') === 'true';
@@ -639,7 +664,7 @@ function trackerRegistry_(props, initialize) {
     sheetIds.add(sheetId);
     const opt = field => cols[field] >= 0 ? String(cells[cols[field]] || '').trim() : '';
     users.set(email, { email, sheetId, nonce, state: cells[cols.state] === 'new' ? 'new' : 'existing', row: i + 2,
-      pinHash: opt('pinHash'), folderId: opt('folderId') });
+      pinHash: opt('pinHash'), folderId: opt('folderId'), storage: opt('storage'), accountId: opt('accountId') });
   });
   return { sh, cols, users, sheetIds, width: header.length };
 }
@@ -665,9 +690,11 @@ function updateTrackerUser_(props, email, fields) {
   const registry = trackerRegistry_(props, false);
   const user = registry.users.get(email);
   if (!user) throw new Error('This email is no longer registered.');
-  for (const [field, value] of Object.entries(fields)) {
-    registry.sh.getRange(user.row, trackerRegistryColumn_(registry, field) + 1).setValue(value);
-  }
+  for (const field of Object.keys(fields)) trackerRegistryColumn_(registry, field);
+  // One write for the whole row, so the Sheet, folder and storage of a user always change together.
+  const range = registry.sh.getRange(user.row, 1, 1, registry.width), row = range.getValues()[0];
+  for (const [field, value] of Object.entries(fields)) row[registry.cols[field]] = value;
+  range.setValues([row]);
   SpreadsheetApp.flush();
   forgetTrackerUsers_(props);
 }
@@ -683,7 +710,8 @@ function trackerUserKey_(props, user) {
 // second, so sign-in checks keep a short-lived server copy. Owner actions that change the
 // registry clear it at once; a hand edit to the Users tab applies within the cache lifetime.
 const REGISTRY_CACHE_SECONDS = 300;
-const registryCacheKey_ = props => 'TRACKER_USERS_' + (props.getProperty('TRACKER_REGISTRY_ID') || '');
+// The version changes with every write, so a request that read the registry just before a write can't put its old copy back.
+const registryCacheKey_ = props => 'TRACKER_USERS_' + (props.getProperty('TRACKER_REGISTRY_ID') || '') + '_' + (props.getProperty('TRACKER_USERS_VERSION') || '');
 function trackerUser_(props, email) {
   const cache = CacheService.getScriptCache(), key = registryCacheKey_(props);
   let users = null;
@@ -691,14 +719,14 @@ function trackerUser_(props, email) {
   if (!users) {
     users = {};
     trackerRegistry_(props, false).users.forEach((u, address) => {
-      users[address] = { email: u.email, sheetId: u.sheetId, nonce: u.nonce, state: u.state, pinHash: u.pinHash, folderId: u.folderId };
+      users[address] = { email: u.email, sheetId: u.sheetId, nonce: u.nonce, state: u.state, pinHash: u.pinHash, folderId: u.folderId, storage: u.storage, accountId: u.accountId };
     });
     try { cache.put(key, JSON.stringify(users), REGISTRY_CACHE_SECONDS); } catch (err) { /* uncached is still correct */ }
   }
   return Object.prototype.hasOwnProperty.call(users, email) ? users[email] : null;
 }
 function forgetTrackerUsers_(props) {
-  try { CacheService.getScriptCache().remove(registryCacheKey_(props)); } catch (err) { /* expires on its own */ }
+  props.setProperty('TRACKER_USERS_VERSION', Utilities.getUuid());
 }
 
 function authenticateTrackerUser_(props, email, key) {
@@ -873,7 +901,7 @@ function sendTrackerCode_(props, purpose, email, user) {
   return { ok: true, minutes: TRACKER_CODE_MINUTES };
 }
 
-function verifyTrackerCode_(purpose, email, code) {
+function verifyTrackerCode_(purpose, email, code, keep) {
   const cache = CacheService.getScriptCache(), key = trackerCodeKey_(purpose, email);
   let st = null;
   try { st = JSON.parse(cache.get(key) || 'null'); } catch (err) { st = null; }
@@ -885,13 +913,13 @@ function verifyTrackerCode_(purpose, email, code) {
     const left = TRACKER_CODE_TRIES - st.tries;
     return 'Wrong code. ' + left + (left === 1 ? ' try' : ' tries') + ' left.';
   }
-  cache.remove(key);
+  if (!keep) cache.remove(key);
   return '';
 }
 
 function trackerLoginResult_(props, user, token) {
   const rev = ledgerRev_(props, user.sheetId);
-  const result = { ok: true, accountId: sha_(user.sheetId), data: getAll_(SpreadsheetApp.openById(user.sheetId)), rev };
+  const result = { ok: true, accountId: trackerAccountId_(user), data: getAll_(SpreadsheetApp.openById(user.sheetId)), rev, ...storageState_(props, user) };
   if (token) result.sessionToken = token;
   return result;
 }
@@ -908,13 +936,24 @@ function publicTrackerAction_(props, req) {
   }
   const newPin = String(req.newPin || ''), problem = trackerPinProblem_(newPin);
   if (problem) return { ok: false, error: problem };
-  const codeError = verifyTrackerCode_(purpose, email, String(req.code || ''));
+  const own = signup && req.storage === 'own', link = own ? takeDriveLink_(req.link, email, 'signup') : null;
+  if (own && !link) return { ok: false, error: 'Connect your Google Drive first. No account was made yet.', code: 'link' };
+  // A sign-up keeps its code until the account exists, so a Drive problem doesn't need a new code.
+  const codeError = verifyTrackerCode_(purpose, email, String(req.code || ''), signup);
   if (codeError) return { ok: false, error: codeError };
   let user;
   if (signup) {
     const registry = trackerRegistry_(props, false);
     if (registry.users.has(email)) return { ok: false, error: 'This email already has an account. Sign in, or reset your PIN.' };
-    user = provisionTrackerUser_(props, registry, email, trackerPinHash_(props, email, newPin));
+    const pinHash = trackerPinHash_(props, email, newPin);
+    if (own) {
+      saveDriveToken_(props, email, link);
+      user = { email, ...makeOwnStorage_(props, email), storage: 'own', nonce: Utilities.getUuid(), state: 'new', pinHash };
+      appendTrackerUser_(registry, user);
+      SpreadsheetApp.flush();
+      forgetTrackerUsers_(props);
+    } else user = provisionTrackerUser_(props, registry, email, pinHash);
+    CacheService.getScriptCache().remove(trackerCodeKey_(purpose, email));
     const ss = SpreadsheetApp.openById(user.sheetId);
     runBatch_(ss, [{ op: 'upsert', sheet: 'Settings', row: { id: 'pinHash', value: sha_('ft-pin|' + newPin) } }]);
     SpreadsheetApp.flush();
@@ -967,6 +1006,7 @@ function provisionTrackerUser_(props, registry, email, pinHash) {
 
 /** Gives a user made before per-user folders their own folder, moving their ledger and pictures into it. */
 function trackerUserFolder_(props, user) {
+  if (trackerStorage_(user) === 'own') return DriveApp.getFolderById(user.folderId);
   if (user.folderId) {
     try { return DriveApp.getFolderById(user.folderId); } catch (err) { /* make a new one below */ }
   }
@@ -991,6 +1031,7 @@ function trackerBackup_(props, user, folder) {
   if (!trackerBackupDue_(props, user)) return;
   props.setProperty(key, String(Date.now()));
   try {
+    if (trackerStorage_(user) === 'own') return backupOwnLedger_(props, user, folder);
     const backups = trackerSubfolder_(folder, 'Backups', true);
     const source = SpreadsheetApp.openById(user.sheetId);
     const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
@@ -1006,6 +1047,17 @@ function trackerBackup_(props, user, folder) {
   } catch (err) {
     console.warn('Backup of ' + user.sheetId + ' failed: ' + (err && err.message || err));
   }
+}
+
+/** The same daily copy for someone who keeps their data in their own Drive. They own the copies. */
+function backupOwnLedger_(props, user, folder) {
+  const token = driveToken_(props, user.email), backups = trackerSubfolder_(folder, 'Backups', false);
+  const parent = backups ? backups.getId() : driveCall_(token, 'post', '/files?fields=id', { name: 'Backups', mimeType: DRIVE_FOLDER_TYPE, parents: [folder.getId()] }).id;
+  const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+  driveCall_(token, 'post', '/files/' + encodeURIComponent(user.sheetId) + '/copy?fields=id', { name: 'Ledger backup ' + stamp, parents: [parent] });
+  const query = "'" + parent + "' in parents and trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet'";
+  const found = driveCall_(token, 'get', '/files?orderBy=' + encodeURIComponent('createdTime desc') + '&pageSize=100&fields=files(id)&q=' + encodeURIComponent(query));
+  found.files.slice(TRACKER_BACKUP_KEEP).forEach(f => driveCall_(token, 'patch', '/files/' + f.id + '?fields=id', { trashed: true }));
 }
 
 // Drive is opened only when the user has no folder yet or a backup is due, so routine syncs and checks skip it.
@@ -1166,7 +1218,11 @@ function ownerRpc(action, email) {
 
 function managedImageFolder_(props, user, create) {
   if (user.folderId) {
-    const pics = trackerSubfolder_(DriveApp.getFolderById(user.folderId), 'Receipts', create);
+    const folder = DriveApp.getFolderById(user.folderId), own = trackerStorage_(user) === 'own';
+    let pics = trackerSubfolder_(folder, 'Receipts', create && !own);
+    // The person must own this folder too, so it is made with their permission.
+    if (!pics && create && own) pics = DriveApp.getFolderById(driveCall_(driveToken_(props, user.email), 'post', '/files?fields=id',
+      { name: 'Receipts', mimeType: DRIVE_FOLDER_TYPE, parents: [user.folderId] }).id);
     if (!pics) throw new Error('Receipt image is unavailable.');
     return pics;
   }
@@ -1178,19 +1234,477 @@ function managedImageFolder_(props, user, create) {
   return root.createFolder(name);
 }
 
-function readManagedImage_(props, user, id) {
-  if (typeof id !== 'string' || !/^[-\w]{10,}$/.test(id)) throw new Error('Receipt image is unavailable.');
+/** The picture's file if it is in this person's Receipts folder, or null. */
+function managedImageFile_(props, user, id) {
+  if (typeof id !== 'string' || !/^[-\w]{10,}$/.test(id)) return null;
   const folderId = managedImageFolder_(props, user, false).getId();
-  const file = DriveApp.getFileById(id);
-  const parents = file.getParents();
-  const type = file.getMimeType();
+  let file;
+  try { file = DriveApp.getFileById(id); }
+  catch (err) {
+    if (/no item|not found|does not exist|no file/i.test(String(err && err.message || err))) return null;
+    throw err;
+  }
+  const parents = file.getParents(), type = file.getMimeType();
   while (parents.hasNext()) {
     if (parents.next().getId() === folderId && !file.isTrashed() &&
-        /^image\/(?:jpeg|png|webp|gif)$/.test(type) && file.getSize() <= 10000000) {
-      return { ok: true, contentType: type, base64: Utilities.base64Encode(file.getBlob().getBytes()) };
-    }
+        /^image\/(?:jpeg|png|webp|gif)$/.test(type) && file.getSize() <= 10000000) return file;
   }
-  throw new Error('Receipt image is unavailable.');
+  return null;
+}
+
+function readManagedImage_(props, user, id) {
+  let file = managedImageFile_(props, user, id);
+  // A device may still hold the reference from before the data moved to another Drive.
+  if (!file && user.accountId && typeof id === 'string') {
+    const newest = newestImage_(movedImages_(SpreadsheetApp.openById(user.sheetId)), id);
+    if (newest !== id) file = managedImageFile_(props, user, newest);
+  }
+  if (!file) throw new Error('Receipt image is unavailable.');
+  return { ok: true, contentType: file.getMimeType(), base64: Utilities.base64Encode(file.getBlob().getBytes()) };
+}
+
+/* ---------- Where a person's data is kept ----------
+ * storage '' or 'app': a private folder in the deployer's Drive (Financial Tracker Account).
+ * storage 'own': a folder in the person's own Drive. They allow the drive.file scope once on the connect page.
+ * The folder, Sheet and pictures are made with their permission, so they own them, and the folder is shared with
+ * the deploying account, so reading and writing the ledger works the same for both.
+ * Needs GOOGLE_CLIENT_SECRET in Script Properties; without it only the app's Drive is offered. */
+const DRIVE_CLIENT_ID = '50188787319-3218kddpi4l5ve2eap8ikr4fdtg6sl04.apps.googleusercontent.com';
+const DRIVE_REDIRECT = 'https://dtejada3.github.io/FinTracker/connect/';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const DRIVE_API = 'https://www.googleapis.com/drive/v3';
+const DRIVE_LINK_ACTIONS = ['driveLinkStart', 'driveLinkInfo', 'driveLinkStatus', 'driveLinkFinish'];
+const STORAGE_ACTIONS = [...DRIVE_LINK_ACTIONS, 'storageMove', 'driveRelink'];
+const DRIVE_LINK_SECONDS = 1800;
+const MOVE_STEP_MS = 45000;         // pictures copied per request before replying with the progress
+const OLD_COPY_DAYS = 30;
+const MOVED_TAB = 'Moved images';   // old picture id -> new picture id, so an old reference still opens
+const DRIVE_FOLDER_TYPE = 'application/vnd.google-apps.folder';
+
+const trackerStorage_ = user => user.storage === 'own' ? 'own' : 'app';
+// Stays the same when the ledger moves to another Sheet, so each device keeps its offline copy and queue.
+const trackerAccountId_ = user => user.accountId || sha_(user.sheetId);
+const ownDriveReady_ = props => !!props.getProperty('GOOGLE_CLIENT_SECRET');
+const driveTokenKey_ = email => 'TRACKER_DRIVE_' + sha_(email);
+const driveAccessKey_ = email => 'TRACKER_DRIVE_ACCESS_' + sha_(email);
+const driveLinkKey_ = link => 'TRACKER_DRIVE_LINK_' + sha_(String(link));
+const moveKey_ = email => 'TRACKER_MOVE_' + sha_(email);
+const readJson_ = (props, key, fallback) => { try { return JSON.parse(props.getProperty(key) || 'null') || fallback; } catch (err) { return fallback; } };
+
+function withTrackerLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/** What every reply says about where the signed-in person's data is. */
+function storageState_(props, user) {
+  const own = trackerStorage_(user) === 'own';
+  const state = { storage: own ? 'own' : 'app' };
+  if (own) {
+    state.storageFolder = user.folderId;
+    const saved = readJson_(props, driveTokenKey_(user.email), null);
+    state.storageOk = !!saved && !saved.bad;
+  }
+  return state;
+}
+
+function driveError_(response) {
+  let reason = '';
+  try { const e = JSON.parse(response.getContentText()).error; reason = e.errors && e.errors[0] && e.errors[0].reason || e.status || ''; } catch (err) { /* no detail */ }
+  if (/storageQuota|teamDriveFileLimit/i.test(reason)) return new Error('Your Google Drive is full. Free some space in Google Drive, then try again.');
+  if (/domainPolicy|cannotShare|sharing|publishOut/i.test(reason)) return new Error('Your Google account doesn’t allow sharing files with this app. Use another Google account, or the shared app Drive.');
+  return new Error('Google Drive could not complete this (' + response.getResponseCode() + (reason ? ', ' + reason : '') + ').');
+}
+
+/** One Drive API call with a person's permission. Google's busy replies are tried again. */
+function driveCall_(token, method, path, body, bytes) {
+  const options = { method, headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true };
+  let url = DRIVE_API + path;
+  if (bytes) {
+    const edge = 'ft' + Utilities.getUuid().replace(/-/g, '');
+    const head = '--' + edge + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(body) +
+      '\r\n--' + edge + '\r\nContent-Type: ' + body.mimeType + '\r\n\r\n';
+    url = url.replace('/drive/v3', '/upload/drive/v3');
+    options.contentType = 'multipart/related; boundary=' + edge;
+    options.payload = Utilities.newBlob(head).getBytes().concat(bytes, Utilities.newBlob('\r\n--' + edge + '--').getBytes());
+  } else if (body) {
+    options.contentType = 'application/json';
+    options.payload = JSON.stringify(body);
+  }
+  for (let tries = 0; ; tries++) {
+    const response = UrlFetchApp.fetch(url, options), code = response.getResponseCode();
+    if (code >= 200 && code < 300) return code === 204 ? {} : JSON.parse(response.getContentText() || '{}');
+    // An upload or a new file is not repeated after a server error, which could leave two copies.
+    if (tries < 2 && (code === 429 || (code >= 500 && method === 'get'))) { Utilities.sleep(1000 * (tries + 1)); continue; }
+    throw driveError_(response);
+  }
+}
+
+function googleToken_(props, fields) {
+  const data = { client_id: props.getProperty('GOOGLE_CLIENT_ID') || DRIVE_CLIENT_ID, client_secret: props.getProperty('GOOGLE_CLIENT_SECRET'), ...fields };
+  const response = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', { method: 'post', payload: data, muteHttpExceptions: true });
+  let reply = {};
+  try { reply = JSON.parse(response.getContentText()); } catch (err) { /* handled below */ }
+  if (response.getResponseCode() !== 200 || !reply.access_token) {
+    const failed = new Error('Google did not accept the connection. Try again.');
+    failed.reason = reply.error || '';
+    throw failed;
+  }
+  return reply;
+}
+
+/** A short-lived access token for a person who keeps their data in their own Drive. */
+function driveToken_(props, email) {
+  const cache = CacheService.getScriptCache(), key = driveAccessKey_(email);
+  const held = cache.get(key);
+  if (held) return held;
+  const saved = readJson_(props, driveTokenKey_(email), null);
+  const reconnect = 'Google Drive is no longer connected. Reconnect it in Settings, under Data storage.';
+  if (!saved || saved.bad) throw new Error(reconnect);
+  let reply;
+  try { reply = googleToken_(props, { grant_type: 'refresh_token', refresh_token: saved.rt }); }
+  catch (err) {
+    if (err.reason !== 'invalid_grant') throw err;
+    props.setProperty(driveTokenKey_(email), JSON.stringify({ ...saved, bad: true }));
+    throw new Error(reconnect);
+  }
+  cache.put(key, reply.access_token, Math.max(60, Math.min(3000, (reply.expires_in || 3600) - 300)));
+  return reply.access_token;
+}
+
+function saveDriveToken_(props, email, link) {
+  props.setProperty(driveTokenKey_(email), JSON.stringify({ rt: link.rt, pid: link.pid, email: link.google }));
+  CacheService.getScriptCache().remove(driveAccessKey_(email));
+}
+
+function forgetDriveToken_(props, email) {
+  const saved = readJson_(props, driveTokenKey_(email), null);
+  props.deleteProperty(driveTokenKey_(email));
+  CacheService.getScriptCache().remove(driveAccessKey_(email));
+  if (saved) try { UrlFetchApp.fetch('https://oauth2.googleapis.com/revoke', { method: 'post', payload: { token: saved.rt }, muteHttpExceptions: true }); } catch (err) { /* it lapses on its own */ }
+}
+
+/* The connect page. The app asks for a link, the person allows access on Google's page, and the connect page sends
+ * back Google's code. The app then sees the link as ready. The permission itself never leaves the server. */
+function readDriveLink_(link) {
+  if (typeof link !== 'string' || !/^dl_[a-f0-9]{64}$/.test(link)) return null;
+  try { return JSON.parse(CacheService.getScriptCache().get(driveLinkKey_(link)) || 'null'); } catch (err) { return null; }
+}
+const writeDriveLink_ = (link, entry) => CacheService.getScriptCache().put(driveLinkKey_(link), JSON.stringify(entry), DRIVE_LINK_SECONDS);
+
+function driveLinkAction_(props, req, user) {
+  if (!ownDriveReady_(props)) return { ok: false, error: 'Using your own Google Drive isn’t available on this tracker yet.' };
+  if (req.action === 'driveLinkStart') {
+    const email = user ? user.email : trackerEmail_(req.email);
+    if (!email) return { ok: false, error: 'Enter a valid email address.' };
+    const link = 'dl_' + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').toLowerCase();
+    writeDriveLink_(link, { email, purpose: user ? 'account' : 'signup' });
+    const query = { client_id: props.getProperty('GOOGLE_CLIENT_ID') || DRIVE_CLIENT_ID, redirect_uri: DRIVE_REDIRECT, response_type: 'code',
+      scope: DRIVE_SCOPE, access_type: 'offline', prompt: 'consent', state: link };
+    return { ok: true, link, url: 'https://accounts.google.com/o/oauth2/v2/auth?' + Object.keys(query).map(k => k + '=' + encodeURIComponent(query[k])).join('&') };
+  }
+  const entry = readDriveLink_(req.link);
+  if (!entry) return { ok: false, error: 'This connection has expired. Go back to Finance Tracker and start again.' };
+  if (req.action === 'driveLinkInfo') return { ok: true, account: maskEmail_(entry.email), done: !!entry.rt };
+  if (req.action === 'driveLinkStatus') return { ok: true, ready: !!entry.rt, google: entry.google ? maskEmail_(entry.google) : '', problem: entry.problem || '' };
+  if (entry.rt) return { ok: true, google: maskEmail_(entry.google) };
+  const refuse = problem => { writeDriveLink_(req.link, { ...entry, problem }); return { ok: false, error: problem }; };
+  if (typeof req.code !== 'string' || !req.code || req.code.length > 2000) {
+    return refuse('Google Drive wasn’t connected. The app needs permission to create its own files in your Drive.');
+  }
+  let reply, about;
+  try {
+    reply = googleToken_(props, { grant_type: 'authorization_code', code: req.code, redirect_uri: DRIVE_REDIRECT });
+    if (!String(reply.scope || '').split(' ').includes(DRIVE_SCOPE)) return refuse('Google Drive wasn’t connected. Leave the Google Drive box ticked when Google asks.');
+    if (!reply.refresh_token) return refuse('Google didn’t give lasting permission. Start again and choose Allow.');
+    about = driveCall_(reply.access_token, 'get', '/about?fields=user(permissionId,emailAddress)');
+  } catch (err) { return refuse(String(err && err.message || err)); }
+  if (!about.user || !about.user.permissionId) return refuse('Google did not say which account this is. Try again.');
+  writeDriveLink_(req.link, { email: entry.email, purpose: entry.purpose, rt: reply.refresh_token, pid: about.user.permissionId, google: about.user.emailAddress || '' });
+  return { ok: true, google: maskEmail_(about.user.emailAddress || '') };
+}
+
+/** The finished connection for this email, or null. */
+function takeDriveLink_(link, email, purpose) {
+  const entry = readDriveLink_(link);
+  return entry && entry.rt && entry.email === email && entry.purpose === purpose ? entry : null;
+}
+
+/** Makes the folder, Sheet, Receipts and Backups in a person's own Drive and shares the folder with the app. */
+function makeOwnStorage_(props, email) {
+  const token = driveToken_(props, email);
+  const make = (name, mimeType, parent) => driveCall_(token, 'post', '/files?fields=id', { name, mimeType, ...(parent ? { parents: [parent] } : {}) }).id;
+  const folderId = make('Finance Tracker – ' + email, DRIVE_FOLDER_TYPE);
+  try {
+    shareOwnStorage_(props, token, folderId);
+    const sheetId = make('Finance Tracker Ledger', 'application/vnd.google-apps.spreadsheet', folderId);
+    make('Receipts', DRIVE_FOLDER_TYPE, folderId);
+    make('Backups', DRIVE_FOLDER_TYPE, folderId);
+    // Sharing can take a few seconds to reach the app's account.
+    for (let tries = 0; ; tries++) {
+      try {
+        ensureSheets_(SpreadsheetApp.openById(sheetId));
+        managedImageFolder_(props, { email, sheetId, folderId, storage: 'own' }, false);
+        break;
+      }
+      catch (err) {
+        if (tries >= 4) throw new Error('The app couldn’t open the new Sheet in your Google Drive. Your Google account may not allow sharing. Try again, or use the shared app Drive.');
+        Utilities.sleep(1500 * (tries + 1));
+      }
+    }
+    SpreadsheetApp.flush();
+    return { folderId, sheetId };
+  } catch (err) {
+    trashStorage_(props, 'own', folderId, email);
+    throw err;
+  }
+}
+
+function shareOwnStorage_(props, token, folderId) {
+  driveCall_(token, 'post', '/files/' + encodeURIComponent(folderId) + '/permissions?sendNotificationEmail=false&fields=id',
+    { role: 'writer', type: 'user', emailAddress: props.getProperty('TRACKER_OWNER_EMAIL') });
+}
+
+function makeAppStorage_(props, email) {
+  let folder;
+  try {
+    const root = trackerFolder_(props);
+    requirePrivateDriveItem_(root, props.getProperty('TRACKER_OWNER_EMAIL'));
+    folder = root.createFolder('Finance Tracker – ' + email);
+    const ss = SpreadsheetApp.create('Finance Tracker Ledger');
+    DriveApp.getFileById(ss.getId()).moveTo(folder);
+    ensureSheets_(ss);
+    trackerSubfolder_(folder, 'Receipts', true);
+    trackerSubfolder_(folder, 'Backups', true);
+    SpreadsheetApp.flush();
+    return { folderId: folder.getId(), sheetId: ss.getId() };
+  } catch (err) {
+    console.warn('App storage failed: ' + (err && err.message || err));
+    if (folder) try { folder.setTrashed(true); } catch (e) { /* left behind */ }
+    throw new Error('The shared app Drive can’t be used right now, because the app couldn’t create files there. Ask the person who runs this tracker, or use your own Google Drive.');
+  }
+}
+
+/** Moves a folder to the trash (never deletes it for good). */
+function trashStorage_(props, storage, folderId, email) {
+  try {
+    if (storage === 'own') driveCall_(driveToken_(props, email), 'patch', '/files/' + encodeURIComponent(folderId) + '?fields=id', { trashed: true });
+    else DriveApp.getFolderById(folderId).setTrashed(true);
+    return true;
+  } catch (err) {
+    console.warn('Folder ' + folderId + ' was not moved to the trash: ' + (err && err.message || err));
+    return false;
+  }
+}
+
+/** Saves one picture in the person's Receipts folder and returns its Drive id. The owner of the folder owns the picture. */
+function storeImage_(props, user, blob, folder) {
+  if (trackerStorage_(user) !== 'own') return folder.createFile(blob).getId();
+  return driveCall_(driveToken_(props, user.email), 'post', '/files?uploadType=multipart&fields=id',
+    { name: blob.getName(), mimeType: blob.getContentType(), parents: [folder.getId()] }, blob.getBytes()).id;
+}
+
+function movedImages_(ss) {
+  const sh = ss.getSheetByName(MOVED_TAB), map = Object.create(null);
+  if (sh && sh.getLastRow() > 0) sh.getRange(1, 1, sh.getLastRow(), 2).getValues().forEach(r => { if (r[0]) map[String(r[0])] = String(r[1] || ''); });
+  return map;
+}
+function newestImage_(map, id) {
+  for (let i = 0; i < 20 && map[id] && map[id] !== '-'; i++) id = map[id];
+  return id;
+}
+
+function ledgerImages_(data) {
+  const ids = new Set();
+  [data.records, data.receipts].forEach(rows => rows.forEach(r => {
+    const m = /^managed:([-\w]{10,})$/.exec(String(r.image || ''));
+    if (m) ids.add(m[1]);
+  }));
+  return [...ids];
+}
+
+/** Writes a whole ledger, as the app reads it, into an empty or half-filled Sheet and checks it reads back the same. */
+function writeLedger_(ss, data) {
+  // Sheets reads a leading = as a formula and drops a leading apostrophe, so both get one more in front.
+  const text = v => typeof v === 'string' && /^[=']/.test(v) ? "'" + v : v;
+  const rowsOf = name => name === 'Settings' ? Object.keys(data.settings).map(id => ({ id, value: data.settings[id] }))
+    : data[Object.keys(KEYS).find(k => KEYS[k] === name)];
+  Object.keys(SHEETS).forEach(name => {
+    const cols = SHEETS[name], sh = sheetFor_(ss, name, true), rows = rowsOf(name);
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, cols.length).clearContent();
+    if (!rows.length) return;
+    const missing = rows.length + 1 - sh.getMaxRows();
+    if (missing > 0) {
+      sh.insertRowsAfter(sh.getMaxRows(), missing);
+      cols.forEach((c, i) => { if (!NUMS.has(c) && !BOOLS.has(c)) sh.getRange(2, i + 1, rows.length, 1).setNumberFormat('@'); });
+    }
+    sh.getRange(2, 1, rows.length, cols.length).setValues(rows.map(r => cols.map(c => r[c] === undefined || r[c] === null ? '' : text(r[c]))));
+  });
+  SpreadsheetApp.flush();
+  const plain = d => JSON.stringify(Object.keys(d).sort().map(k => [k, k === 'settings' ? Object.keys(d[k]).sort().map(id => [id, d[k][id]]) : d[k]]));
+  if (plain(getAll_(ss)) !== plain(data)) throw new Error('The copied Sheet didn’t match the original, so nothing was switched. Try again.');
+}
+
+/**
+ * Moves a person's data to the other Drive. Each request copies pictures for a while and replies with the progress;
+ * the app calls again until it is done. Only the last step takes the lock: it copies the ledger as it is then,
+ * checks it, and switches. Until then nothing changes for the person, and a move that stopped carries on.
+ */
+function storageMove_(props, req, email) {
+  const to = req.to === 'own' ? 'own' : req.to === 'app' ? 'app' : '';
+  if (!to) return { ok: false, error: 'Choose where to keep your data.' };
+  let user = trackerUser_(props, email);
+  if (trackerStorage_(user) === to) return { ok: true, done: true };
+  const cache = CacheService.getScriptCache(), busy = 'TRACKER_MOVING_' + sha_(email), turn = Utilities.getUuid();
+  const mine = withTrackerLock_(() => { if (cache.get(busy)) return false; cache.put(busy, turn, 330); return true; });
+  if (!mine) return { ok: true, busy: true };
+  try {
+    let move = readJson_(props, moveKey_(email), null);
+    if (move && (move.to !== to || move.from !== user.sheetId)) {
+      trashStorage_(props, move.to, move.folderId, email);
+      props.deleteProperty(moveKey_(email));
+      move = null;
+    }
+    const link = to === 'own' ? takeDriveLink_(req.link, email, 'account') : null;
+    if (link) {
+      // A half-finished copy in another Google account can't be continued with this one.
+      if (move && move.pid !== link.pid) { trashStorage_(props, 'own', move.folderId, email); move = null; }
+      saveDriveToken_(props, email, link);
+    }
+    if (!move) {
+      if (to === 'own' && !link) return { ok: false, error: 'Connect your Google Drive first.' };
+      if (!user.folderId) { withTrackerLock_(() => trackerUserFolder_(props, user)); user = trackerUser_(props, email); }
+      move = { to, from: user.sheetId, pid: link ? link.pid : '', ...(to === 'own' ? makeOwnStorage_(props, email) : makeAppStorage_(props, email)) };
+      props.setProperty(moveKey_(email), JSON.stringify(move));
+    }
+    const target = { email, sheetId: move.sheetId, folderId: move.folderId, storage: to };
+    const progress = copyLedgerImages_(props, user, target);
+    if (progress.done < progress.total) return { ok: true, ...progress };
+    return withTrackerLock_(() => finishMove_(props, email, user, target, move));
+  } finally {
+    if (cache.get(busy) === turn) cache.remove(busy);
+  }
+}
+
+function copyLedgerImages_(props, user, target) {
+  const started = Date.now();
+  const from = SpreadsheetApp.openById(user.sheetId), into = SpreadsheetApp.openById(target.sheetId);
+  let sh = into.getSheetByName(MOVED_TAB);
+  const before = movedImages_(from);
+  if (!sh) {
+    sh = into.insertSheet(MOVED_TAB);
+    const rows = Object.keys(before).map(id => [id, before[id]]);
+    if (rows.length) sh.getRange(1, 1, rows.length, 2).setValues(rows);
+  }
+  const copied = movedImages_(into);
+  const ids = ledgerImages_(getAll_(from)).map(id => newestImage_(before, id)).filter((id, i, all) => all.indexOf(id) === i);
+  const left = ids.filter(id => !copied[id]);
+  const folder = left.length ? managedImageFolder_(props, target, true) : null;
+  // At least one picture per request, so a slow start can't keep it from ever finishing.
+  for (let n = 0; left.length && (!n || Date.now() - started < MOVE_STEP_MS); n++) {
+    const id = left[0];
+    let made = '-';
+    const file = managedImageFile_(props, user, id);
+    // A picture that is already gone from Drive can't be copied. Its record keeps the old reference.
+    if (file) {
+      const blob = file.getBlob();
+      made = storeImage_(props, target, blob, folder);
+      const size = trackerStorage_(target) === 'own'
+        ? Number(driveCall_(driveToken_(props, user.email), 'get', '/files/' + made + '?fields=size').size) : DriveApp.getFileById(made).getSize();
+      if (size !== blob.getBytes().length) throw new Error('A picture didn’t copy completely. Nothing was switched. Try again.');
+    }
+    sh.appendRow([id, made]);
+    left.shift();
+  }
+  SpreadsheetApp.flush();
+  return { done: ids.length - left.length, total: ids.length };
+}
+
+function finishMove_(props, email, user, target, move) {
+  const now = trackerRegistry_(props, false).users.get(email);
+  if (!now || now.sheetId !== move.from) return { ok: false, error: 'Your account changed while moving. Sign in again.' };
+  const data = getAll_(SpreadsheetApp.openById(user.sheetId)), into = SpreadsheetApp.openById(target.sheetId), map = movedImages_(into);
+  const pending = ledgerImages_(data).filter(id => !map[id]);
+  // A picture added while the others were being copied: one more round.
+  if (pending.length) return { ok: true, done: 0, total: pending.length };
+  const missing = [];
+  [data.records, data.receipts].forEach(rows => rows.forEach(r => {
+    const m = /^managed:([-\w]{10,})$/.exec(String(r.image || ''));
+    if (!m) return;
+    const id = newestImage_(map, m[1]);
+    if (map[id] === '-') missing.push(id);
+    r.image = 'managed:' + id;
+  }));
+  writeLedger_(into, data);
+  const accountId = trackerAccountId_(now);
+  const sessions = trackerSessions_(props, now), next = { ...now, ...target, accountId };
+  ['REMINDERS_SENT_', 'PIN_RESET_'].forEach(key => { const v = props.getProperty(key + now.sheetId); if (v) props.setProperty(key + target.sheetId, v); });
+  bumpLedgerRev_(props, target.sheetId);
+  saveTrackerSessions_(props, next, sessions);
+  // This one write is the switch.
+  updateTrackerUser_(props, email, { sheetId: target.sheetId, folderId: target.folderId, storage: target.storage, accountId });
+  props.deleteProperty(moveKey_(email));
+  keepOldCopy_(props, now);
+  return { ok: true, done: true, missing: new Set(missing).size };
+}
+
+/** The copy left behind is renamed now and moved to the trash after 30 days. */
+function keepOldCopy_(props, user) {
+  if (!user.folderId) return;
+  const until = Date.now() + OLD_COPY_DAYS * 86400000, storage = trackerStorage_(user);
+  const name = 'Finance Tracker – ' + user.email + ' (old copy, goes to the trash on ' + Utilities.formatDate(new Date(until), Session.getScriptTimeZone(), 'yyyy-MM-dd') + ')';
+  try {
+    if (storage === 'own') driveCall_(driveToken_(props, user.email), 'patch', '/files/' + encodeURIComponent(user.folderId) + '?fields=id', { name });
+    else DriveApp.getFolderById(user.folderId).setName(name);
+  } catch (err) { console.warn('Old copy not renamed: ' + (err && err.message || err)); }
+  const saved = readJson_(props, driveTokenKey_(user.email), null);
+  props.setProperty('TRACKER_OLD_COPIES', JSON.stringify([...readJson_(props, 'TRACKER_OLD_COPIES', []),
+    { email: user.email, storage, folderId: user.folderId, pid: storage === 'own' && saved ? saved.pid : '', until }]));
+}
+
+/** Runs with the reminder trigger, about once a day. A folder that is in use is never touched. */
+function trashOldCopies_(props) {
+  if (!props.getProperty('TRACKER_OLD_COPIES') || Date.now() - Number(props.getProperty('TRACKER_OLD_COPIES_AT') || 0) < 86400000) return;
+  withTrackerLock_(() => {
+    props.setProperty('TRACKER_OLD_COPIES_AT', String(Date.now()));
+    const inUse = new Set([...trackerRegistry_(props, false).users.values()].map(u => u.folderId));
+    const keep = readJson_(props, 'TRACKER_OLD_COPIES', []).filter(copy => {
+      if (Date.now() < copy.until) return true;
+      if (inUse.has(copy.folderId)) return false;
+      const saved = readJson_(props, driveTokenKey_(copy.email), null);
+      // Connected to another Google account since then, so this copy can't be reached. It stays in that Drive.
+      if (copy.storage === 'own' && (!saved || saved.bad || saved.pid !== copy.pid)) return false;
+      return !trashStorage_(props, copy.storage, copy.folderId, copy.email) && Date.now() < copy.until + 7 * 86400000;
+    });
+    const before = readJson_(props, 'TRACKER_OLD_COPIES', []);
+    if (keep.length) props.setProperty('TRACKER_OLD_COPIES', JSON.stringify(keep)); else props.deleteProperty('TRACKER_OLD_COPIES');
+    // The Google permission is given back once nothing of this person is kept in their own Drive.
+    before.filter(copy => copy.storage === 'own' && !keep.includes(copy) && !keep.some(k => k.email === copy.email && k.storage === 'own')).forEach(copy => {
+      const user = trackerRegistry_(props, false).users.get(copy.email);
+      if ((user && trackerStorage_(user) === 'own') || props.getProperty(moveKey_(copy.email))) return;
+      forgetDriveToken_(props, copy.email);
+    });
+  });
+}
+
+/** Connects the same Google account again after its permission ended, and shares the folder again if that was removed. */
+function driveRelink_(props, req, user) {
+  if (trackerStorage_(user) !== 'own') return { ok: false, error: 'Your data is in the shared app Drive.' };
+  const link = takeDriveLink_(req.link, user.email, 'account');
+  if (!link) return { ok: false, error: 'Connect your Google Drive first.' };
+  const saved = readJson_(props, driveTokenKey_(user.email), null);
+  if (saved && saved.pid !== link.pid) return { ok: false, error: 'Choose the Google account that has your data: ' + maskEmail_(saved.email) + '.' };
+  const token = googleToken_(props, { grant_type: 'refresh_token', refresh_token: link.rt }).access_token;
+  shareOwnStorage_(props, token, user.folderId);
+  saveDriveToken_(props, user.email, link);
+  return { ok: true };
+}
+
+function storageAction_(props, req, user) {
+  if (DRIVE_LINK_ACTIONS.includes(req.action)) return driveLinkAction_(props, req, user);
+  if (req.action === 'driveRelink') return driveRelink_(props, req, user);
+  return storageMove_(props, req, user.email);
 }
 
 /* ---------- Reminder emails ----------
@@ -1210,6 +1724,8 @@ function installReminderTrigger() {
 
 function sendReminderEmails() {
   const props = PropertiesService.getScriptProperties();
+  try { if (managedTrackerEnabled_(props)) trashOldCopies_(props); }
+  catch (err) { console.warn('Old copies: ' + (err && err.message || err)); }
   const ledgers = [];
   if (managedTrackerEnabled_(props)) {
     trackerRegistry_(props, false).users.forEach(user => ledgers.push({ sheetId: user.sheetId, email: user.email }));
