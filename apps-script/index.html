@@ -750,6 +750,12 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .irow select{padding-right:28px;background-position:right 4px center}
 .isum{display:flex;justify-content:space-between;gap:10px;font-size:calc(14px*var(--fz,1));color:var(--mut);padding:2px 4px 4px}
 .isum b{color:var(--txt)}
+.isum.off{color:var(--green)}.isum.off b{color:inherit}.isum[hidden]{display:none}
+.irow .idisc{display:grid;grid-template-columns:auto minmax(0,5fr) 64px minmax(0,6fr);gap:6px;align-items:center;margin-bottom:6px;font-size:calc(13px*var(--fz,1));color:var(--mut)}
+.idisc b,.tdisc b{text-align:right;color:var(--green);overflow-wrap:anywhere}
+.irow .iadd{min-height:36px;padding:4px 6px;margin-bottom:4px;font-size:calc(13px*var(--fz,1))}
+.tdisc{display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr);gap:8px;align-items:center}
+.itl .off{color:var(--green)}
 .additem{border-style:dashed;margin:-2px 0 14px}
 .itemlist{border:1px solid var(--line);border-radius:14px;padding:2px 12px;margin:12px 0}
 .itemlist>b{display:block;padding:9px 0 7px}
@@ -1975,9 +1981,12 @@ const cardPayInfo = r => { const m = CARDPAY_ID.exec(r?.id || ''); return m ? { 
 const cardPayParts = group => ['x', 'c'].map(k => DB.records.find(r => r.id === `cp_${group}_${k}`)).filter(Boolean);
 // Line items: an expense or income can list several items. They are kept in a Settings row
 // "items:<key>" whose value is a JSON array of { n: name, a: subtotal, q: quantity, u: unit price,
-// c: categoryId, s: subCategoryId }. q and u are stored only when the quantity is not 1, so older items
-// (and older app versions, which read only the subtotal) keep working. It is a Settings row,
-// so the Records sheet needs no new column. The key is the record id, or "sp_<group>" for a split
+// c: categoryId, s: subCategoryId }. q and u are stored only when the quantity is not 1 or there is a discount, so older items
+// (and older app versions, which read only the subtotal) keep working.
+// An item's discount is d (value) and dt ('f' amount or 'p' percent); a is then the subtotal after it.
+// A discount on the whole record is one more entry, { n: 'Discount', a: minus the amount, o: 'f' or 'p',
+// v: value }, which itemsOf leaves out and discOf reads. All a values always add up to the record total.
+// It is a Settings row, so the Records sheet needs no new column. The key is the record id, or "sp_<group>" for a split
 // payment. The record keeps the total. An item with no category uses the record's category and
 // sub category. Stats count each item under its own category (expandItems).
 const ITEMS_PREFIX = 'items:';
@@ -1987,18 +1996,36 @@ function itemsOf(r) {
   const v = (DB.settings || {})[itemsKey(r)]; if (!v) return [];
   try {
     const a = JSON.parse(v);
-    return Array.isArray(a) ? a.filter(x => x && typeof x === 'object').map(x => {
-      const a = r2(num(x.a)), q = num(x.q) > 0 ? num(x.q) : 1;
-      return { n: String(x.n ?? ''), a, q, u: q === 1 ? a : num(x.u) > 0 ? num(x.u) : a / q, c: String(x.c || ''), s: String(x.s || '') };
+    return Array.isArray(a) ? a.filter(x => x && typeof x === 'object' && !x.o).map(x => {
+      const a = r2(num(x.a)), q = num(x.q) > 0 ? num(x.q) : 1, d = num(x.d) > 0 ? num(x.d) : '';
+      return { n: String(x.n ?? ''), a, q, u: q === 1 && !d ? a : num(x.u) > 0 ? num(x.u) : a / q, d, dt: x.dt === 'p' ? 'p' : 'f', c: String(x.c || ''), s: String(x.s || '') };
     }) : [];
   } catch (e) { return []; }
 }
-// An item's subtotal from the quantity and unit price typed in the form.
-const itemSub = x => r2(num(x.q) * num(x.u));
+// The discount on a whole itemized record: { v: value, t: 'f' amount or 'p' percent, a: amount taken off }, or null.
+function discOf(r) {
+  if (itemsOf(r).length < 2) return null;
+  const x = JSON.parse(DB.settings[itemsKey(r)]).find(y => y && y.o);
+  return x && num(x.v) > 0 ? { v: num(x.v), t: x.o === 'p' ? 'p' : 'f', a: r2(-num(x.a)) } : null;
+}
+// What a discount takes off an amount: never less than 0 or more than the amount itself.
+const discAmt = (base, v, type) => num(v) > 0 ? Math.max(0, Math.min(base, r2(type === 'p' ? base * num(v) / 100 : num(v)))) : 0;
+const discTooBig = (base, v, type) => type === 'p' ? num(v) > 100 : r2(num(v)) > base;
+const discTag = (v, type) => type === 'p' ? ` (${num(v)}%)` : '';
+// An item's amount before and after its own discount.
+const itemGross = x => r2(num(x.q) * num(x.u));
+const itemSub = x => r2(itemGross(x) - discAmt(itemGross(x), x.d, x.dt));
+// Adds up items and the record discount: gross, item discounts, record discount, total.
+function itemSums(items, disc) {
+  const gross = r2(items.reduce((t, x) => t + itemGross(x), 0)), net = r2(items.reduce((t, x) => t + itemSub(x), 0));
+  const off = disc ? discAmt(net, disc.v, disc.t) : 0;
+  return { gross, itemOff: r2(gross - net), net, off, total: r2(net - off) };
+}
 // Unit prices show two decimals, or up to four when typed with a fraction of a centavo, so the sum reads true.
 const itemPrice = u => MASK.on || r2(u) === u ? fmt(u) : CUR + u.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 // "2 × ₱50.00 = ₱100.00", or just the amount for a quantity of 1.
-const itemCalc = x => x.q === 1 ? fmt(x.a) : `${x.q} × ${itemPrice(x.u)} = ${fmt(x.a)}`;
+const itemQty = x => x.q === 1 ? fmt(itemGross(x)) : `${x.q} × ${itemPrice(x.u)} = ${fmt(itemGross(x))}`;
+const itemCalc = x => itemQty(x) + (x.d ? ` less ${fmt(r2(itemGross(x) - x.a))}${discTag(x.d, x.dt)} = ${fmt(x.a)}` : '');
 // The category and sub category an item counts under.
 function itemCat(r, x) {
   const c = x.c && catById(x.c);
@@ -2008,9 +2035,13 @@ function itemCat(r, x) {
 }
 // Saves a record's items under newKey (only with 2 or more items) and removes the row under
 // oldKey when the record's key changed or it has no items any more.
-function writeItems(oldKey, newKey, items) {
+function writeItems(oldKey, newKey, items, disc) {
   const keep = !!newKey && !!items && items.length > 1;
-  if (keep) setSetting(newKey, JSON.stringify(items.map(x => ({ n: x.n, a: x.a, ...(num(x.q) > 0 && num(x.q) !== 1 ? { q: num(x.q), u: num(x.u) } : {}), c: x.c || '', s: x.c ? (x.s || '') : '' }))));
+  if (keep) {
+    const rows = items.map(x => ({ n: x.n, a: x.a, ...(num(x.q) > 0 && (num(x.q) !== 1 || num(x.d) > 0) ? { q: num(x.q), u: num(x.u) } : {}), ...(num(x.d) > 0 ? { d: num(x.d), dt: x.dt === 'p' ? 'p' : 'f' } : {}), c: x.c || '', s: x.c ? (x.s || '') : '' }));
+    if (disc && num(disc.v) > 0) rows.push({ n: 'Discount', a: -itemSums(items, disc).off, o: disc.t === 'p' ? 'p' : 'f', v: num(disc.v) });
+    setSetting(newKey, JSON.stringify(rows));
+  }
   if (oldKey && (!keep || oldKey !== newKey) && DB.settings && Object.prototype.hasOwnProperty.call(DB.settings, oldKey)) del('Settings', oldKey);
 }
 const dropItems = r => writeItems(itemsKey(r), null, null);
@@ -2369,7 +2400,7 @@ ACT.rseledit = () => {
       let changed = 0;
       batchOps(() => units.forEach(u => {
         const catRecs = cat ? new Set(batchCatRecs(u, type).map(x => x.id)) : new Set();
-        if (catRecs.size) { const its = itemsOf(u.head); if (its.some(x => x.c)) { writeItems(itemsKey(u.head), itemsKey(u.head), its.map(x => ({ ...x, c: '', s: '' }))); changed++; } }
+        if (catRecs.size) { const its = itemsOf(u.head); if (its.some(x => x.c)) { writeItems(itemsKey(u.head), itemsKey(u.head), its.map(x => ({ ...x, c: '', s: '' })), discOf(u.head)); changed++; } }
         u.recs.forEach(x => {
           const y = { ...x };
           if (catRecs.has(x.id)) { y.categoryId = cat; y.subCategoryId = sub || ''; }
@@ -3595,7 +3626,7 @@ function duplicateRecord(r) {
     amount: head.type === 'expense' ? '' : (num(head.amount) || ''), payee: head.payee || '', note: head.note || '', toAccountId: live(head.toAccountId), date: today() };
   if (reportFlagged(head)) copy.excludeFromReport = true;
   if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
-  const its = itemsOf(head); if (its.length > 1) copy.items = its.map(x => ({ ...x }));
+  const its = itemsOf(head); if (its.length > 1) { copy.items = its.map(x => ({ ...x })); copy.disc = discOf(head); }
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
 // Duplicate asks whether to copy the record as a new record or as a planned payment.
@@ -3624,7 +3655,7 @@ function duplicateToPlanned(r) {
   const cat = catById(head.categoryId), catOk = !tr && cat && cat.type === head.type;
   const to = tr ? live(head.toAccountId) : '';
   // Planned payments have no item rows, so the items are listed in the note.
-  const its = itemsOf(head), itNote = its.length > 1 ? 'Items: ' + its.map(x => `${x.n} ${itemCalc(x)}`).join(', ') : '';
+  const its = itemsOf(head), disc = discOf(head), itNote = its.length > 1 ? 'Items: ' + its.map(x => `${x.n} ${itemCalc(x)}`).join(', ') + (disc ? `, Discount${discTag(disc.v, disc.t)} -${fmt(disc.a)}` : '') : '';
   planSheet(null, {
     type: tr ? 'transfer' : head.type === 'income' ? 'income' : 'expense',
     name: tr ? (to ? 'Transfer to ' + accById(to).name : 'Transfer') : (head.item || head.payee || ''),
@@ -3698,7 +3729,7 @@ function openRecord(o = {}) {
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
   if (!ex && o.copy) Object.assign(F, o.copy);
-  { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; }
+  { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; F.disc = (ex ? discOf(ex) : F.disc) || { v: '', t: 'f' }; }
   // A name made from the items ("Milk + 2 more") stays automatic, so it follows later item changes.
   if (F.items && F.type === 'expense' && String(F.item || '').trim() === itemsAutoName(F.items)) F.item = '';
   const copied = !ex && o.copy;
@@ -3727,7 +3758,7 @@ function renderForm() {
       + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? esc(itemsAutoName(F.items)) : 'What did you buy?'}" autocomplete="off"><div class="sug"></div></div></div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + (F.items ? itemsField() : `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
-      + fld(F.items ? 'Total amount (sum of items)' : 'Total amount (auto)', `<input type="text" id="f-total" readonly>`) + itemAddBtn()
+      + fld(F.items ? 'Total amount (after discounts)' : 'Total amount (auto)', `<input type="text" id="f-total" readonly>`) + itemAddBtn()
       + `<div class="fld"><span>Payee <i>*</i></span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" placeholder="Store, person or company" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`)
       + `<div class="fld"><span>Expiry date (optional)</span><div class="row"><input type="date" id="f-exp" value="${esc(F.expiryDate || '')}"><button type="button" class="btn sm" style="flex:none" data-act="expclear">Clear</button></div><small style="display:block;margin-top:5px">You will get a reminder on the Home screen 30 days before.</small></div>`
@@ -3736,7 +3767,7 @@ function renderForm() {
   } else if (t === 'income') {
     h = fld('Deposit to account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
       + `<div class="two">${fld('Source name', `<select id="f-cat">${catOpts('income', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
-      + (F.items ? itemsField() + fld('Amount (sum of items)', `<input type="text" id="f-total" readonly>`) : fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)) + itemAddBtn()
+      + (F.items ? itemsField() + fld('Amount (after discounts)', `<input type="text" id="f-total" readonly>`) : fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)) + itemAddBtn()
       + `<div class="fld"><span>Received from (optional)</span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   } else {
@@ -3758,21 +3789,25 @@ function splitField() {
     <button type="button" class="btn sm" data-act="splitadd" ${F.split.length >= activeAccounts().length ? 'disabled' : ''}>${ic('plus', 18)}Add account</button>
     <div class="splitsum" id="f-splitsum" role="status" aria-live="polite"></div></div>`;
 }
-const formTotal = () => F.items && F.type !== 'transfer' ? r2(F.items.reduce((t, x) => t + itemSub(x), 0)) : F.type === 'expense' ? r2(num(F.qty) * num(F.unit)) : num(F.amount);
+const formTotal = () => F.items && F.type !== 'transfer' ? itemSums(F.items, F.disc).total : F.type === 'expense' ? r2(num(F.qty) * num(F.unit)) : num(F.amount);
 // The item rows of the record form (F.items). Each subtotal is quantity × unit price; the total is
 // the sum of the subtotals and can't be typed.
+const discType = (attrs, v) => `<select ${attrs} aria-label="Discount type"><option value="f">${esc(CUR)}</option><option value="p" ${v === 'p' ? 'selected' : ''}>%</option></select>`;
 function itemsField() {
   const t = F.type === 'income' ? 'income' : 'expense';
   const rows = F.items.map((x, i) => {
     const cats = '<option value="">Same as record</option>' + userCats(t).map(c => `<option value="${esc(c.id)}" ${c.id === x.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
     const subs = x.c ? subOpts(x.c, x.s) : '<option value="">Same as record</option>';
-    return `<div class="irow"><div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
+    return `<div class="irow"><div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}<div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
   }).join('');
-  return `<div class="fld itembox"><span>Items <i>*</i></span><div id="f-items">${rows}</div><div class="isum"><span>${F.items.length} items</span><span>Total <b id="f-itot"></b></span></div></div>`;
+  return `<div class="fld itembox"><span>Items <i>*</i></span><div id="f-items">${rows}</div><div class="isum"><span>${F.items.length} items</span><span>Subtotal <b id="f-igross"></b></span></div><div class="isum off" id="f-ioff" hidden><span>Item discounts</span><b></b></div></div>
+   <div class="fld"><span>Discount on the total (optional)</span><div class="tdisc"><input type="number" id="f-disc" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.disc.v)}">${discType('id="f-disct"', F.disc.t)}<b id="f-discoff"></b></div></div>`;
 }
 const itemAddBtn = () => `<button type="button" class="btn full additem" data-act="itemadd">${ic('plus', 18)}Add item</button>`;
 // Add item: the first time, what is already typed becomes item 1 and an empty item 2 is added.
-const newItem = () => ({ n: '', q: 1, u: '', c: '', s: '' });
+const newItem = () => ({ n: '', q: 1, u: '', d: '', dt: 'f', c: '', s: '' });
+// Shows the discount field of one item row.
+ACT.itemdisc = t => { const x = F.items && F.items[+t.dataset.i]; if (!x) return; x.dOn = true; renderForm(); };
 ACT.itemadd = () => {
   if (!F.items) {
     const first = F.type === 'expense' ? { ...newItem(), n: String(F.item || '').trim(), q: num(F.qty) > 0 ? F.qty : 1, u: num(F.unit) || '' } : { ...newItem(), u: num(F.amount) || '' };
@@ -3784,19 +3819,26 @@ ACT.itemadd = () => {
 // Removing items down to one turns item mode off: that item goes back into the normal fields.
 ACT.itemdel = t => {
   if (!F.items) return;
-  F.items.splice(+t.dataset.i, 1);
+  const [gone] = F.items.splice(+t.dataset.i, 1);
   if (F.items.length < 2) {
+    const had = num(gone && gone.d) > 0 || F.items.some(x => num(x.d) > 0) || num(F.disc.v) > 0;
     const x = F.items[0] || newItem();
-    if (F.type === 'expense') { F.item = String(F.item || '').trim() || x.n; F.qty = num(x.q) > 0 ? x.q : 1; F.unit = x.u; } else F.amount = itemSub(x) || '';
-    F.items = null; toast('Back to a single amount');
+    if (F.type === 'expense') { F.item = String(F.item || '').trim() || x.n; F.qty = num(x.q) > 0 ? x.q : 1; F.unit = x.u; } else F.amount = itemGross(x) || '';
+    F.items = null; F.disc = { v: '', t: 'f' }; toast(had ? 'Back to a single amount. Discounts were removed.' : 'Back to a single amount');
   }
   renderForm();
 };
 // Checks the item rows before saving: each needs a name, a quantity and a price. Returns null if one is missing.
 function cleanItems() {
-  const its = F.items.map(x => ({ n: String(x.n || '').trim(), q: num(x.q), u: num(x.u), a: itemSub(x), c: x.c || '', s: x.c ? (x.s || '') : '' }));
-  const bad = its.findIndex(x => !x.n || !(x.q > 0) || !(x.a > 0));
-  if (bad >= 0) { toast(!its[bad].n ? `Enter a name for item ${bad + 1}` : !(its[bad].q > 0) ? `Enter a quantity for item ${bad + 1}` : `Enter a price for item ${bad + 1}`); return null; }
+  const its = F.items.map(x => ({ n: String(x.n || '').trim(), q: num(x.q), u: num(x.u), a: itemSub(x), d: num(x.d) > 0 ? num(x.d) : '', dt: x.dt === 'p' ? 'p' : 'f', c: x.c || '', s: x.c ? (x.s || '') : '' }));
+  const bad = its.findIndex(x => !x.n || !(x.q > 0) || !(itemGross(x) > 0));
+  if (bad >= 0) { toast(!its[bad].n ? `Enter a name for item ${bad + 1}` : !(its[bad].q > 0) ? `Enter a quantity for item ${bad + 1}` : its[bad].u < 0 ? `Item ${bad + 1} has a negative price. Use the Discount field instead.` : `Enter a price for item ${bad + 1}`); return null; }
+  const neg = F.items.findIndex(x => num(x.d) < 0 || discTooBig(itemGross(x), x.d, x.dt));
+  if (neg >= 0) { toast(num(F.items[neg].d) < 0 ? `Enter the discount for item ${neg + 1} without a minus sign` : `The discount for item ${neg + 1} is more than its price`); return null; }
+  const sums = itemSums(its, F.disc);
+  if (num(F.disc.v) < 0) { toast('Enter the discount without a minus sign'); return null; }
+  if (discTooBig(sums.net, F.disc.v, F.disc.t)) { toast('The discount is more than the total'); return null; }
+  if (!(sums.total > 0)) { toast('The total after discounts must be more than zero'); return null; }
   return its;
 }
 const splitLeft = () => r2(formTotal() - F.split.reduce((t, x) => t + num(x.amount), 0));
@@ -3821,8 +3863,12 @@ function refreshCats() {
 }
 function updTotal() {
   const t = formTotal(), e = g('f-total'); if (e) e.value = t ? fmt(t) : '';
-  const it = g('f-itot'); if (it) it.textContent = fmt(t);
   if (F.items) FL.querySelectorAll('[data-isub]').forEach(b => { const x = F.items[+b.dataset.isub]; if (x) b.textContent = fmt(itemSub(x)); });
+  if (F.items && g('f-items')) {
+    const s = itemSums(F.items, F.disc), minus = n => n ? '-' + fmt(n) : '';
+    FL.querySelectorAll('[data-ioff]').forEach(b => { const x = F.items[+b.dataset.ioff]; if (x) b.textContent = minus(r2(itemGross(x) - itemSub(x))); });
+    g('f-igross').textContent = fmt(s.gross); g('f-ioff').hidden = !s.itemOff; $('#f-ioff b', FL).textContent = minus(s.itemOff); g('f-discoff').textContent = minus(s.off);
+  }
   const nm = g('f-item'); if (nm && F.items) nm.placeholder = itemsAutoName(F.items);
   $('#rnum', FL).textContent = t ? nf(t) : '0';
   updSplit();
@@ -3852,6 +3898,8 @@ function bindForm() {
     rows.addEventListener('input', read); rows.addEventListener('change', read);
     rows.querySelectorAll('select').forEach(el => { el.style.borderLeft = '6px solid ' + accColor(el.value); });
   }
+  const ds = g('f-disc'), dt = g('f-disct');
+  if (ds) { ds.addEventListener('input', () => { F.disc.v = ds.value; updTotal(); }); dt.addEventListener('change', () => { F.disc.t = dt.value; updTotal(); }); }
   const ib = g('f-items');
   if (ib) {
     const readItem = e => {
@@ -3906,7 +3954,7 @@ ACT.rsave = () => {
   let rec = { id: F.id || uid(), date: F.date || today(), type: t, accountId: F.accountId, toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unitAmount: 0, amount: 0, payee: (F.payee || '').trim(), note: (F.note || '').trim(), image: F.image || '', plannedId: F.plannedId || '', debtId: F.debtId || '', createdAt: F.createdAt || new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   let its = null;
   if (t !== 'transfer' && F.items) { its = cleanItems(); if (!its) return false; }
-  const itTotal = its ? r2(its.reduce((a, x) => a + x.a, 0)) : 0;
+  const itTotal = its ? itemSums(its, F.disc).total : 0;
   if (t === 'expense') {
     if (!its && !F.item.trim()) return bad('Enter the item name');
     if (!F.categoryId) return bad('Select a category');
@@ -3944,7 +3992,7 @@ ACT.rsave = () => {
     splitParts(wasSplit.group).forEach(r => del('Records', r.id));
     moveReceipt(F.id, rec.id);
   }
-  writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its);
+  writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its, F.disc);
   up('Records', rec); closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
 };
 // Saves a split payment as one record per account. The amounts must add up to the exact total.
@@ -3965,7 +4013,7 @@ function saveSplit(rec, its) {
     ...(i ? { image: '', expiryDate: '', expiryStatus: '', remindOn: '' } : {}) }));
   before.filter(r => !ids.includes(r.id)).forEach(r => del('Records', r.id));
   if (F.edit && !info) moveReceipt(F.id, ids[0]);
-  writeItems(F.edit ? itemsKey({ id: F.id }) : null, ITEMS_PREFIX + 'sp_' + group, its);
+  writeItems(F.edit ? itemsKey({ id: F.id }) : null, ITEMS_PREFIX + 'sp_' + group, its, F.disc);
   closeLayer(FL); toast(F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`); render();
 }
 
@@ -3998,11 +4046,11 @@ function adjustDebtPaid(r, delta) {
 // The item list in a record's details. An item's category shows only when it differs from the record's.
 function itemsBlock(r, its) {
   if (its.length < 2) return '';
-  const tot = r2(its.reduce((t, x) => t + x.a, 0));
+  const disc = discOf(r), s = itemSums(its, disc), line = (k, n, off) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : ''}${fmt(n)}</b></div>`;
   return `<div class="itemlist"><b>Items · ${its.length}</b>${its.map(x => {
     const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId);
-    return `<div class="itl"><div>${esc(x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b></span></div>`;
-  }).join('')}<div class="itl tot"><span>Total</span><b>${fmt(tot)}</b></div></div>`;
+    return `<div class="itl"><div>${esc(x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
+  }).join('')}${s.itemOff || s.off ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${line('Total', s.total)}</div>`;
 }
 function recDetail(id) {
   const found = DB.records.find(x => x.id === id); if (!found) return;
@@ -4387,7 +4435,7 @@ ACT.tplopen = () => {
 ACT.tplpick = t => { applyTemplate(t.dataset.id); closeLayer(t.closest('.layer')); };
 function applyTemplate(id) {
   const t = DB.templates.find(x => x.id === id); if (!t || !F) return;
-  F.type = t.type; F.items = null;
+  F.type = t.type; F.items = null; F.disc = { v: '', t: 'f' };
   if (t.accountId && accById(t.accountId) && !accById(t.accountId).archived) F.accountId = t.accountId;
   F.categoryId = t.categoryId && catById(t.categoryId) ? t.categoryId : ''; F.subCategoryId = F.categoryId && t.subCategoryId && subById(t.subCategoryId) ? t.subCategoryId : '';
   F.note = t.note || ''; F.payee = t.payee || '';
