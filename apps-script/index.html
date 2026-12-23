@@ -771,9 +771,15 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .idisc b,.tdisc b{text-align:right;color:var(--green);overflow-wrap:anywhere}
 .irow .iopts{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin-bottom:6px}
 .irow .iadd{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:4px 6px;font-size:calc(13px*var(--fz,1));cursor:pointer}
-.irow .ithumb{width:48px;height:48px;border-radius:10px;overflow:hidden;background:var(--line);padding:0;flex:none}
-.irow .ithumb img{width:100%;height:100%;object-fit:cover;display:block}
-.itl .iclip{display:inline-grid;place-items:center;width:40px;height:40px;margin:-10px 0 -10px 2px;vertical-align:middle;color:var(--blue);border-radius:50%}
+.iclip{position:relative;display:inline-grid;place-items:center;width:44px;height:44px;color:var(--blue);border-radius:50%;flex:none}.itl .iclip{margin:-12px 0 -12px 2px;vertical-align:middle}
+.pcnt{position:absolute;right:1px;top:1px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#1d4ed8;color:#fff;font:600 11px/18px inherit;font-family:inherit;text-align:center;text-shadow:none}
+.dot.sq{position:relative}.dot.sq .pcnt{right:0;top:auto;bottom:0;border-radius:7px 0 0 0;pointer-events:none}.rimg{position:relative}.rimg .pcnt{right:8px;top:8px;height:22px;line-height:22px;min-width:22px;border-radius:11px;font-size:12.5px}
+.pics{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px}.ptile{position:relative;width:84px;text-align:center}.pth{display:grid;place-items:center;width:84px;height:84px;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card2);color:var(--mut);font-size:12px}.pth img{width:100%;height:100%;object-fit:cover;display:block}
+.pdel{position:absolute;top:0;right:0;width:36px;height:36px;padding:0;display:grid;place-items:center;color:#fff}.pdel span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#000b}.prep{display:grid;place-items:center;min-height:36px;color:var(--blue);font-size:calc(13.5px*var(--fz,1));cursor:pointer}
+.iopts [data-ipics]{flex:1 1 100%}
+.pstrip{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}.pstrip button{padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;width:84px;height:84px;background:var(--card2)}.pstrip img{width:100%;height:100%;object-fit:cover;display:block}.pstrip.one button{width:auto;height:auto;max-width:100%}.pstrip.one img{width:auto;height:auto;max-width:100%;max-height:200px;min-width:84px;min-height:84px;object-fit:contain}
+.fold-card{position:relative}.fold-clip{position:absolute;top:12px;right:44px}.has-clip .fold-hd .mid{margin-right:40px}.fold-bd .pstrip{margin:12px 0 0}
+.gal-img{display:grid;place-items:center;max-width:100%;max-height:100%;min-height:120px;min-width:120px;color:#fff}.viewer.gal img{user-select:none;-webkit-user-drag:none}.gal button{position:absolute;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#000a;color:#fff;border:1px solid #fff5}.gal .gprev{left:10px;top:calc(50% - 24px)}.gal .gnext{right:10px;top:calc(50% - 24px)}.gal .gnext svg{transform:rotate(-90deg)}.gal .gprev svg{transform:rotate(90deg)}.gal .gclose{right:10px;top:calc(10px + env(safe-area-inset-top,0px))}.gal .gcount{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));background:#000a;color:#fff;border-radius:14px;padding:4px 14px;font-size:14px}
 .tdisc{display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr);gap:8px;align-items:center}
 .itl .off{color:var(--green)}
 .additem{border-style:dashed;margin:-2px 0 14px}
@@ -1049,7 +1055,8 @@ const deviceStore = (() => {
   return {
     get: key => run('readonly', store => store.get(key)).catch(() => undefined),
     set: (key, value) => run('readwrite', store => store.put(value, key)).then(() => true, () => false),
-    del: key => run('readwrite', store => store.delete(key)).catch(() => { })
+    del: key => run('readwrite', store => store.delete(key)).catch(() => { }),
+    keys: () => run('readonly', store => store.getAllKeys()).catch(() => [])
   };
 })();
 const tabStorage = {
@@ -1156,14 +1163,86 @@ function persistSoon() {
   }, 60);
 }
 function persistQueue() {
-  if (queueDirty) queueDirty = !measureLocal('Device · save pending changes', () => LS.set(cacheKey('queue'), QUEUE));
+  if (queueDirty) queueDirty = !measureLocal('Device · save pending changes', saveQueue);
+}
+// Pictures waiting to upload are too large for localStorage (about 5 MB in all), so a signed-in ledger keeps
+// each one in IndexedDB and the saved queue holds "pend:<event>" in its place. A picture stays inside the
+// saved queue until IndexedDB confirms it, and is deleted there only after a queue without it was saved.
+const PEND = 'pend:', pendSaved = new Map(), pendBusy = new Set();   // event -> key; events being written
+const isDataPic = op => typeof op.row?.image === 'string' && op.row.image.startsWith('data:');
+const isPendPic = op => typeof op.row?.image === 'string' && op.row.image.startsWith(PEND);
+function saveQueue() {
+  if (!managedSession) return LS.set(cacheKey('queue'), QUEUE);
+  const account = managedSession.accountId, prefix = cacheKey(PEND);
+  QUEUE.forEach(op => {
+    if (!op.event || !isDataPic(op) || pendSaved.has(op.event) || pendBusy.has(op.event)) return;
+    pendBusy.add(op.event);
+    deviceStore.set(prefix + op.event, { at: Date.now(), image: op.row.image }).then(ok => {
+      pendBusy.delete(op.event);
+      if (!ok) return;
+      pendSaved.set(op.event, prefix + op.event);
+      if (managedSession?.accountId === account && !pendBusy.size) { queueDirty = true; persistQueue(); }
+    });
+  });
+  const saved = LS.set(cacheKey('queue'), QUEUE.map(op => isDataPic(op) && pendSaved.has(op.event) ? { ...op, row: { ...op.row, image: PEND + op.event } } : op));
+  if (saved) {
+    const live = new Set(QUEUE.map(op => op.event));
+    pendSaved.forEach((key, event) => { if (key.startsWith(prefix) && !live.has(event)) { pendSaved.delete(event); deviceStore.del(key); } });
+  }
+  return saved;
+}
+// Puts waiting pictures back into the queue after a launch. Syncing waits for this.
+let pendLoading = false;
+async function loadPendingPictures() {
+  if (!managedSession || pendLoading || !QUEUE.some(isPendPic)) return;
+  const account = managedSession.accountId, prefix = cacheKey(PEND);
+  pendLoading = true;
+  let lost = 0;
+  try {
+    for (let op; managedSession?.accountId === account && (op = QUEUE.find(isPendPic));) {
+      const event = op.row.image.slice(PEND.length), kept = await deviceStore.get(prefix + event);
+      // The ledger shows the same row object, so the picture appears there too.
+      if (kept?.image) { op.row.image = kept.image; pendSaved.set(event, prefix + event); }
+      else { op.row.image = ''; lost++; }
+    }
+  } finally { pendLoading = false; }
+  if (managedSession?.accountId !== account) return loadPendingPictures();
+  ver++; render();
+  if (lost) toast(lost === 1 ? 'A picture waiting to upload was cleared from this device. Please add it again.' : lost + ' pictures waiting to upload were cleared from this device. Please add them again.');
+  sync();
+  // Pictures left behind by a closed page, older than a day.
+  const wanted = new Set(QUEUE.map(op => prefix + op.event));
+  for (const key of await deviceStore.keys()) {
+    if (typeof key !== 'string' || !key.startsWith(prefix) || wanted.has(key)) continue;
+    const old = await deviceStore.get(key);
+    if (old && Date.now() - old.at > 864e5 && !pendSaved.has(key.slice(prefix.length))) deviceStore.del(key);
+  }
+}
+// One request carries at most this many new pictures, so it never runs into the time limit. The rest follow.
+const SYNC_PICS = 6, SYNC_PIC_CHARS = 8e6;
+function takeOps(list) {
+  let n = 0, chars = 0;
+  return list.filter(op => {
+    if (isPendPic(op)) return false;
+    if (!isDataPic(op)) return true;
+    n++; chars += op.row.image.length;
+    return n === 1 || (n <= SYNC_PICS && chars <= SYNC_PIC_CHARS);
+  });
+}
+// A picture that was just uploaded stays on this device, so it also opens offline.
+function keepUploaded(sent) {
+  if (!managedSession) return;
+  sent.filter(isDataPic).forEach(op => {
+    const row = (DB[TABLES[op.sheet]] || []).find(x => x.id === op.row.id);
+    if (row?.image?.startsWith('managed:')) cachedPicture(row.image, async () => (await fetch(op.row.image)).blob()).catch(() => { });
+  });
 }
 function persistNow() {
   clearTimeout(persistT);
   if (dbDirty && managedMode) { dbDirty = false; saveManagedLedger(); }
   if (dbDirty) dbDirty = !measureLocal('Device · save records cache', () => LS.set(cacheKey('db'), DB));
-  if (queueDirty) queueDirty = !measureLocal('Device · save pending changes', () => LS.set(cacheKey('queue'), QUEUE));
-  if ((dbDirty || queueDirty) && !persistNow.warned) { persistNow.warned = true; setTimeout(() => toast('This device is out of storage space. Connect your Google Sheet so pictures are saved there.'), 300); }
+  if (queueDirty) queueDirty = !measureLocal('Device · save pending changes', saveQueue);
+  if ((dbDirty || queueDirty) && !pendBusy.size && !persistNow.warned) { persistNow.warned = true; setTimeout(() => toast('This device is out of storage space. Connect your Google Sheet so pictures are saved there.'), 300); }
 }
 window.addEventListener('pagehide', persistNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) persistNow(); });
@@ -1622,6 +1701,7 @@ async function sync(manual, block) {
     return;
   }
   if (connecting) return;
+  if (pendLoading) return;   // it syncs as soon as the waiting pictures are back
   if (legacyDecisionPending) {
     if (manual && googleConfig) showLegacyMigration();
     return;
@@ -1645,7 +1725,7 @@ async function sync(manual, block) {
     return;
   }
   const lock = !!(block || manual);
-  const started = performance.now(), sent = QUEUE.slice(), attempted = new Set(sent);
+  const started = performance.now(), sent = takeOps(QUEUE), attempted = new Set(sent);
   let status = 'failed';
   lastSyncStart = Date.now();
   syncing = true; setSync('syncing');
@@ -1661,9 +1741,11 @@ async function sync(manual, block) {
         throw new Error('The Sheet returned an incomplete snapshot. Your local records are still available.');
       }
       measureLocal('Browser · merge Sheet data', () => applyServer(data));
+      keepUploaded(sent);
     }
     seedIfNeeded(); ensureColors(); processPlanned(); excludeTransfers();
-    const added = QUEUE.filter(op => !attempted.has(op));
+    // Pictures left for the next request wait; everything else added meanwhile goes now.
+    const added = QUEUE.filter(op => !attempted.has(op) && !isDataPic(op) && !isPendPic(op));
     added.forEach(op => attempted.add(op));
     await flush(added);
     status = SYNC.warn || QUEUE.length ? 'partial' : 'ok';
@@ -1685,7 +1767,8 @@ async function sync(manual, block) {
     logPerformance('Sync · total', performance.now() - started, status);
   }
   if ((!managedMode || managedSession) && (!driveProfile || ledgerStore)) renderAfterSync();
-  bgSyncDone(status === 'partial' ? 'ok' : status);
+  // The background page stays open while more pictures are waiting to go.
+  if (status !== 'partial' || !QUEUE.some(op => !attempted.has(op))) bgSyncDone(status === 'partial' ? 'ok' : status);
   if (repeatManualSync) {
     repeatManualSync = false;
     sync(true);
@@ -1804,6 +1887,39 @@ function confirmDlg(msg, okLabel, onOk, danger = true) {
   $('#cfok', d).onclick = () => { closeLayer(d); onOk(); };
 }
 ACT.lclose = t => closeLayer(t.closest('.layer'));
+// The picture viewer. Several pictures get next and previous buttons, a counter, swipe and arrow keys.
+function openGallery(srcs, i = 0) {
+  const n = srcs.length; if (!n) return;
+  const d = openLayer(`<div class="gal-img"></div><button type="button" class="gclose" aria-label="Close">${ic('close', 24)}</button>${n > 1 ? `<button type="button" class="gprev" aria-label="Previous image">${ic('down', 28)}</button><button type="button" class="gnext" aria-label="Next image">${ic('down', 28)}</button><div class="gcount" role="status"></div>` : ''}`, 'viewer gal');
+  const show = k => {
+    i = (k + n) % n;
+    $('.gal-img', d).innerHTML = `<img src="${esc(thumb(srcs[i], 2000))}" alt="${n > 1 ? `Image ${i + 1} of ${n}` : 'Image'}" draggable="false">`;
+    if (n > 1) $('.gcount', d).textContent = `${i + 1} of ${n}`;
+  };
+  let x0 = null, y0 = 0, swiped = false;
+  if (n > 1) {
+    d.addEventListener('touchstart', e => { swiped = false; x0 = e.touches.length === 1 ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, { passive: true });
+    d.addEventListener('touchend', e => {
+      if (x0 === null || e.touches.length) return;
+      const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) { swiped = true; show(i + (dx < 0 ? 1 : -1)); }
+    }, { passive: true });
+    const key = e => {
+      if (!d.isConnected || d.inert) return document.removeEventListener('keydown', key);
+      if (LAYERS.at(-1) !== d) return;
+      if (e.key === 'ArrowRight') show(i + 1); else if (e.key === 'ArrowLeft') show(i - 1);
+    };
+    document.addEventListener('keydown', key);
+  }
+  d.onclick = e => {
+    if (e.target.closest('.gprev')) return show(i - 1);
+    if (e.target.closest('.gnext')) return show(i + 1);
+    if (swiped) { swiped = false; return; }
+    closeLayer(d);
+  };
+  show(i);
+}
+ACT.picview = t => openGallery(picsOf(t.dataset.ref), +t.dataset.i || 0);
 ACT.imgview = t => { const d = openLayer(`<img src="${esc(t.dataset.src)}" alt="">`, 'viewer'); d.onclick = () => closeLayer(d); };
 
 function periodRange(p) {
@@ -2009,16 +2125,110 @@ const cardPayParts = group => ['x', 'c'].map(k => DB.records.find(r => r.id === 
 // An item's discount is d (value) and dt ('f' amount or 'p' percent); a is then the subtotal after it.
 // A discount on the whole record is one more entry, { n: 'Discount', a: minus the amount, o: 'f' or 'p',
 // v: value }, which itemsOf leaves out and discOf reads. All a values always add up to the record total.
-// An item's photo is a row of its own in Receipts, id "ipic_<id>", and the item keeps that id in p. So photos
-// upload, sync and cache like receipt pictures. The Receipts tab leaves these rows out (isItemPic).
+// An item's photos are rows of their own in Receipts, id "ipic_<id>". The item keeps the first id in p and any
+// others in ps (an array). See "Attached pictures" below. The Receipts tab leaves these rows out (isItemPic).
 // It is a Settings row, so the Records sheet needs no new column. The key is the record id, or "sp_<group>" for a split
 // payment. The record keeps the total. An item with no category uses the record's category and
 // sub category. Stats count each item under its own category (expandItems).
 const ITEMS_PREFIX = 'items:';
 const itemsKey = r => { const i = splitInfo(r); return ITEMS_PREFIX + (i ? 'sp_' + i.group : r.id); };
 const isItemPic = x => String(x.id).startsWith('ipic_');
-// An item's photo. In the form, pic holds a photo picked or removed ('') but not saved yet.
-const itemPic = x => x.pic !== undefined ? x.pic : (x.p && (DB.receipts.find(y => y.id === x.p) || {}).image) || '';
+/* Attached pictures. Every picture field takes several. Each picture is a Receipts row "ipic_<id>", so it uploads to
+ * the person's Drive folder, syncs and is cached like a receipt. What it belongs to lists the ids:
+ *  - notes, reminders and birthdays: pics [id, …] in their own Settings JSON
+ *  - line items: p (the first) and ps (the others) in the "items:" row
+ *  - records, card payments and receipts: their first picture stays in the image column, as before, and the
+ *    others are listed in a Settings row "pics:<key>" (record id, sp_<group>, cp_<group> or receipt id).
+ * A list in memory holds { id, src }; a new picture has no id yet. src is '' when its row hasn't synced here. */
+const PICS_PREFIX = 'pics:', PIC_MAX = 10;
+const picsKey = r => { const c = cardPayInfo(r), i = splitInfo(r); return PICS_PREFIX + (c ? 'cp_' + c.group : i ? 'sp_' + i.group : r.id); };
+const cleanIds = a => Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.startsWith('ipic_')) : [];
+function picIds(key) { try { return cleanIds(JSON.parse((DB.settings || {})[key] || '[]')); } catch (e) { return []; } }
+const picList = ids => cleanIds(ids).map(id => ({ id, src: (DB.receipts.find(y => y.id === id) || {}).image || '' }));
+const picSrcs = list => list.map(p => p.src).filter(Boolean);
+const itemPics = x => x.P ? x.P.list : x.pics || picList([x.p, ...(x.ps || [])]);
+const withMain = (image, key) => [...(image ? [{ src: image }] : []), ...picList(picIds(key))];
+function recPics(r) {
+  const cp = cardPayInfo(r), main = cp ? DB.records.find(x => x.id === `cp_${cp.group}_x`) : splitInfo(r) ? splitPartsOf(r)[0] : r;
+  return withMain(main?.image, picsKey(r));
+}
+// The pictures behind a data-ref: "set|<settings key>", "rec|<id>", "rcp|<id>" or "itm|<record id>|<item number>".
+function picsOf(ref) {
+  const [kind, id, n] = String(ref).split('|');
+  if (kind === 'set') { try { return picSrcs(picList(JSON.parse(DB.settings[id]).pics)); } catch (e) { return []; } }
+  if (kind === 'rcp') { const r = DB.receipts.find(x => x.id === id); return r ? picSrcs(withMain(r.image, PICS_PREFIX + id)) : []; }
+  const r = DB.records.find(x => x.id === id); if (!r) return [];
+  if (kind === 'rec') return picSrcs(recPics(r));
+  const x = itemsOf(r)[+n]; return x ? picSrcs(itemPics(x)) : [];
+}
+// Saves the new pictures of a list and returns every id in order.
+const keepPics = (list, title) => list.map(p => {
+  if (p.id) return p.id;
+  const id = 'ipic_' + uid();
+  up('Receipts', { id, title: title || 'Image', date: today(), amount: 0, note: '', image: p.src, recordId: '', createdAt: new Date().toISOString() });
+  return id;
+});
+const dropPicRows = ids => new Set(ids).forEach(id => { if (DB.receipts.some(x => x.id === id)) del('Receipts', id); });
+// Saves a list for a note, reminder or birthday: returns its ids and deletes the rows of pictures taken out.
+function savePics(before, list, title) {
+  const ids = keepPics(list, title);
+  dropPicRows(cleanIds(before).filter(id => !ids.includes(id)));
+  return ids;
+}
+// Saves a list for a record, card payment or receipt. Returns the picture for its image column.
+function writePics(oldKey, newKey, list, title) {
+  const before = [oldKey, newKey].filter(Boolean).flatMap(picIds), k = list.findIndex(p => p.src), has = key => Object.prototype.hasOwnProperty.call(DB.settings || {}, key);
+  const ids = savePics(before, list.filter((_, i) => i !== k), title), json = JSON.stringify(ids);
+  if (newKey && ids.length) { if (DB.settings[newKey] !== json) setSetting(newKey, json); }
+  else if (newKey && has(newKey)) del('Settings', newKey);
+  if (oldKey && oldKey !== newKey && has(oldKey)) del('Settings', oldKey);
+  return k < 0 ? '' : list[k].src;
+}
+const dropPics = key => writePics(key, null, []);
+const picCount = n => n > 1 ? `<span class="pcnt">${n}</span>` : '';
+const clipBtn = (ref, n, name, cls = '') => n ? `<button type="button" class="iclip ${cls}" data-act="picview" data-ref="${esc(ref)}" aria-label="View ${n > 1 ? n + ' images' : 'the image'} of ${esc(name)}">${ic('clip', 22)}${picCount(n)}</button>` : '';
+// Small pictures in a full view. from leaves out the first ones when they already show larger above.
+const picStrip = (ref, srcs, from = 0) => srcs.length > from ? `<div class="pstrip${srcs.length === 1 ? ' one' : ''}">${srcs.slice(from).map((s, i) => `<button type="button" data-act="picview" data-ref="${esc(ref)}" data-i="${i + from}" aria-label="View image ${i + from + 1} of ${srcs.length}"><img loading="lazy" src="${esc(thumb(s, srcs.length === 1 ? 1000 : 400))}" alt=""></button>`).join('')}</div>` : '';
+// The picture field of a form: a tile per picture with remove and Replace, and a button that adds more.
+// P is the form's state { list, busy }; it outlives redraws of the form.
+const newPics = (list = []) => ({ list, busy: 0, el: null, o: {} });
+function picBox(el, P, o = {}) {
+  P.el = el; P.o = { max: 1600, q: 0.8, label: 'Add images', ...o };
+  el.onclick = e => {
+    const v = e.target.closest('[data-pv]'), x = e.target.closest('[data-px]');
+    if (v) { const p = P.list[+v.dataset.pv]; openGallery(picSrcs(P.list), P.list.filter(y => y.src).indexOf(p)); }
+    else if (x) { P.list.splice(+x.dataset.px, 1); drawPics(P); }
+  };
+  el.onchange = e => { const f = e.target.files; if (f?.length) addPics(P, f, e.target.dataset.pr === undefined ? null : P.list[+e.target.dataset.pr]); };
+  drawPics(P);
+}
+function drawPics(P) {
+  const total = P.list.filter(p => p.src).length, left = PIC_MAX - total - P.busy; let k = 0;
+  const tiles = P.list.map((p, i) => p.src ? `<div class="ptile"><button type="button" class="pth" data-pv="${i}" aria-label="View image ${++k} of ${total}"><img src="${esc(thumb(p.src, 400))}" alt=""></button><button type="button" class="pdel" data-px="${i}" aria-label="Remove image ${k}"><span>${ic('close', 18)}</span></button><label class="prep">Replace<input type="file" data-pr="${i}" accept="image\x2f*" aria-label="Replace image ${k}" hidden></label></div>` : '').join('')
+    + '<div class="ptile"><span class="pth" role="status">Loading…</span></div>'.repeat(P.busy);
+  const input = '<input type="file" accept="image\x2f*" multiple hidden>', text = total ? 'Add more' : P.o.label;
+  P.el.innerHTML = (tiles ? `<div class="pics">${tiles}</div>` : '') + (left > 0
+    ? P.o.link ? `<label class="link iadd">${ic('clip', 18)}${text}${input}</label>` : `<label class="filebtn">${ic('camera', 24)}${text}${input}</label>`
+    : `<small>This holds up to ${PIC_MAX} images.</small>`);
+}
+// Shrinks the picked files one at a time (large camera photos use a lot of memory) and adds them, or replaces one.
+async function addPics(P, files, old) {
+  files = [...files];
+  const room = old ? 1 : PIC_MAX - P.list.filter(p => p.src).length - P.busy, extra = files.length - room;
+  if (extra > 0) { files = files.slice(0, Math.max(0, room)); if (!old) toast(`Up to ${PIC_MAX} images fit here. ${extra} ${extra === 1 ? 'was' : 'were'} left out.`); }
+  P.busy += files.length; drawPics(P);
+  let bad = 0;
+  for (const file of files) {
+    try {
+      const src = await compressImage(file, P.o.max, P.o.q), i = old ? P.list.indexOf(old) : -1;
+      if (i >= 0) P.list[i] = { src }; else P.list.push({ src });
+    } catch (e) { bad++; }
+    P.busy--; drawPics(P);
+  }
+  if (bad) toast(bad === 1 ? 'Could not read that image' : `Could not read ${bad} of the images`);
+}
+// Saving waits until every picked picture is ready.
+const picsBusy = P => { if (P.busy) toast('An image is still loading. Try again in a moment.'); return P.busy > 0; };
 function itemsOf(r) {
   if (!r || (r.type !== 'expense' && r.type !== 'income') || cardPayInfo(r)) return [];
   const v = (DB.settings || {})[itemsKey(r)]; if (!v) return [];
@@ -2026,7 +2236,7 @@ function itemsOf(r) {
     const a = JSON.parse(v);
     return Array.isArray(a) ? a.filter(x => x && typeof x === 'object' && !x.o).map(x => {
       const a = r2(num(x.a)), q = num(x.q) > 0 ? num(x.q) : 1, d = num(x.d) > 0 ? num(x.d) : '';
-      return { n: String(x.n ?? ''), a, q, u: q === 1 && !d ? a : num(x.u) > 0 ? num(x.u) : a / q, d, dt: x.dt === 'p' ? 'p' : 'f', c: String(x.c || ''), s: String(x.s || ''), p: String(x.p || '') };
+      return { n: String(x.n ?? ''), a, q, u: q === 1 && !d ? a : num(x.u) > 0 ? num(x.u) : a / q, d, dt: x.dt === 'p' ? 'p' : 'f', c: String(x.c || ''), s: String(x.s || ''), p: String(x.p || ''), ps: cleanIds(x.ps) };
     }) : [];
   } catch (e) { return []; }
 }
@@ -2065,24 +2275,19 @@ function itemCat(r, x) {
 // oldKey when the record's key changed or it has no items any more. New photos are saved, and the photo
 // rows of items or photos that are gone are deleted.
 function itemPicIds(key) {
-  try { return JSON.parse((DB.settings || {})[key] || '[]').map(x => x && x.p).filter(Boolean); } catch (e) { return []; }
+  try { return JSON.parse((DB.settings || {})[key] || '[]').flatMap(x => x ? [x.p, ...cleanIds(x.ps)] : []).filter(Boolean); } catch (e) { return []; }
 }
 function writeItems(oldKey, newKey, items, disc) {
   const keep = !!newKey && !!items && items.length > 1, before = new Set([oldKey, newKey].filter(Boolean).flatMap(itemPicIds));
   if (keep) {
-    const picId = x => {
-      if (x.pic === undefined) return x.p || '';
-      if (!x.pic) return '';
-      const id = x.p || 'ipic_' + uid(), old = DB.receipts.find(y => y.id === id);
-      up('Receipts', { id, title: x.n, date: old ? old.date : today(), amount: 0, note: '', image: x.pic, recordId: '', createdAt: old ? old.createdAt : new Date().toISOString() });
-      return id;
-    };
-    const rows = items.map(x => { const p = picId(x); before.delete(p); return { n: x.n, a: x.a, ...(num(x.q) > 0 && (num(x.q) !== 1 || num(x.d) > 0) ? { q: num(x.q), u: num(x.u) } : {}), ...(num(x.d) > 0 ? { d: num(x.d), dt: x.dt === 'p' ? 'p' : 'f' } : {}), c: x.c || '', s: x.c ? (x.s || '') : '', ...(p ? { p } : {}) }; });
+    // pics is the list from the form; without it the photos stay as they are.
+    const itemIds = x => x.pics ? keepPics(x.pics, x.n) : [x.p, ...(x.ps || [])].filter(Boolean);
+    const rows = items.map(x => { const [p, ...ps] = itemIds(x); [p, ...ps].forEach(id => before.delete(id)); return { n: x.n, a: x.a, ...(num(x.q) > 0 && (num(x.q) !== 1 || num(x.d) > 0) ? { q: num(x.q), u: num(x.u) } : {}), ...(num(x.d) > 0 ? { d: num(x.d), dt: x.dt === 'p' ? 'p' : 'f' } : {}), c: x.c || '', s: x.c ? (x.s || '') : '', ...(p ? { p } : {}), ...(ps.length ? { ps } : {}) }; });
     if (disc && num(disc.v) > 0) rows.push({ n: 'Discount', a: -itemSums(items, disc).off, o: disc.t === 'p' ? 'p' : 'f', v: num(disc.v) });
     setSetting(newKey, JSON.stringify(rows));
   }
   if (oldKey && (!keep || oldKey !== newKey) && DB.settings && Object.prototype.hasOwnProperty.call(DB.settings, oldKey)) del('Settings', oldKey);
-  before.forEach(id => { if (DB.receipts.some(x => x.id === id)) del('Receipts', id); });
+  dropPicRows(before);
 }
 const dropItems = r => writeItems(itemsKey(r), null, null);
 // For stats: a record with items becomes one entry per item, under the item's category. A split
@@ -2132,7 +2337,7 @@ function recRow(r) {
     if (r._splitAccounts) bg = `conic-gradient(${r._splitAccounts.map((id, i, a) => `${accColor(id)} ${i / a.length * 360}deg ${(i + 1) / a.length * 360}deg`).join(', ')})`;
     cls = r.type === 'income' ? 'inc' : 'exp'; sign = r.type === 'income' ? '+' : '-';
   }
-  const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="imgview" data-src="${esc(r.image)}" alt=""></div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
+  const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="picview" data-ref="rec|${esc(r.id)}" alt="">${picCount(1 + picIds(picsKey(r)).length)}</div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
   const nIt = itemsOf(r).length, badge = (nIt > 1 ? `<span class="report-badge split-badge">${nIt} items</span>` : '') + (cardPayInfo(r) ? '<span class="report-badge split-badge">Card payment</span>' : '') + (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
     + (excludedFromReport(r) && r.type !== 'transfer' && r.type !== 'adjust' ? '<span class="report-badge">Excluded from report</span>' : '');
   return `<div class="item coded${RSEL.on && RSEL.ids.has(r.id) ? ' sel' : ''}" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${esc(title)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div></div>`;
@@ -2897,7 +3102,7 @@ ACT.rseldel = () => {
   const n = units.length, sp = units.filter(u => u.kind === 'split').length, cp = units.filter(u => u.kind === 'cp').length, dp = units.filter(u => u.kind !== 'cp' && u.recs.some(isDebtPayment)).length;
   const extra = [sp ? `${sp} split payment${sp > 1 ? 's' : ''} (every part)` : '', cp ? `${cp} card payment${cp > 1 ? 's' : ''} (both linked records)` : '', dp ? `${dp} debt payment${dp > 1 ? 's' : ''}, which go back onto their debts` : ''].filter(Boolean);
   confirmDlg(`Delete <b>${n}</b> record${n > 1 ? 's' : ''}?${extra.length ? ' This includes ' + extra.join(', ') + '.' : ''} Account balances will update.`, 'Delete', () => {
-    batchOps(() => units.forEach(u => { if (u.kind !== 'cp') dropItems(u.head); u.recs.forEach(x => { if (u.kind !== 'cp') adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); }); }));
+    batchOps(() => units.forEach(u => { if (u.kind !== 'cp') dropItems(u.head); dropPics(picsKey(u.recs[0])); u.recs.forEach(x => { if (u.kind !== 'cp') adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); }); }));
     recSelExit(false); render(); toast(`Deleted ${n} record${n > 1 ? 's' : ''}`);
   });
 };
@@ -3112,12 +3317,13 @@ function vReminders() {
   const card = ({ r, next, pend }) => {
     const due = pend || (next ? next.due : r.due), d = daysBetween(today(), due), mail = r.channel === 'email';
     const when = d === 0 ? 'today' : d > 0 ? 'in ' + daysText(d) : daysText(-d) + ' ago';
+    const pics = picSrcs(picList(r.pics));
     const summary = pend ? `<span class="neg">Due ${d === 0 ? 'today' : esc(fmtDS(pend)) + ' · ' + when}</span>` : next ? 'Next alert ' + esc(fmtWhen(next.when)) : 'Finished';
     return foldCard(REM_PREFIX + r.id, `<div class="dot" style="background:${pend ? 'var(--red, #e11d48)' : mail ? 'var(--orange)' : 'var(--blue2)'}">${ic('remind', 22)}</div>`, esc(r.title), summary, `
      <div class="item" style="border:0;padding:0 0 10px"><div class="mid"><small>${esc(remRepeatLabel(r))} · ${esc(remTimingLabel(r))}</small></div>${pend ? '<span class="tag red" style="flex:none">Due</span>' : ''}<span class="tag ${mail ? 'or' : ''}" style="flex:none">${mail ? 'Email' : 'App'}</span></div>
      <div class="row" style="margin:2px 0 12px"><div><small>${pend ? 'Due' : next ? 'Next due' : 'Last due'}</small><br><b>${fmtD(due)}</b> ${pend || next ? `<small>· ${when}</small>` : ''}</div><div style="text-align:right;flex:none"><small>Next alert</small><br>${next ? esc(fmtWhen(next.when)) : 'Finished'}</div></div>
-     ${r.note ? `<small style="display:block;margin:-4px 0 12px">${nl2br(r.note)}</small>` : ''}
-     <div class="row">${pend || next ? `<button class="btn sm ${pend ? 'pri' : ''}" data-act="remdone" data-id="${esc(r.id)}">${ic('check', 18)}Mark as done</button>` : ''}<button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, pend ? 'rem-card due' : next ? 'rem-card' : 'rem-card done');
+     ${r.note ? `<small style="display:block;margin:-4px 0 12px">${nl2br(r.note)}</small>` : ''}${pics.length ? `<div style="margin-bottom:12px">${picStrip('set|' + REM_PREFIX + r.id, pics)}</div>` : ''}
+     <div class="row">${pend || next ? `<button class="btn sm ${pend ? 'pri' : ''}" data-act="remdone" data-id="${esc(r.id)}">${ic('check', 18)}Mark as done</button>` : ''}<button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, pend ? 'rem-card due' : next ? 'rem-card' : 'rem-card done', pics, r.title);
   };
   const warn = remWarn(live.map(x => x.r));
   return `${remTabs()}<div class="sec"><h2>${upcoming.length && !dueNow.length ? upcoming.length + ' upcoming' : 'Reminders'}</h2><button class="btn sm pri" data-act="remnew">${ic('plus', 18)}Add reminder</button></div>
@@ -3152,9 +3358,10 @@ function remTabs() {
 // Cards that fold: collapsed by default; the ones you open are remembered on this device.
 const openCardsKey = () => devicePrefKey('openCards');
 const openCards = () => new Set(LS.get(openCardsKey(), []));
-function foldCard(key, lead, title, summary, body, cls = '') {
+// srcs: the attached pictures. They get a paperclip on the card, which opens them without opening the card.
+function foldCard(key, lead, title, summary, body, cls = '', srcs = [], name = '') {
   const open = openCards().has(key);
-  return `<div class="card fold-card ${cls}${open ? ' open' : ''}">
+  return `<div class="card fold-card ${cls}${open ? ' open' : ''}${srcs.length ? ' has-clip' : ''}">${clipBtn('set|' + key, srcs.length, name, 'fold-clip')}
    <button type="button" class="fold-hd" data-act="cardfold" data-k="${esc(key)}" aria-expanded="${open}">${lead}<span class="mid"><b>${title}</b><small>${summary}</small></span><span class="fold-arr">${ic('down', 24)}</span></button>
    <div class="fold-bd">${body}</div></div>`;
 }
@@ -3217,8 +3424,8 @@ function noteBody(n) {
 function vNotes() {
   const list = notesList().sort((a, b) => (!!b.pinned - !!a.pinned) || num(b.createdAt) - num(a.createdAt));
   const icon = t => (NOTE_TYPES.find(x => x[0] === t) || NOTE_TYPES[0])[2];
-  const cards = list.map(n => foldCard(NOTE_PREFIX + n.id, `<div class="dot" style="background:var(--blue2)">${ic(icon(n.type), 22)}</div>`, esc(n.title) + (n.pinned ? `<span class="note-pin" title="Pinned">${ic('pin', 14)}</span>` : ''), noteSummary(n),
-    noteBody(n) + `<div class="row" style="margin-top:12px"><button class="btn sm" data-act="noteedit" data-id="${esc(n.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="notedel" data-id="${esc(n.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, 'note-card')).join('');
+  const cards = list.map(n => [n, picSrcs(picList(n.pics))]).map(([n, pics]) => foldCard(NOTE_PREFIX + n.id, `<div class="dot" style="background:var(--blue2)">${ic(icon(n.type), 22)}</div>`, esc(n.title) + (n.pinned ? `<span class="note-pin" title="Pinned">${ic('pin', 14)}</span>` : ''), noteSummary(n),
+    noteBody(n) + picStrip('set|' + NOTE_PREFIX + n.id, pics) + `<div class="row" style="margin-top:12px"><button class="btn sm" data-act="noteedit" data-id="${esc(n.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="notedel" data-id="${esc(n.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, 'note-card', pics, n.title)).join('');
   return `${remTabs()}<div class="sec"><h2>${list.length ? plural(list.length, 'note', 'notes') : 'Notes'}</h2><button class="btn sm pri" data-act="notenew">${ic('plus', 18)}New note</button></div>
   <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Text, checklists and tables. Tap a note to open it.</div>
   ${cards || `<div class="empty">No notes yet.<br>Write down account details, price lists, shopping lists or anything else.</div>`}`;
@@ -3227,7 +3434,7 @@ ACT.notenew = () => noteSheet();
 ACT.noteedit = t => noteSheet(t.dataset.id);
 ACT.notedel = t => {
   const n = notesList().find(x => x.id === t.dataset.id); if (!n) return;
-  confirmDlg(`Delete the note <b>${esc(n.title)}</b>?`, 'Delete', () => { del('Settings', NOTE_PREFIX + n.id); render(); toast('Note deleted'); });
+  confirmDlg(`Delete the note <b>${esc(n.title)}</b>?`, 'Delete', () => { dropPicRows(cleanIds(n.pics)); del('Settings', NOTE_PREFIX + n.id); render(); toast('Note deleted'); });
 };
 CHG.notetick = t => {
   const n = notesList().find(x => x.id === t.dataset.id); if (!n || !n.items?.[+t.dataset.i]) return;
@@ -3241,6 +3448,7 @@ function noteSheet(id) {
   const body = fld('Title', `<input type="text" id="nt-title" maxlength="80" value="${esc(S.title)}" placeholder="e.g. Grocery prices" autocomplete="off">`)
     + `<div class="fld"><span>Type</span><div class="seg" id="nt-type">${NOTE_TYPES.map(([t, l, i]) => `<button type="button" data-nt="${t}">${ic(i, 18)}${l}</button>`).join('')}</div></div>
     <div id="nt-body"></div>
+    <div class="fld"><span>Images (optional)</span><div class="picbox"></div></div>
     <label class="chk"><input type="checkbox" role="switch" id="nt-pin"${S.pinned ? ' checked' : ''}><span>Pin to the top</span></label>`;
   const d = sheet(x ? 'Edit note' : 'New note', body, `${x ? `<button class="btn danger" id="nt-del" style="flex:none" aria-label="Delete">${ic('del', 18)}</button>` : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="nt-save">${ic('check', 18)}Save</button>`);
   const g = sel => $(sel, d), box = g('#nt-body');
@@ -3298,18 +3506,21 @@ function noteSheet(id) {
     S.type = b.dataset.nt; draw();
   });
   draw();
+  const P = newPics(picList(x?.pics)); picBox(g('.picbox'), P);
   if (x) g('#nt-del').onclick = () => { closeLayer(d); ACT.notedel({ dataset: { id: x.id } }); };
   g('#nt-save').onclick = () => {
+    if (picsBusy(P)) return;
     const items = S.items.map(i => ({ t: i.t.trim(), d: !!i.d })).filter(i => i.t);
     const grid = trimTable(S.grid), table = tableToText(grid);
     const empty = S.type === 'text' ? !S.text.trim() : S.type === 'list' ? !items.length : !table.trim();
     let title = g('#nt-title').value.trim();
-    if (!title && empty) return toast('Write something first');
-    if (!title) title = (S.type === 'text' ? S.text.split('\n').find(l => l.trim()) : S.type === 'list' ? items[0].t : grid[0].find(c => c.trim())).trim().slice(0, 60);
+    if (!title && empty && !P.list.length) return toast('Write something or add an image first');
+    if (!title) title = empty ? 'Image' : (S.type === 'text' ? S.text.split('\n').find(l => l.trim()) : S.type === 'list' ? items[0].t : grid[0].find(c => c.trim())).trim().slice(0, 60);
     const row = { id: x ? x.id : uid(), title, type: S.type, pinned: g('#nt-pin').checked, createdAt: x?.createdAt || Date.now(), updatedAt: Date.now() };
     if (S.type === 'text') row.text = S.text.replace(/\s+$/, '');
     else if (S.type === 'list') { row.items = items; row.bullets = S.bullets; }
     else row.table = table;
+    const ids = savePics(x?.pics, P.list, title); if (ids.length) row.pics = ids;
     saveNote(row);
     closeLayer(d); if (UI.view !== 'notes') go('notes'); else render(); toast('Note saved');
   };
@@ -3333,7 +3544,7 @@ ACT.remdone = t => {
 ACT.remdel = t => {
   const r = reminders().find(x => x.id === t.dataset.id); if (!r) return;
   const bd = isBirthday(r);
-  confirmDlg(bd ? `Delete <b>${esc(r.name)}</b>'s birthday?` : `Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast(bd ? 'Birthday deleted' : 'Reminder deleted'); });
+  confirmDlg(bd ? `Delete <b>${esc(r.name)}</b>'s birthday?` : `Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { dropPicRows(cleanIds(r.pics)); del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast(bd ? 'Birthday deleted' : 'Reminder deleted'); });
 };
 ACT.dlvfix = async el => {
   const k = el.dataset.k, n = nativeNotify(); if (!n) return;
@@ -3356,7 +3567,7 @@ function reminderSheet(id) {
        <label class="chk"><input type="checkbox" role="switch" id="rm-onday"${r.onDay ? ' checked' : ''}><span>On the due date</span></label>
        <small>Each alert goes out at the alert time.</small></div>`
     + `<div class="fld"><span>Send it by</span><div class="seg" id="rm-channel"><button type="button" data-ch="push">${ic('bell', 18)}App notification</button><button type="button" data-ch="email">${ic('mail', 18)}Email</button></div><small id="rm-chnote" style="display:block;margin-top:8px"></small></div>`
-    + fld('Note', noteArea('id="rm-note" maxlength="1000"', r.note, 'Optional'));
+    + fld('Note', noteArea('id="rm-note" maxlength="1000"', r.note, 'Optional')) + `<div class="fld"><span>Images (optional)</span><div class="picbox"></div></div>`;
   const d = sheet(x ? 'Edit reminder' : 'New reminder', body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="rm-save">${ic('check', 18)}Save</button>`);
   const g = sel => $(sel, d);
   const showChannel = () => {
@@ -3367,7 +3578,9 @@ function reminderSheet(id) {
   g('#rm-repeat').addEventListener('change', e => { g('#rm-everyw').hidden = e.target.value !== 'custom'; });
   g('#rm-beforeon').addEventListener('change', e => { g('#rm-beforew').hidden = !e.target.checked; });
   showChannel();
+  const P = newPics(picList(r.pics)); picBox(g('.picbox'), P);
   g('#rm-save').onclick = async () => {
+    if (picsBusy(P)) return;
     const title = g('#rm-title').value.trim(), due = g('#rm-due').value, time = g('#rm-time').value, repeat = g('#rm-repeat').value;
     const beforeOn = g('#rm-beforeon').checked, before = Math.round(num(g('#rm-before').value)), onDay = g('#rm-onday').checked, every = Math.round(num(g('#rm-every').value));
     if (!title) return toast('Enter what to be reminded about');
@@ -3383,6 +3596,7 @@ function reminderSheet(id) {
     if (x?.doneThrough && x.due === due && x.repeat === repeat && (repeat !== 'custom' || remEvery(x) === every)) row.doneThrough = x.doneThrough;
     const next = remUpcoming(row);
     if (!next) return toast('Every alert for this date has already passed. Choose a later date or time.');
+    const ids = savePics(x?.pics, P.list, title); if (ids.length) row.pics = ids;
     saveReminder(row); closeLayer(d); render();
     toast(fell ? 'Notifications are not available, so this reminder will be emailed' : `Saved · next alert ${fmtWhen(next.when)}`);
   };
@@ -3438,11 +3652,12 @@ function vBirthdays() {
       : `${esc(fmtDS(nextB))} · ${when}${turns > 0 ? ' · turns ' + turns : ''}${z ? ' · <span class="zod">' + z.label + '</span>' : ''}`;
     const age = y ? (k <= 0 ? `Turns ${turns} ${isToday ? 'today' : 'on ' + fmtD(nextB)}` : `${turns - 1} now · turns ${turns} on ${fmtD(nextB)}`) : '';
     const rows = [['Birthday', esc(dateLabel + (y ? ', ' + y : ''))], z ? ['Zodiac', esc(z.label)] : null, y ? ['Age', esc(age)] : ['Next birthday', esc(fmtD(nextB))], ['Alerts', esc(remTimingLabel(r)) + (r.channel === 'email' ? ' · Email' : '')], next ? ['Next alert', esc(fmtWhen(next.when))] : null].filter(Boolean);
+    const pics = picSrcs(picList(r.pics));
     return foldCard(REM_PREFIX + r.id, bdayAvatar(r), esc(r.name), summary, `
       ${r.photo ? `<div class="bday-photo">${bdayAvatar(r, 'lg')}</div>` : ''}
       ${rows.map(([kk, v]) => `<div class="subrow" style="padding-left:0"><span class="mut">${kk}</span><span style="text-align:right;max-width:65%">${v}</span></div>`).join('')}
-      ${r.note ? `<div class="bday-note"><small class="mut">Notes</small><div>${nl2br(r.note)}</div></div>` : ''}
-      <div class="row" style="margin-top:12px">${pend ? `<button class="btn sm pri" data-act="remdone" data-id="${esc(r.id)}">${ic('check', 18)}Mark as done</button>` : ''}<button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete ${esc(r.name)}'s birthday">${ic('trash', 18)}</button></div>`, 'bday-card' + (pend ? ' rem-card due' : ''));
+      ${r.note ? `<div class="bday-note"><small class="mut">Notes</small><div>${nl2br(r.note)}</div></div>` : ''}${picStrip('set|' + REM_PREFIX + r.id, pics)}
+      <div class="row" style="margin-top:12px">${pend ? `<button class="btn sm pri" data-act="remdone" data-id="${esc(r.id)}">${ic('check', 18)}Mark as done</button>` : ''}<button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete ${esc(r.name)}'s birthday">${ic('trash', 18)}</button></div>`, 'bday-card' + (pend ? ' rem-card due' : ''), pics, r.name);
   };
   const fb = UI.bdy, on = bdyFiltersOn();
   const shown = list.filter(x => msHas(fb.mon, String(x.m)) && msHas(fb.year, x.y ? String(x.y) : 'none') && msHas(fb.sign, x.z ? x.z.name : ''));
@@ -3474,13 +3689,13 @@ function birthdaySheet(id) {
        <label class="chk"><input type="checkbox" role="switch" id="bd-onday"${r.onDay ? ' checked' : ''}><span>Also on the birthday</span></label></div>`
     + fld('Alert time', `<input type="time" id="bd-time" value="${esc(remTime(r))}">`, 1)
     + `<div class="fld"><span>Send it by</span><div class="seg" id="bd-channel"><button type="button" data-ch="push">${ic('bell', 18)}App notification</button><button type="button" data-ch="email">${ic('mail', 18)}Email</button></div><small id="bd-chnote" style="display:block;margin-top:6px"></small></div>`
-    + `<div class="fld"><span>Photo</span><div class="bday-pick"><div id="bd-prev"></div><label class="filebtn" for="bd-img">${ic('camera', 22)}<span id="bd-imglbl">Choose a photo</span></label><input type="file" id="bd-img" accept="image\x2f*" hidden></div>
+    + `<div class="fld"><span>Profile photo</span><div class="bday-pick"><div id="bd-prev"></div><label class="filebtn" for="bd-img">${ic('camera', 22)}<span id="bd-imglbl">Choose a photo</span></label><input type="file" id="bd-img" accept="image\x2f*" hidden></div>
        <div class="bday-crop" id="bd-crop" hidden><div class="bday-frame" id="bd-frame"><canvas id="bd-cv" width="440" height="440"></canvas></div>
        <label class="bday-zoom"><span>Zoom</span><input type="range" id="bd-zoom" min="1" max="4" step="0.01" value="1"></label>
        <small class="mut">Drag to move · pinch or slide to zoom</small>
        <div class="row"><button type="button" class="btn sm pri" id="bd-use">${ic('check', 18)}Use this</button><button type="button" class="btn sm" id="bd-cancelcrop">Cancel</button></div></div>
        <button type="button" class="btn sm" id="bd-rmimg" style="margin-top:8px"${photo ? '' : ' hidden'}>Remove photo</button></div>`
-    + fld('Notes', noteArea('id="bd-note" maxlength="1000"', r.note, 'Gift ideas, favourite cake…'));
+    + fld('Notes', noteArea('id="bd-note" maxlength="1000"', r.note, 'Gift ideas, favourite cake…')) + `<div class="fld"><span>Images (optional)</span><div class="picbox"></div></div>`;
   const d = sheet(x ? 'Edit birthday' : 'New birthday', body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="bd-save">${ic('check', 18)}Save</button>`);
   const g = sel => $(sel, d);
   let before = custom ? 'n' : '15';
@@ -3564,7 +3779,9 @@ function birthdaySheet(id) {
   g('#bd-rmimg').onclick = () => { photo = ''; showPhoto(); };
   g('#bd-name').addEventListener('input', () => { if (!photo) showPhoto(); });
   fillDays(); hint(); showBefore(); showChannel(); showPhoto();
+  const P = newPics(picList(r.pics)); picBox(g('.picbox'), P);
   g('#bd-save').onclick = async () => {
+    if (picsBusy(P)) return;
     const name = g('#bd-name').value.trim(), m = +g('#bd-mon').value, dd = +g('#bd-day').value, yRaw = g('#bd-year').value.trim(), y = Math.round(num(yRaw));
     const n = before === 'n' ? Math.round(num(g('#bd-n').value)) : 15, onDay = g('#bd-onday').checked, time = g('#bd-time').value;
     if (!name) return toast('Enter a name');
@@ -3580,6 +3797,7 @@ function birthdaySheet(id) {
     const row = { id: x ? x.id : uid(), kind: 'birthday', name, title: `${name}'s birthday`, bMonth: m, bDay: dd, bYear: yRaw ? y : '', photo, note: g('#bd-note').value.trim(), due: bdayNext(m, dd), anchor: dd, time, repeat: 'yearly', every: 0, before: n, onDay, channel: ch, active: true, createdAt: x?.createdAt || Date.now(), updatedAt: Date.now() };
     // Keep what was marked done while the birthday stays the same.
     if (x?.doneThrough && +x.bMonth === m && +x.bDay === dd) row.doneThrough = x.doneThrough;
+    const ids = savePics(x?.pics, P.list, name); if (ids.length) row.pics = ids;
     saveReminder(row); closeLayer(d); render();
     const next = remUpcoming(row);
     toast(fell ? 'Notifications are not available, so this birthday will be emailed' : next ? `Saved · next alert ${fmtWhen(next.when)}` : 'Saved');
@@ -3750,7 +3968,7 @@ function rcpList() {
   if (!list.length) return `<div class="empty">${DB.receipts.some(r => !isItemPic(r)) ? 'No receipts match your search.' : 'No receipts yet.<br>Tap “Add receipt” to keep a photo of one.'}</div>`;
   const total = list.reduce((s, r) => s + num(r.amount), 0);
   return `<div class="kpis" style="padding-top:14px"><div class="kpi"><span class="lbl">Receipts</span><b>${list.length}</b></div><div class="kpi"><span class="lbl">Total amount</span><b>${fmt(total)}</b></div></div>
-  <div class="rgrid">${list.slice(0, UI.rcp.limit).map(r => `<div class="rcard" data-act="rcopen" data-id="${esc(r.id)}"><div class="rimg">${r.image ? `<img loading="lazy" src="${esc(thumb(r.image, 400))}" alt="">` : ic('receipt', 40)}</div><div class="rbody"><b>${esc(r.title)}</b><small>${fmtD(r.date)}</small>${num(r.amount) ? `<span class="rtot">${fmt(r.amount)}</span>` : ''}</div></div>`).join('')}</div>
+  <div class="rgrid">${list.slice(0, UI.rcp.limit).map(r => `<div class="rcard" data-act="rcopen" data-id="${esc(r.id)}"><div class="rimg">${r.image ? `<img loading="lazy" src="${esc(thumb(r.image, 400))}" alt="">` : ic('receipt', 40)}${picCount(1 + picIds(PICS_PREFIX + r.id).length)}</div><div class="rbody"><b>${esc(r.title)}</b><small>${fmtD(r.date)}</small>${num(r.amount) ? `<span class="rtot">${fmt(r.amount)}</span>` : ''}</div></div>`).join('')}</div>
   ${list.length > UI.rcp.limit ? `<div style="text-align:center;padding:10px"><button class="btn" data-act="rcmore">Show more (${list.length - UI.rcp.limit} left)</button></div>` : ''}`;
 }
 function vReceipts() {
@@ -4077,7 +4295,7 @@ function tapToPick(box, pick) {
 function compressImage(file, max = 1000, q = 0.75) {
   return new Promise((res, rej) => {
     const fr = new FileReader();
-    fr.onload = () => { const im = new Image(); im.onload = () => { const s = Math.min(1, max / Math.max(im.width, im.height)), w = Math.round(im.width * s), h = Math.round(im.height * s); const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, 0, 0, w, h); res(c.toDataURL('image/jpeg', q)); }; im.onerror = rej; im.src = fr.result; };
+    fr.onload = () => { const im = new Image(); im.onload = () => { const s = Math.min(1, max / Math.max(im.width, im.height)), w = Math.round(im.width * s), h = Math.round(im.height * s); const c = document.createElement('canvas'); c.width = w; c.height = h; const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(im, 0, 0, w, h); res(c.toDataURL('image/jpeg', q)); }; im.onerror = rej; im.src = fr.result; };
     fr.onerror = rej; fr.readAsDataURL(file);
   });
 }
@@ -4104,7 +4322,7 @@ function duplicateRecord(r) {
     amount: head.type === 'expense' ? '' : (num(head.amount) || ''), payee: head.payee || '', note: head.note || '', toAccountId: live(head.toAccountId), date: today() };
   if (reportFlagged(head)) copy.excludeFromReport = true;
   if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
-  const its = itemsOf(head); if (its.length > 1) { copy.items = its.map(x => ({ ...x, p: '', pic: itemPic(x) || undefined })); copy.disc = discOf(head); }
+  const its = itemsOf(head); if (its.length > 1) { copy.items = its.map(x => ({ ...x, p: '', ps: [], pics: picSrcs(itemPics(x)).map(src => ({ src })) })); copy.disc = discOf(head); }
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
 // Duplicate asks whether to copy the record as a new record or as a planned payment.
@@ -4170,29 +4388,20 @@ function cardPaySheet(cardId, group, copy) {
     + fld('Pay from', `<select id="cp-from">${funds.map(a => `<option value="${esc(a.id)}" ${a.id === fromId ? 'selected' : ''}>${esc(a.name)} · ${fmt(fundBal(a))}</option>`).join('')}</select>`, 1)
     + `<div class="two">${fld('Date', `<input type="date" id="cp-date" value="${esc(ox ? ox.date : today())}">`)}${fld('Category', `<select id="cp-cat">${opts.map(([v, n]) => `<option value="${esc(v)}" ${v === pick ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`)}</div>`
     + fld('Note', noteArea('id="cp-note"', src ? src.note : '', 'Statement Dec'))
-    + `<div class="fld"><span>Receipt (optional)</span><label class="filebtn" for="cp-img">${ic('camera', 24)}<span id="cp-imglbl">Take or choose a picture</span></label><input type="file" id="cp-img" accept="image\x2f*" hidden><div id="cp-imgwrap"></div></div>`;
+    + `<div class="fld"><span>Receipt images (optional)</span><div class="picbox"></div></div>`;
   const d = sheet(group ? 'Edit card payment' : 'Pay ' + esc(card.name), body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="cp-ok">${group ? 'Save changes' : 'Pay'}</button>`);
   const full = $('#cp-full', d); if (full) full.onclick = () => { $('#cp-amt', d).value = owed; };
-  // Receipt picture: kept on the payment's expense record (cp_<group>_x) and uploaded to Drive on sync
-  // like item pictures. A duplicated payment (copy) starts without it.
-  let receipt = ox?.image || '';
-  const showReceipt = () => {
-    $('#cp-imgwrap', d).innerHTML = receipt ? `<div class="imgprev"><img src="${esc(receipt)}" alt="Receipt"><button type="button" id="cp-rmimg" aria-label="Remove receipt">${ic('close', 18)}</button></div>` : '';
-    $('#cp-imglbl', d).textContent = receipt ? 'Replace picture' : 'Take or choose a picture';
-    const rm = $('#cp-rmimg', d); if (rm) rm.onclick = () => { receipt = ''; $('#cp-img', d).value = ''; showReceipt(); };
-  };
-  $('#cp-img', d).addEventListener('change', async e => {
-    const file = e.target.files[0]; if (!file) return;
-    try { receipt = await compressImage(file, 1600, 0.8); showReceipt(); } catch (x) { toast('Could not read that image'); }
-  });
-  showReceipt();
+  // Receipt pictures: the first is kept on the payment's expense record (cp_<group>_x). A duplicated payment starts without any.
+  const P = newPics(ox ? recPics(ox) : []); picBox($('.picbox', d), P, { label: 'Take or choose pictures' });
   $('#cp-ok', d).onclick = () => {
+    if (picsBusy(P)) return;
     const amt = r2(num($('#cp-amt', d).value)), from = accById($('#cp-from', d).value);
     if (!(amt > 0)) return toast('Enter the payment amount');
     if (amt > owed + 0.004) return toast(`That’s more than the ${fmt(owed)} owed on ${card.name}`);
     if (!from) return toast('Select the account to pay from');
     const [catId, subId] = $('#cp-cat', d).value.split('|'), g = group || uid(), now = new Date().toISOString();
     const base = { date: $('#cp-date', d).value || today(), toAccountId: '', qty: 1, unitAmount: amt, amount: amt, note: $('#cp-note', d).value.trim(), plannedId: '', debtId: '', expiryDate: '', expiryStatus: '', remindOn: '' };
+    const receipt = writePics(null, PICS_PREFIX + 'cp_' + g, P.list, `Payment to ${card.name}`);
     up('Records', { ...(ox || {}), ...base, id: `cp_${g}_x`, type: 'expense', accountId: from.id, item: `Payment to ${card.name}`, categoryId: catId, subCategoryId: subId || '', payee: card.name, image: receipt, createdAt: ox?.createdAt || now });
     up('Records', { ...(oc || {}), ...base, id: `cp_${g}_c`, type: 'income', accountId: card.id, item: `Payment from ${from.name}`, categoryId: incCat, subCategoryId: '', payee: from.name, image: '', createdAt: oc?.createdAt || now });
     closeLayer(d); toast(group ? 'Card payment updated' : `Paid ${fmt(amt)} to ${card.name}`); render();
@@ -4207,6 +4416,7 @@ function openRecord(o = {}) {
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
   if (!ex && o.copy) Object.assign(F, o.copy);
+  F.P = newPics(ex ? recPics(ex) : []);
   { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; F.disc = (ex ? discOf(ex) : F.disc) || { v: '', t: 'f' }; }
   // A name made from the items ("Milk + 2 more") stays automatic, so it follows later item changes.
   if (F.items && F.type === 'expense' && String(F.item || '').trim() === itemsAutoName(F.items)) F.item = '';
@@ -4241,7 +4451,7 @@ function renderForm() {
       + `<div class="fld"><span>Payee <i>*</i></span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" placeholder="Store, person or company" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`)
       + `<div class="fld"><span>Expiry date (optional)</span><div class="row"><input type="date" id="f-exp" value="${esc(F.expiryDate || '')}"><button type="button" class="btn sm" style="flex:none" data-act="expclear">Clear</button></div><small style="display:block;margin-top:5px">You will get a reminder on the Home screen 30 days before.</small></div>`
-      + `<div class="fld"><span>Item picture (optional)</span><label class="filebtn" for="f-img">${ic('camera', 24)}Take or choose a picture</label><input type="file" id="f-img" accept="image\x2f*" hidden><div id="f-imgwrap"></div></div>`
+      + `<div class="fld"><span>Images (optional)</span><div id="f-pics"></div></div>`
       + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   } else if (t === 'income') {
     h = fld('Deposit to account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
@@ -4271,28 +4481,13 @@ function splitField() {
 const formTotal = () => F.items && F.type !== 'transfer' ? itemSums(F.items, F.disc).total : F.type === 'expense' ? r2(num(F.qty) * num(F.unit)) : num(F.amount);
 // The item rows of the record form (F.items). Each subtotal is quantity × unit price; the total is
 // the sum of the subtotals and can't be typed.
-// The photo part of an item row: Add photo, or the picture with Replace and Remove.
-function itemPicField(x, i) {
-  const pic = itemPic(x), pick = label => `<label class="link iadd" for="f-ipic${i}">${pic ? '' : ic('clip', 18)}${label}</label><input type="file" id="f-ipic${i}" data-ipic="${i}" accept="image\x2f*" hidden>`;
-  if (x.busy) return '<span class="iadd mut">Loading photo…</span>';
-  return pic ? `<button type="button" class="ithumb" data-act="imgview" data-src="${esc(thumb(pic, 2000))}" aria-label="View the photo of item ${i + 1}"><img src="${esc(thumb(pic, 400))}" alt=""></button>${pick('Replace')}<button type="button" class="link iadd" data-act="itempicdel" data-i="${i}">Remove</button>` : pick('Add photo');
-}
-ACT.itempicdel = t => { const x = F.items && F.items[+t.dataset.i]; if (!x) return; x.pic = ''; renderForm(); };
-// Shrinks a picked photo and shows it in its item row. The row object is kept, so the photo stays with its
-// item if rows are added or removed meanwhile.
-async function pickItemPic(x, file) {
-  const form = F, layer = FL, show = () => { if (F === form && FL === layer && layer.isConnected) renderForm(); };
-  x.busy = true; show();
-  try { x.pic = await compressImage(file, 1000, 0.7); } catch (e) { toast('Could not read that image'); }
-  x.busy = false; show();
-}
 const discType = (attrs, v) => `<select ${attrs} aria-label="Discount type"><option value="f">${esc(CUR)}</option><option value="p" ${v === 'p' ? 'selected' : ''}>%</option></select>`;
 function itemsField() {
   const t = F.type === 'income' ? 'income' : 'expense';
   const rows = F.items.map((x, i) => {
     const cats = '<option value="">Same as record</option>' + userCats(t).map(c => `<option value="${esc(c.id)}" ${c.id === x.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
     const subs = x.c ? subOpts(x.c, x.s) : '<option value="">Same as record</option>';
-    return `<div class="irow${x.unsure ? ' unsure' : ''}">${x.unsure ? '<div class="ichk">Hard to read on the receipt. Please check this item.</div>' : ''}<div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : ''}<div class="iopts">${x.d || x.dOn ? '' : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}${itemPicField(x, i)}</div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
+    return `<div class="irow${x.unsure ? ' unsure' : ''}">${x.unsure ? '<div class="ichk">Hard to read on the receipt. Please check this item.</div>' : ''}<div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : ''}<div class="iopts">${x.d || x.dOn ? '' : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}<div data-ipics="${i}"></div></div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
   }).join('');
   return `<div class="fld itembox"><span>Items <i>*</i></span><div id="f-items">${rows}</div><div class="isum"><span>${F.items.length} items</span><span>Subtotal <b id="f-igross"></b></span></div><div class="isum off" id="f-ioff" hidden><span>Item discounts</span><b></b></div></div>
    <div class="fld"><span>Discount on the total (optional)</span><div class="tdisc"><input type="number" id="f-disc" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.disc.v)}">${discType('id="f-disct"', F.disc.t)}<b id="f-discoff"></b></div></div>`;
@@ -4312,23 +4507,23 @@ ACT.itemadd = () => {
 };
 // Removing items down to one turns item mode off: that item goes back into the normal fields.
 ACT.itemdel = t => {
-  if (!F.items) return;
+  if (!F.items || F.items.some(x => x.P && picsBusy(x.P))) return;
   const [gone] = F.items.splice(+t.dataset.i, 1);
   if (F.items.length < 2) {
     const had = num(gone && gone.d) > 0 || F.items.some(x => num(x.d) > 0) || num(F.disc.v) > 0;
     const x = F.items[0] || newItem();
     if (F.type === 'expense') { F.item = String(F.item || '').trim() || x.n; F.qty = num(x.q) > 0 ? x.q : 1; F.unit = x.u; } else F.amount = itemGross(x) || '';
-    // The last item's photo becomes the record's picture when it has none.
-    const pic = itemPic(x), moved = pic && F.type === 'expense' && !F.image; if (moved) F.image = pic;
-    F.items = null; F.disc = { v: '', t: 'f' }; const lost = [had && 'Discounts', pic && !moved && 'the item photo'].filter(Boolean).join(' and ');
-    toast('Back to a single amount' + (lost ? `. ${lost[0].toUpperCase() + lost.slice(1)} ${/Disc/.test(lost) ? 'were' : 'was'} removed.` : ''));
+    // The last item's photos become the record's pictures when it has none.
+    const pic = picSrcs(itemPics(x)), moved = pic.length && F.type === 'expense' && !F.P.busy && !picSrcs(F.P.list).length; if (moved) F.P = newPics(pic.map(src => ({ src })));
+    F.items = null; F.disc = { v: '', t: 'f' }; const lost = [had && 'Discounts', pic.length && !moved && 'the item photos'].filter(Boolean).join(' and ');
+    toast('Back to a single amount' + (lost ? `. ${lost[0].toUpperCase() + lost.slice(1)} were removed.` : ''));
   }
   renderForm();
 };
 // Checks the item rows before saving: each needs a name, a quantity and a price. Returns null if one is missing.
 function cleanItems() {
-  if (F.items.some(x => x.busy)) { toast('A photo is still loading. Try again in a moment.'); return null; }
-  const its = F.items.map(x => ({ n: String(x.n || '').trim(), q: num(x.q), u: num(x.u), a: itemSub(x), d: num(x.d) > 0 ? num(x.d) : '', dt: x.dt === 'p' ? 'p' : 'f', c: x.c || '', s: x.c ? (x.s || '') : '', p: x.p || '', pic: x.pic }));
+  if (F.items.some(x => x.P && picsBusy(x.P))) return null;
+  const its = F.items.map(x => ({ n: String(x.n || '').trim(), q: num(x.q), u: num(x.u), a: itemSub(x), d: num(x.d) > 0 ? num(x.d) : '', dt: x.dt === 'p' ? 'p' : 'f', c: x.c || '', s: x.c ? (x.s || '') : '', p: x.p || '', ps: x.ps || [], pics: x.P ? x.P.list : x.pics }));
   const bad = its.findIndex(x => !x.n || !(x.q > 0) || !(itemGross(x) > 0));
   if (bad >= 0) { toast(!its[bad].n ? `Enter a name for item ${bad + 1}` : !(its[bad].q > 0) ? `Enter a quantity for item ${bad + 1}` : its[bad].u < 0 ? `Item ${bad + 1} has a negative price. Use the Discount field instead.` : `Enter a price for item ${bad + 1}`); return null; }
   const neg = F.items.findIndex(x => num(x.d) < 0 || discTooBig(itemGross(x), x.d, x.dt));
@@ -4415,7 +4610,7 @@ function bindForm() {
       x[k] = el.value; if (x.unsure) { x.unsure = false; el.closest('.irow').classList.remove('unsure'); }
       updTotal();
     };
-    ib.addEventListener('change', e => { const x = e.target.dataset.ipic !== undefined && F.items[+e.target.dataset.ipic], f = x && e.target.files[0]; if (f) pickItemPic(x, f); });
+    ib.querySelectorAll('[data-ipics]').forEach(el => { const x = F.items[+el.dataset.ipics]; picBox(el, x.P ||= newPics(itemPics(x)), { max: 1000, q: 0.7, label: 'Add photos', link: true }); });
     ib.addEventListener('input', readItem); ib.addEventListener('change', readItem);
   }
   const bindReport = () => { const rf = g('f-report-exclusion'); if (rf) rf.addEventListener('change', () => { F.excludeFromReport = rf.checked; }); };
@@ -4440,18 +4635,17 @@ function bindForm() {
     updTotal();
   });
   const py = g('f-payee'); if (py) attachSuggest(py, payeeSug, p => { F.payee = p.v; py.value = p.v; });
-  const im = g('f-img'); if (im) { showPrev(); im.addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { F.image = await compressImage(f); showPrev(); } catch (x) { toast('Could not read that image'); } }); }
+  const pb = g('f-pics'); if (pb) picBox(pb, F.P, { max: 1000, q: 0.75, label: 'Take or choose pictures' });
 }
-function showPrev() { const w = g('f-imgwrap'); if (w) w.innerHTML = F.image ? `<div class="imgprev"><img src="${esc(F.image)}" alt=""><button type="button" data-act="rmimg">${ic('close', 18)}</button></div>` : ''; }
-ACT.rmimg = () => { F.image = ''; showPrev(); };
 ACT.expclear = () => { F.expiryDate = ''; const e = g('f-exp'); if (e) e.value = ''; };
 ACT.rtype = t => { if (F.items && F.type !== t.dataset.t) F.items.forEach(x => { x.c = ''; x.s = ''; }); F.type = t.dataset.t; if (F.type === 'transfer' && (!F.toAccountId || F.toAccountId === F.accountId)) F.toAccountId = (activeAccounts().find(a => a.id !== F.accountId) || {}).id || ''; if (F.type !== 'transfer') { if (F.categoryId && (catById(F.categoryId) || {}).type !== F.type) { F.categoryId = ''; F.subCategoryId = ''; } } renderForm(); };
 ACT.qtytoggle = t => { t.parentElement.querySelector('.sug').classList.toggle('on'); };
 ACT.qtypick = t => { F.qty = t.dataset.n; g('f-qty').value = F.qty; t.parentElement.classList.remove('on'); updTotal(); };
 ACT.rsave = () => {
   const t = F.type, bad = m => { toast(m); return false; };
+  if (picsBusy(F.P)) return false;
   if (!F.accountId && !(F.debtId && t !== 'transfer')) return bad('Select an account');
-  let rec = { id: F.id || uid(), date: F.date || today(), type: t, accountId: F.accountId, toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unitAmount: 0, amount: 0, payee: (F.payee || '').trim(), note: (F.note || '').trim(), image: F.image || '', plannedId: F.plannedId || '', debtId: F.debtId || '', createdAt: F.createdAt || new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
+  let rec = { id: F.id || uid(), date: F.date || today(), type: t, accountId: F.accountId, toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unitAmount: 0, amount: 0, payee: (F.payee || '').trim(), note: (F.note || '').trim(), image: '', plannedId: F.plannedId || '', debtId: F.debtId || '', createdAt: F.createdAt || new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   let its = null;
   if (t !== 'transfer' && F.items) { its = cleanItems(); if (!its) return false; }
   const itTotal = its ? itemSums(its, F.disc).total : 0;
@@ -4496,6 +4690,7 @@ ACT.rsave = () => {
     moveReceipt(F.id, rec.id);
   }
   writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its, F.disc);
+  rec.image = writePics(F.edit ? picsKey({ id: F.id }) : null, picsKey(rec), F.P.list, rec.item);
   up('Records', rec); if (t === 'expense') saveScan(rec.id, rec);
   closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
 };
@@ -4513,6 +4708,7 @@ function saveSplit(rec, its) {
   const info = F.edit ? splitInfo({ id: F.id }) : null, group = info ? info.group : uid();
   const before = !F.edit ? [] : info ? splitParts(info.group) : DB.records.filter(r => r.id === F.id);
   const ids = parts.map((_, i) => splitId(group, i));
+  rec.image = writePics(F.edit ? picsKey({ id: F.id }) : null, PICS_PREFIX + 'sp_' + group, F.P.list, rec.item);
   parts.forEach((x, i) => up('Records', { ...rec, id: ids[i], accountId: x.accountId, amount: x.amount,
     ...(i ? { image: '', expiryDate: '', expiryStatus: '', remindOn: '' } : {}) }));
   before.filter(r => !ids.includes(r.id)).forEach(r => del('Records', r.id));
@@ -4552,10 +4748,9 @@ function adjustDebtPaid(r, delta) {
 function itemsBlock(r, its) {
   if (its.length < 2) return '';
   const disc = discOf(r), s = itemSums(its, disc), line = (k, n, off) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : ''}${fmt(n)}</b></div>`;
-  return `<div class="itemlist"><b>Items · ${its.length}</b>${its.map(x => {
+  return `<div class="itemlist"><b>Items · ${its.length}</b>${its.map((x, xi) => {
     const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId);
-    const pic = itemPic(x);
-    return `<div class="itl"><div>${esc(x.n)}${pic ? `<button type="button" class="iclip" data-act="imgview" data-src="${esc(thumb(pic, 2000))}" aria-label="View the photo of ${esc(x.n)}">${ic('clip', 20)}</button>` : ''}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
+    return `<div class="itl"><div>${esc(x.n)}${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
   }).join('')}${s.itemOff || s.off ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${line('Total', s.total)}</div>`;
 }
 function recDetail(id) {
@@ -4581,8 +4776,8 @@ function recDetail(id) {
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
   add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', nl2br(r.note));
   // A card payment's receipt is on its expense record; both sides show it.
-  const pic = cp ? (cpX?.image || '') : r.image;
-  const body = `${pic ? `<img src="${esc(pic)}" data-act="imgview" data-src="${esc(pic)}" style="width:100%;max-height:300px;object-fit:${cp ? 'contain;background:#000' : 'cover'};border-radius:14px;margin-bottom:12px" alt="${cp ? 'Receipt' : ''}">` : ''}
+  const pics = picSrcs(recPics(r)), pic = pics[0];
+  const body = `${pic ? `<img src="${esc(pic)}" data-act="picview" data-ref="rec|${esc(r.id)}" style="width:100%;max-height:300px;object-fit:${cp ? 'contain;background:#000' : 'cover'};border-radius:14px;margin-bottom:12px" alt="${cp ? 'Receipt' : ''}">` : ''}${picStrip('rec|' + r.id, pics, 1)}
    <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${itemsBlock(r, its)}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
   const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn" id="rd-dup">${ic('copy', 18)}Duplicate</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
@@ -4597,10 +4792,10 @@ function recDetail(id) {
   };
   const rb = $('#rd-rc', d); if (rb) rb.onclick = () => { closeLayer(d); if (rc) receiptDetail(rc.id); else receiptSheet(null, { title: r.payee || r.item || catName(r), date: r.date, amount: r.amount, note: r.type === 'expense' ? r.item : '', recordId: r.id }); };
   $('#rd-del', d).onclick = () => { closeLayer(d); if (cp) return confirmDlg(`Delete this card payment? Both linked records are deleted. ${fmt(num(r.amount))} goes back to <b>${esc(accById(cpX?.accountId)?.name || 'the funding account')}</b>, and <b>${esc(accById(cpC?.accountId)?.name || 'the card')}</b>’s amount owed goes back up by ${fmt(num(r.amount))}.`, 'Delete', () => {
-    cpParts.forEach(x => del('Records', x.id)); render(); toast('Card payment deleted');
+    dropPics(picsKey(found)); cpParts.forEach(x => del('Records', x.id)); render(); toast('Card payment deleted');
   }); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts? Each account's balance will update.` : isDebtPayment(r) ? `Delete this payment? ${fmt(num(r.amount))} goes back onto your debt ${debtOf(r).direction === 'owe' ? 'to' : 'from'} <b>${esc(debtOf(r).person)}</b>, and account balances will update.` : 'Delete this record? Account balances will update.', 'Delete', () => {
     const payment = isDebtPayment(r);
-    dropItems(r);
+    dropItems(r); dropPics(picsKey(r));
     parts.forEach(x => { adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); });
     render(); toast(payment ? 'Payment deleted · debt updated' : 'Deleted');
   }); };
@@ -4955,45 +5150,46 @@ let RS = null;
 function receiptSheet(id, seed) {
   const x = id ? DB.receipts.find(r => r.id === id) : null;
   RS = x ? { ...x } : { title: '', date: today(), amount: '', note: '', image: '', recordId: '', ...(seed || {}) };
-  const body = `<div class="fld"><span>Receipt picture <i>*</i></span><label class="filebtn" for="rc-img">${ic('camera', 24)}Take or choose a photo</label><input type="file" id="rc-img" accept="image\x2f*" hidden><div id="rc-prev"></div></div>`
+  const body = `<div class="fld"><span>Receipt pictures <i>*</i></span><div class="picbox"></div></div>`
     + fld('Store or title', `<input type="text" id="rc-title" data-sug="rtitle" value="${esc(RS.title)}" placeholder="e.g. SM Supermarket" autocomplete="off">`, 1)
     + `<div class="two">${fld('Date', `<input type="date" id="rc-date" value="${esc(RS.date)}">`)}${fld('Total amount', `<input type="number" id="rc-amt" inputmode="decimal" step="any" min="0" value="${esc(RS.amount)}" placeholder="Optional">`)}</div>`
     + fld('Note', noteArea('id="rc-note" data-sug="note"', RS.note, 'Optional, e.g. what was bought'))
     + (RS.recordId && DB.records.find(r => r.id === RS.recordId) ? `<small>Linked to the record “${esc(DB.records.find(r => r.id === RS.recordId).item || 'record')}”.</small>` : '');
   const d = sheet(x ? 'Edit receipt' : 'Add receipt', body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="rc-save">Save</button>`);
-  const prev = () => { $('#rc-prev', d).innerHTML = RS.image ? `<div class="imgprev" style="max-width:260px"><img src="${esc(thumb(RS.image, 800))}" alt=""><button type="button" id="rc-rm">${ic('close', 18)}</button></div>` : ''; const rm = $('#rc-rm', d); if (rm) rm.onclick = () => { RS.image = ''; prev(); }; };
-  prev();
-  $('#rc-img', d).addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { RS.image = await compressImage(f, 1800, 0.8); prev(); } catch (x) { toast('Could not read that image'); } });
+  const P = newPics(x ? withMain(x.image, PICS_PREFIX + x.id) : []); picBox($('.picbox', d), P, { max: 1800, label: 'Take or choose pictures' });
   $('#rc-save', d).onclick = () => {
     const title = $('#rc-title', d).value.trim();
-    if (!RS.image) return toast('Add a picture of the receipt'); if (!title) return toast('Enter the store or a title');
-    up('Receipts', { id: x ? x.id : uid(), title, date: $('#rc-date', d).value || today(), amount: num($('#rc-amt', d).value), note: $('#rc-note', d).value.trim(), image: RS.image, recordId: RS.recordId || '', createdAt: x ? x.createdAt : new Date().toISOString() });
+    if (picsBusy(P)) return;
+    if (!picSrcs(P.list).length) return toast('Add a picture of the receipt'); if (!title) return toast('Enter the store or a title');
+    const rid = x ? x.id : uid(), key = PICS_PREFIX + rid, image = writePics(key, key, P.list, title);
+    up('Receipts', { id: rid, title, date: $('#rc-date', d).value || today(), amount: num($('#rc-amt', d).value), note: $('#rc-note', d).value.trim(), image, recordId: RS.recordId || '', createdAt: x ? x.createdAt : new Date().toISOString() });
     closeLayer(d); render(); toast(x ? 'Receipt updated' : 'Receipt saved');
   };
 }
 function receiptDetail(id) {
   const r = DB.receipts.find(x => x.id === id); if (!r) return;
   const rec = r.recordId && DB.records.find(x => x.id === r.recordId);
-  const body = `${r.image ? `<img src="${esc(thumb(r.image, 1600))}" data-act="imgview" data-src="${esc(thumb(r.image, 2000))}" style="width:100%;max-height:52vh;object-fit:contain;background:#000;border-radius:14px;margin-bottom:12px" alt="">` : ''}
+  const pics = picsOf('rcp|' + r.id);
+  const body = `${r.image ? `<img src="${esc(thumb(r.image, 1600))}" data-act="picview" data-ref="rcp|${esc(r.id)}" style="width:100%;max-height:52vh;object-fit:contain;background:#000;border-radius:14px;margin-bottom:12px" alt="">` : ''}${picStrip('rcp|' + r.id, pics, 1)}
    <div style="text-align:center;margin:2px 0 8px"><b style="font-size:calc(21px*var(--fz,1));font-weight:500">${esc(r.title)}</b>${num(r.amount) ? `<br><b style="font-size:calc(28px*var(--fz,1))">${fmt(r.amount)}</b>` : ''}</div>
    <div class="subrow" style="padding-left:0"><span class="mut">Date</span><span>${fmtD(r.date)}</span></div>
    ${r.note ? `<div class="subrow" style="padding-left:0"><span class="mut">Note</span><span style="text-align:right;max-width:65%">${nl2br(r.note)}</span></div>` : ''}
    ${rec ? `<div class="subrow" style="padding-left:0"><span class="mut">Linked record</span><button class="link" style="font-size:calc(15px*var(--fz,1))" id="rcd-rec">${esc(rec.item || catName(rec))} · ${fmt(rec.amount)}</button></div>` : ''}`;
   const d = sheet('Receipt', body, `<button class="btn danger" id="rcd-del" style="flex:none" title="Delete">${ic('del', 18)}</button><button class="btn" id="rcd-edit">${ic('edit', 18)}Edit</button><button class="btn pri" id="rcd-dl">${ic('download', 18)}Download</button>`);
-  $('#rcd-dl', d).onclick = () => downloadReceipt(r);
+  $('#rcd-dl', d).onclick = async () => { for (const [i, image] of pics.entries()) await downloadReceipt({ ...r, image }, i ? '-' + (i + 1) : ''); };
   $('#rcd-edit', d).onclick = () => { closeLayer(d); receiptSheet(r.id); };
-  $('#rcd-del', d).onclick = () => { closeLayer(d); confirmDlg(`Delete the receipt <b>${esc(r.title)}</b>? The picture file stays in your Drive folder.`, 'Delete', () => { del('Receipts', r.id); render(); toast('Deleted'); }); };
+  $('#rcd-del', d).onclick = () => { closeLayer(d); confirmDlg(`Delete the receipt <b>${esc(r.title)}</b>? The picture file stays in your Drive folder.`, 'Delete', () => { dropPics(PICS_PREFIX + r.id); del('Receipts', r.id); render(); toast('Deleted'); }); };
   const lr = $('#rcd-rec', d); if (lr) lr.onclick = () => { closeLayer(d); recDetail(rec.id); };
 }
-async function downloadReceipt(r) {
-  const name = `receipt-${(r.title || 'receipt').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40)}-${r.date}.jpg`;
+async function downloadReceipt(r, suffix = '') {
+  const name = `receipt-${(r.title || 'receipt').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40)}-${r.date}${suffix}.jpg`;
   const save = blob => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Receipt downloaded'); };
   try {
     if (r.image.startsWith('drive:')) {
       if (!ledgerStore) throw new Error('Sign in to download this receipt');
       return save(await ledgerStore.readImage(r.image));
     }
-    if (r.image.startsWith('managed:')) return save(await readManagedReceipt(r.image));
+    if (r.image.startsWith('managed:')) return save(await cachedPicture(r.image, () => readManagedReceipt(r.image)));
     if (r.image.startsWith('data:')) return save(await (await fetch(r.image)).blob());
     const res = await fetch(thumb(r.image, 2000), { mode: 'cors' }); if (!res.ok) throw new Error('blocked');
     save(await res.blob());
@@ -6064,6 +6260,7 @@ function openManagedLedger(auth, result, cached = false) {
   setSync(cached || QUEUE.length ? 'pend' : 'ok');
   if (!cached) { seedIfNeeded(); ensureColors(); processPlanned(); }
   render();
+  loadPendingPictures();
   if (!GAS) LS.set('ft_managed_connected', true);
 }
 
