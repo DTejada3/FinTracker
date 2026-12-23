@@ -128,7 +128,8 @@
           const email = document.createElement('strong');
           email.textContent = user.email;
           const detail = document.createElement('small');
-          detail.textContent = (user.state === 'new' ? 'Personal sheet ready' : 'Existing sheet linked') + (user.pin ? ' · Signs in with PIN' : ' · Access key until a PIN is chosen');
+          detail.textContent = (user.state === 'new' ? 'Personal sheet ready' : 'Existing sheet linked') + (user.pin ? ' · Signs in with PIN' : ' · Access key until a PIN is chosen') +
+            (user.deleteAt ? ' · Will be deleted on ' + new Date(user.deleteAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '');
           identity.append(email, detail);
           const button = document.createElement('button');
           button.type = 'button';

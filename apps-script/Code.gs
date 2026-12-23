@@ -80,12 +80,12 @@ function handle_(req) {
   if (req?.action === 'accessMode') {
     return { ok: true, managedAuth: managed, ownerUrl: managed ? ScriptApp.getService().getUrl() : null };
   }
-  if (!req || !['login', 'resume', 'logout', 'ping', 'getAll', 'batch', 'sync', 'pinResetRequest', 'pinResetVerify', 'migrationImage', 'managedImage', 'setPin', 'scanReceipt', 'chatRead', ...STORAGE_ACTIONS, ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) {
+  if (!req || !['login', 'resume', 'logout', 'ping', 'getAll', 'batch', 'sync', 'pinResetRequest', 'pinResetVerify', 'migrationImage', 'managedImage', 'setPin', 'deleteAccount', 'scanReceipt', 'chatRead', ...STORAGE_ACTIONS, ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) {
     return { ok: false, error: 'Unknown action' };
   }
   let spreadsheetId = props.getProperty('SPREADSHEET_ID');
   if (!managed) {
-    if (['login', 'resume', 'logout', 'managedImage', 'setPin', ...STORAGE_ACTIONS, ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) return { ok: false, error: 'Managed sign-in is not available on this deployment.', code: 'setup' };
+    if (['login', 'resume', 'logout', 'managedImage', 'setPin', 'deleteAccount', ...STORAGE_ACTIONS, ...PUBLIC_TRACKER_ACTIONS].includes(req.action)) return { ok: false, error: 'Managed sign-in is not available on this deployment.', code: 'setup' };
     const apiKey = props.getProperty('API_KEY');
     if (!apiKey || !apiKey.trim()) return { ok: false, error: 'Set API_KEY in Apps Script Project Settings.' };
     if (req.key !== apiKey) return { ok: false, error: 'Invalid API key' };
@@ -95,6 +95,9 @@ function handle_(req) {
   function finish(result) {
     timings.total = Date.now() - started;
     const extra = authUser ? { pinSet: !!authUser.pinHash, ...storageState_(props, authUser) } : {};
+    // A device that was signed in learns that the account is being deleted, so it can remove its copy.
+    const leaving = managed && result.code === 'auth' ? sessionDeleting_(props, req) : 0;
+    if (leaving) Object.assign(extra, { deleting: true, deleteAt: leaving });
     return { ...result, ...extra, capabilities: { syncBatch: true, reportExclusion: true, pinLogin: true, syncUnchanged: true, scan: !!props.getProperty('GEMINI_API_KEY'), chat: !!props.getProperty('GEMINI_API_KEY'), ownDrive: managed && ownDriveReady_(props) }, timings };
   }
   // Pictures are read without the Sheet lock, so several load at once and never wait behind a sync.
@@ -171,6 +174,10 @@ function handle_(req) {
       authError = attempt.error || '';
     }
     if (managed && !user) return finish({ ok: false, error: authError || 'Your sign-in has expired. Sign in again.', code: 'auth' });
+    if (!tokenAuth && trackerDeletion_(user)) {
+      if (req.keepAccount !== true) return finish(deletingReply_(user));
+      keepAccount_(props, user);
+    }
     authUser = user;
     if (user) {
       spreadsheetId = user.sheetId;
@@ -186,6 +193,7 @@ function handle_(req) {
       if (req.action === 'migrationImage') return finish({ ok: false, error: 'Legacy image export is unavailable in managed mode.' });
       if (req.action === 'managedImage') return finish(readManagedImage_(props, user, req.id));
       if (req.action === 'setPin') return finish(timed_(timings, 'write', () => setTrackerPin_(props, user, session, req)));
+      if (req.action === 'deleteAccount') return finish(timed_(timings, 'write', () => deleteAccount_(props, user, req)));
       if (['login', 'resume', 'sync', 'getAll'].includes(req.action)) timed_(timings, 'upkeep', () => trackerUpkeep_(props, user));
     }
     // A poll that already has the current ledger gets a short "unchanged" reply instead of every tab.
@@ -576,10 +584,11 @@ const TRACKER_FIELDS = {
   pinHash: ['PIN hash'],
   folderId: ['Folder ID'],
   storage: ['Storage'],
-  accountId: ['Account ID']
+  accountId: ['Account ID'],
+  deleteAt: ['Delete after']
 };
 // Columns added after the first release. A registry without them still loads; they are added when first written.
-const TRACKER_OPTIONAL_FIELDS = ['pinHash', 'folderId', 'storage', 'accountId'];
+const TRACKER_OPTIONAL_FIELDS = ['pinHash', 'folderId', 'storage', 'accountId', 'deleteAt'];
 
 function managedTrackerEnabled_(props) {
   return props.getProperty('TRACKER_MANAGED') === 'true';
@@ -664,7 +673,7 @@ function trackerRegistry_(props, initialize) {
     sheetIds.add(sheetId);
     const opt = field => cols[field] >= 0 ? String(cells[cols[field]] || '').trim() : '';
     users.set(email, { email, sheetId, nonce, state: cells[cols.state] === 'new' ? 'new' : 'existing', row: i + 2,
-      pinHash: opt('pinHash'), folderId: opt('folderId'), storage: opt('storage'), accountId: opt('accountId') });
+      pinHash: opt('pinHash'), folderId: opt('folderId'), storage: opt('storage'), accountId: opt('accountId'), deleteAt: opt('deleteAt') });
   });
   return { sh, cols, users, sheetIds, width: header.length };
 }
@@ -719,7 +728,7 @@ function trackerUser_(props, email) {
   if (!users) {
     users = {};
     trackerRegistry_(props, false).users.forEach((u, address) => {
-      users[address] = { email: u.email, sheetId: u.sheetId, nonce: u.nonce, state: u.state, pinHash: u.pinHash, folderId: u.folderId, storage: u.storage, accountId: u.accountId };
+      users[address] = { email: u.email, sheetId: u.sheetId, nonce: u.nonce, state: u.state, pinHash: u.pinHash, folderId: u.folderId, storage: u.storage, accountId: u.accountId, deleteAt: u.deleteAt };
     });
     try { cache.put(key, JSON.stringify(users), REGISTRY_CACHE_SECONDS); } catch (err) { /* uncached is still correct */ }
   }
@@ -753,7 +762,7 @@ function sameText_(a, b) {
  * unhides amounts in the app, so the ledger's Settings row pinHash is kept equal to the app's hash of it.
  * Wrong PINs lock the email for 15 minutes, then 1 hour, then 6 hours. Sign-up and PIN resets confirm
  * the email with a 6-digit code. Replies never tell whether an email has an account. */
-const PUBLIC_TRACKER_ACTIONS = ['signupStart', 'signupFinish', 'pinForgotStart', 'pinForgotFinish'];
+const PUBLIC_TRACKER_ACTIONS = ['signupStart', 'signupFinish', 'pinForgotStart', 'pinForgotFinish', 'deleteStart', 'deleteInfo', 'deleteFinish'];
 const TRACKER_CODE_MINUTES = 15;
 const TRACKER_CODE_TRIES = 5;
 const TRACKER_PIN_TRIES = 5;
@@ -883,11 +892,11 @@ function sendTrackerCode_(props, purpose, email, user) {
     let code = '';
     for (let i = 0; i < 6; i++) code += String((bytes[i] & 255) % 10);
     entry.h = trackerCodeHash_(purpose, email, code);
-    subject = purpose === 'signup' ? 'Your Finance Tracker sign-up code' : 'Your Finance Tracker PIN reset code';
-    body = (purpose === 'signup' ? 'Your code to create a Finance Tracker account is: ' : 'Your code to reset your Finance Tracker PIN is: ') +
+    subject = { signup: 'Your Finance Tracker sign-up code', reset: 'Your Finance Tracker PIN reset code', delete: 'Your code to delete your Finance Tracker account' }[purpose];
+    body = { signup: 'Your code to create a Finance Tracker account is: ', reset: 'Your code to reset your Finance Tracker PIN is: ', delete: 'Your code to delete your Finance Tracker account is: ' }[purpose] +
       code + '\n\nIt expires in ' + TRACKER_CODE_MINUTES + ' minutes.' +
-      (purpose === 'signup' ? '' : ' Resetting your PIN signs out every device that is signed in to your account.') +
-      '\n\nIf you did not ask for this, you can ignore this email.';
+      (purpose !== 'reset' ? '' : ' Resetting your PIN signs out every device that is signed in to your account.') +
+      '\n\nIf you did not ask for this, you can ignore this email.' + (purpose === 'delete' ? ' Don\'t give the code to anyone.' : '');
   } else if (purpose === 'signup') {
     subject = 'You already have a Finance Tracker account';
     body = 'Someone tried to create a Finance Tracker account with this email address, but it already has one.\n\n' +
@@ -929,6 +938,7 @@ function publicTrackerAction_(props, req) {
   if (!trackerOwnerReady_(props)) return { ok: false, error: 'Accounts are not set up on this tracker yet.' };
   const email = trackerEmail_(req.email);
   if (!email) return { ok: false, error: 'Enter a valid email address.' };
+  if (DELETE_ACTIONS.includes(req.action)) return deleteByEmail_(props, req, email);
   const signup = req.action === 'signupStart' || req.action === 'signupFinish';
   const purpose = signup ? 'signup' : 'reset';
   if (req.action === 'signupStart' || req.action === 'pinForgotStart') {
@@ -939,8 +949,11 @@ function publicTrackerAction_(props, req) {
   const own = signup && req.storage === 'own', link = own ? takeDriveLink_(req.link, email, 'signup') : null;
   if (own && !link) return { ok: false, error: 'Connect your Google Drive first. No account was made yet.', code: 'link' };
   // A sign-up keeps its code until the account exists, so a Drive problem doesn't need a new code.
-  const codeError = verifyTrackerCode_(purpose, email, String(req.code || ''), signup);
+  // So does a PIN reset for an account that is set to be deleted, until its owner chooses to keep it.
+  const leaving = !signup && trackerDeletion_(trackerUser_(props, email)), ask = leaving && req.keepAccount !== true;
+  const codeError = verifyTrackerCode_(purpose, email, String(req.code || ''), signup || !!ask);
   if (codeError) return { ok: false, error: codeError };
+  if (ask) return deletingReply_(trackerUser_(props, email));
   let user;
   if (signup) {
     const registry = trackerRegistry_(props, false);
@@ -960,6 +973,7 @@ function publicTrackerAction_(props, req) {
   } else {
     user = trackerUser_(props, email);
     if (!user?.nonce) return { ok: false, error: 'That code has expired. Ask for a new one.' };
+    if (leaving) keepAccount_(props, user);
     saveTrackerPin_(props, user, newPin);
     props.deleteProperty(trackerSessionsKey_(user));
     trackerUpkeep_(props, user);
@@ -1094,7 +1108,7 @@ function issueTrackerSession_(props, user) {
   return token;
 }
 
-function authenticateTrackerSession_(props, email, token) {
+function findTrackerSession_(props, email, token) {
   const normalized = trackerEmail_(email);
   if (!normalized || typeof token !== 'string' || !/^fts_[a-f0-9]{64}$/.test(token)) return null;
   const user = trackerUser_(props, normalized);
@@ -1102,6 +1116,15 @@ function authenticateTrackerSession_(props, email, token) {
   const entries = trackerSessions_(props, user), digest = sha_(token);
   const entry = entries.find(item => item.digest === digest);
   return entry ? { user, entry, entries } : null;
+}
+function authenticateTrackerSession_(props, email, token) {
+  const session = findTrackerSession_(props, email, token);
+  return session && !trackerDeletion_(session.user) ? session : null;
+}
+function sessionDeleting_(props, req) {
+  if (req.sessionToken === undefined) return 0;
+  const session = findTrackerSession_(props, req.email, req.sessionToken);
+  return session && trackerDeletion_(session.user) ? trackerDeletion_(session.user).at : 0;
 }
 
 /** Run from the Apps Script editor as the account that deploys the tracker. */
@@ -1190,7 +1213,7 @@ function ownerRpc(action, email) {
     locked = true;
     const registry = trackerRegistry_(props, false);
     if (action === 'list') return { ok: true, users: Array.from(registry.users.values(), user => ({
-      email: user.email, state: user.state, pin: !!user.pinHash
+      email: user.email, state: user.state, pin: !!user.pinHash, deleteAt: (trackerDeletion_(user) || { at: 0 }).at
     })).sort((a, b) => a.email.localeCompare(b.email)) };
     email = trackerEmail_(email);
     if (!email) return { ok: false, error: 'Enter a valid email address.' };
@@ -1300,7 +1323,7 @@ function withTrackerLock_(fn) {
 /** What every reply says about where the signed-in person's data is. */
 function storageState_(props, user) {
   const own = trackerStorage_(user) === 'own';
-  const state = { storage: own ? 'own' : 'app' };
+  const state = { storage: own ? 'own' : 'app', canDelete: !trackerProtected_(props, user) };
   if (own) {
     state.storageFolder = user.folderId;
     const saved = readJson_(props, driveTokenKey_(user.email), null);
@@ -1623,7 +1646,7 @@ function copyLedgerImages_(props, user, target) {
 
 function finishMove_(props, email, user, target, move) {
   const now = trackerRegistry_(props, false).users.get(email);
-  if (!now || now.sheetId !== move.from) return { ok: false, error: 'Your account changed while moving. Sign in again.' };
+  if (!now || now.sheetId !== move.from || trackerDeletion_(now)) return { ok: false, error: 'Your account changed while moving. Sign in again.' };
   const data = getAll_(SpreadsheetApp.openById(user.sheetId)), into = SpreadsheetApp.openById(target.sheetId), map = movedImages_(into);
   const pending = ledgerImages_(data).filter(id => !map[id]);
   // A picture added while the others were being copied: one more round.
@@ -1707,6 +1730,148 @@ function storageAction_(props, req, user) {
   return storageMove_(props, req, user.email);
 }
 
+/* ---------- Deleting an account ----------
+ * A person deletes their account in Settings (with their PIN) or on the delete-account page (with an emailed code).
+ * That only writes "<time> keep|trash" in the registry's "Delete after" column and emails them. From then on no
+ * session works, and signing in offers to keep the account. After 14 days the reminder trigger deletes it for good.
+ * keep | trash is what happens to a folder in the person's own Drive. A folder in the app's Drive always goes to the trash. */
+const DELETE_DAYS = 14;
+const DELETE_RETRY_DAYS = 7;   // how long a folder that can't be reached is tried again
+const DELETE_ACTIONS = ['deleteStart', 'deleteInfo', 'deleteFinish'];
+
+function trackerDeletion_(user) {
+  const m = /^(\d{4}-\d{2}-\d{2}T[\d:.]+Z) (keep|trash)$/.exec(String(user && user.deleteAt || ''));
+  return m ? { at: Date.parse(m[1]), folder: m[2] } : null;
+}
+const deletionDay_ = at => Utilities.formatDate(new Date(at), Session.getScriptTimeZone(), 'MMMM d, yyyy');
+
+/** The deployer's own account and the ledger the tracker started with can't be deleted here. */
+function trackerProtected_(props, user) {
+  return user.email === trackerEmail_(props.getProperty('TRACKER_OWNER_EMAIL')) ||
+    user.email === trackerEmail_(props.getProperty('TRACKER_LEGACY_EMAIL')) || user.sheetId === props.getProperty('SPREADSHEET_ID');
+}
+
+function requestDeletion_(props, user, folder) {
+  if (trackerProtected_(props, user)) return { ok: false, error: 'This account runs the tracker, so it can’t be deleted here.' };
+  if (CacheService.getScriptCache().get('TRACKER_MOVING_' + sha_(user.email))) return { ok: false, error: 'Your data is being moved to another Drive. Wait for that to finish, then try again.' };
+  const own = trackerStorage_(user) === 'own', choice = own && folder === 'trash' ? 'trash' : 'keep';
+  if (choice === 'trash' && !storageState_(props, user).storageOk) {
+    return { ok: false, error: 'The app can’t reach your Google Drive to delete the folder. Keep the folder and delete it in Google Drive yourself, or reconnect Google Drive first.' };
+  }
+  const pending = trackerDeletion_(user), at = pending ? pending.at : Date.now() + DELETE_DAYS * 86400000;
+  if (!pending) {
+    if (!trackerMailAllowed_(props)) return { ok: false, error: 'The tracker has reached its email limit for today, so nothing was deleted. Try again tomorrow.' };
+    // The email goes first: an account is never set to be deleted without its owner being told.
+    MailApp.sendEmail({ to: user.email, subject: 'Your Finance Tracker account will be deleted',
+      body: 'Your Finance Tracker account will be deleted on ' + deletionDay_(at) + '.\n\nIf you want to keep it, or this was not you, sign in before then and choose "Keep my account". ' +
+        'If someone else may know your PIN, choose "Forgot PIN?" on the sign-in screen instead and set a new one.\n\nAfter that date the account can\'t be brought back.' });
+  }
+  updateTrackerUser_(props, user.email, { deleteAt: new Date(at).toISOString() + ' ' + choice });
+  return { ok: true, deleteAt: at };
+}
+
+/** In Settings: the signed-in person confirms with their PIN. */
+function deleteAccount_(props, user, req) {
+  if (!user.pinHash) return { ok: false, error: 'Choose a PIN first, then delete your account.' };
+  const locked = trackerLocked_(user.email);
+  if (locked) return { ok: false, error: locked };
+  if (!checkTrackerPin_(props, user, String(req.confirmPin || ''))) return { ok: false, error: trackerFail_(user.email) || 'That PIN isn’t right. Nothing was deleted.' };
+  trackerClearFails_(user.email);
+  return requestDeletion_(props, user, req.folder);
+}
+
+/** On the delete-account page: an emailed code instead of a sign-in. Replies never tell whether an email is registered. */
+function deleteByEmail_(props, req, email) {
+  const user = trackerUser_(props, email);
+  if (req.action === 'deleteStart') return sendTrackerCode_(props, 'delete', email, user && !trackerProtected_(props, user) ? user : null);
+  const problem = verifyTrackerCode_('delete', email, String(req.code || ''), true);
+  if (problem) return { ok: false, error: problem };
+  if (!user) return { ok: false, error: 'That code has expired. Ask for a new one.' };
+  if (req.action === 'deleteInfo') {
+    const pending = trackerDeletion_(user), state = storageState_(props, user);
+    return { ok: true, storage: state.storage, storageOk: state.storageOk !== false, deleteAt: pending ? pending.at : 0 };
+  }
+  const result = requestDeletion_(props, user, req.folder);
+  if (result.ok) CacheService.getScriptCache().remove(trackerCodeKey_('delete', email));
+  return result;
+}
+
+/** The reply to a correct sign-in while the account waits to be deleted. It holds no data and no session. */
+function deletingReply_(user) {
+  const at = trackerDeletion_(user).at;
+  return { ok: false, code: 'deleting', deleteAt: at, error: 'This account is set to be deleted on ' + deletionDay_(at) + '. To keep it, reload the app and sign in again.' };
+}
+
+function keepAccount_(props, user) {
+  updateTrackerUser_(props, user.email, { deleteAt: '' });
+  props.deleteProperty(trackerSessionsKey_(user));
+  user.deleteAt = '';
+}
+
+/** Runs with the reminder trigger. A deletion that can't finish is tried again every 6 hours. */
+function purgeDeletedAccounts_(props, users) {
+  const cache = CacheService.getScriptCache();
+  users.forEach(user => {
+    const due = trackerDeletion_(user), wait = 'TRACKER_PURGE_' + sha_(user.email);
+    if (!due || due.at > Date.now() || cache.get(wait)) return;
+    cache.put(wait, '1', 21600);
+    try { withTrackerLock_(() => purgeAccount_(props, user.email)); }
+    catch (err) { console.warn('Account deletion: ' + (err && err.message || err)); }
+  });
+}
+
+function purgeAccount_(props, email) {
+  // Read again under the lock: the person may have kept the account a moment ago.
+  let user = trackerRegistry_(props, false).users.get(email);
+  const due = trackerDeletion_(user);
+  if (!due || due.at > Date.now() || trackerProtected_(props, user)) return false;
+  const own = trackerStorage_(user) === 'own', late = Date.now() > due.at + DELETE_RETRY_DAYS * 86400000;
+  // Someone from before per-user folders gets one now, so their Sheet and pictures leave together.
+  if (!own && !user.folderId) { trackerUserFolder_(props, user); user = trackerRegistry_(props, false).users.get(email); }
+  const registry = trackerRegistry_(props, false);
+  const others = new Set([props.getProperty('TRACKER_FOLDER_ID')]);
+  registry.users.forEach(u => { if (u.email !== email && u.folderId) others.add(u.folderId); });
+  if (!user.folderId || others.has(user.folderId)) throw new Error('The folder of ' + sha_(email).slice(0, 8) + ' is shared with another account, so nothing was deleted.');
+  const gone = own ? leaveOwnFolder_(props, user, due.folder === 'trash') : trashStorage_(props, 'app', user.folderId, email);
+  if (!gone && !late) return false;
+  // Copies left behind by a move go now instead of after 30 days.
+  const saved = readJson_(props, driveTokenKey_(email), null), copies = readJson_(props, 'TRACKER_OLD_COPIES', []);
+  copies.filter(c => c.email === email && c.folderId !== user.folderId && !others.has(c.folderId) && (c.storage !== 'own' || (saved && saved.pid === c.pid)))
+    .forEach(c => trashStorage_(props, c.storage, c.folderId, email));
+  const move = readJson_(props, moveKey_(email), null);
+  if (move && move.folderId !== user.folderId && !others.has(move.folderId)) trashStorage_(props, move.to, move.folderId, email);
+  // From here the account no longer exists.
+  registry.sh.deleteRow(registry.users.get(email).row);
+  SpreadsheetApp.flush();
+  forgetTrackerUsers_(props);
+  const rest = readJson_(props, 'TRACKER_OLD_COPIES', []).filter(c => c.email !== email);
+  if (rest.length) props.setProperty('TRACKER_OLD_COPIES', JSON.stringify(rest)); else props.deleteProperty('TRACKER_OLD_COPIES');
+  [trackerSessionsKey_(user), moveKey_(email), trackerBackupKey_(user), 'TRACKER_PROVISION_' + sha_(email), 'LEDGER_REV_' + user.sheetId,
+    'REMINDERS_SENT_' + user.sheetId, 'PIN_RESET_' + user.sheetId].forEach(key => props.deleteProperty(key));
+  forgetDriveToken_(props, email);
+  if (own && due.folder === 'trash' && !gone && trackerMailAllowed_(props)) {
+    MailApp.sendEmail({ to: email, subject: 'Your Finance Tracker account was deleted',
+      body: 'Your Finance Tracker account was deleted, but the app could no longer reach your Google Drive.\n\nThe folder "Finance Tracker – ' + email + '" is still in your Google Drive. You can delete it there yourself.' });
+  }
+  return true;
+}
+
+/** Trashes the folder in the person's own Drive if they asked for that, then takes the app's account off it. */
+function leaveOwnFolder_(props, user, trash) {
+  const path = '/files/' + encodeURIComponent(user.folderId), owner = props.getProperty('TRACKER_OWNER_EMAIL');
+  try {
+    const token = driveToken_(props, user.email);
+    if (trash) driveCall_(token, 'patch', path + '?fields=id', { trashed: true });
+    (driveCall_(token, 'get', path + '/permissions?fields=' + encodeURIComponent('permissions(id,emailAddress,role)')).permissions || [])
+      .filter(p => p.role !== 'owner' && trackerEmail_(p.emailAddress) === trackerEmail_(owner))
+      .forEach(p => driveCall_(token, 'delete', path + '/permissions/' + encodeURIComponent(p.id)));
+    return true;
+  } catch (err) {
+    console.warn('Folder in own Drive: ' + (err && err.message || err));
+    return false;
+  }
+}
+
 /* ---------- Reminder emails ----------
  * The app saves each reminder as a Settings row "rem:<id>" whose value is JSON:
  * { title, note, due (yyyy-MM-dd), time (HH:mm), repeat, every, before, onDay, channel, active, doneThrough, updatedAt }.
@@ -1728,7 +1893,10 @@ function sendReminderEmails() {
   catch (err) { console.warn('Old copies: ' + (err && err.message || err)); }
   const ledgers = [];
   if (managedTrackerEnabled_(props)) {
-    trackerRegistry_(props, false).users.forEach(user => ledgers.push({ sheetId: user.sheetId, email: user.email }));
+    const users = trackerRegistry_(props, false).users;
+    users.forEach(user => { if (!trackerDeletion_(user)) ledgers.push({ sheetId: user.sheetId, email: user.email }); });
+    try { purgeDeletedAccounts_(props, users); }
+    catch (err) { console.warn('Account deletion: ' + (err && err.message || err)); }
   } else if (props.getProperty('SPREADSHEET_ID')) {
     ledgers.push({ sheetId: props.getProperty('SPREADSHEET_ID'), email: '' });
   }

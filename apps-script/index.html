@@ -1514,10 +1514,10 @@ async function api(action, payload = {}, auth = managedSession, timeoutMs = 9000
     if (auth && j.storage) noteStorage(j);
     if (!j.ok) {
       if (auth && (j.code === 'auth' || (auth.token && (j.code === 'setup' || j.error === 'Unknown action')))) {
-        throw new ConnError('managedauth', j.error);
+        throw Object.assign(new ConnError('managedauth', j.error), { deleting: j.deleting && j.deleteAt });
       }
       if (GAS && j.error === 'Invalid API key') throw new ConnError('badkey', 'That access key was not accepted');
-      throw new Error(j.error || 'Server error');
+      throw Object.assign(new Error(j.error || 'Server error'), { deleting: j.code === 'deleting' && j.deleteAt });
     }
     if (action === 'getAll' || action === 'ping') combinedSync = j.capabilities?.syncBatch === true;
     if (!auth && CFG.url === url) {
@@ -1767,7 +1767,7 @@ async function sync(manual, block) {
     const unreachable = e instanceof ConnError && (e.kind === 'network' || e.kind === 'timeout');
     setSync(unreachable && (isOffline() || !manual) ? 'offline' : 'err', e.message);
     if (unreachable) scheduleRetry();
-    if (managedSession && e.kind === 'managedauth') endManagedSession('Your sign-in expired, or your PIN was changed or reset on another device. Sign in again.');
+    if (managedSession && e.kind === 'managedauth') signedOutBy(e, 'Your sign-in expired, or your PIN was changed or reset on another device. Sign in again.');
     else if (ledgerStore && e.status === 401) { ledgerStore = null; showDriveLogin(e.message); }
     else if (e instanceof ConnError && (e.kind === 'badkey' || e.kind === 'nokey')) { CFG.key = ''; saveCfg(); keyPrompt(e.kind === 'badkey'); }
     else if (manual) { if (e instanceof ConnError) sheet('Sync failed', connHelp(e.kind), `<button class="btn pri" data-act="lclose">OK</button>`); else toast('Sync failed: ' + (e.message || e)); }
@@ -4052,7 +4052,8 @@ function vSettings() {
    <div class="row" style="margin-bottom:12px"><button class="btn pri" data-act="saveconn">${GAS ? 'Save key' : 'Save & connect'}</button><button class="btn" data-act="syncnow">${ic('sync', 20)}Sync now</button></div>`}
    <small>${sub}<br>Pending changes: ${QUEUE.length}<br>Auto-sync runs on open, on return to the app, and every minute while the app is visible.</small></div>
   <div class="card"><button class="btn sm" data-act="showperformance">${ic('trend', 18)}Show performance log</button></div>
-  <div class="card"><h3>Tools</h3><div class="row" style="flex-wrap:wrap"><button class="btn sm" data-act="backup">${ic('download', 18)}Download backup</button>${hasConnection() ? '' : `<button class="btn sm" data-act="sample">Load sample data</button>`}<button class="btn sm danger" data-act="wipe">Clear this device</button></div><small style="display:block;margin-top:10px">“Clear this device” removes the local copy and unsent changes. Data already in your Google Sheet is not touched.</small></div>`;
+  <div class="card"><h3>Tools</h3><div class="row" style="flex-wrap:wrap"><button class="btn sm" data-act="backup">${ic('download', 18)}Download backup</button>${hasConnection() ? '' : `<button class="btn sm" data-act="sample">Load sample data</button>`}<button class="btn sm danger" data-act="wipe">Clear this device</button></div><small style="display:block;margin-top:10px">“Clear this device” removes the local copy and unsent changes. Data already in your Google Sheet is not touched.</small></div>
+  ${deleteCard()}`;
 }
 ACT.tplsort = () => { DB.templates.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach((t, i) => { if (t.order !== i) up('Templates', { ...t, order: i }); }); render(); toast('Sorted A–Z'); };
 // Auto-sort: unlocked items go A–Z; a locked item keeps its current position in the list.
@@ -6061,7 +6062,7 @@ const STORE_INFO = {
   app: 'Kept in a private folder of your own in the app’s Drive. No Google sign-in needed.'
 };
 function noteStorage(reply) {
-  STORE = { at: reply.storage === 'own' ? 'own' : 'app', folder: /^[-\w]{10,}$/.test(reply.storageFolder || '') ? reply.storageFolder : '', ok: reply.storageOk !== false };
+  STORE = { at: reply.storage === 'own' ? 'own' : 'app', folder: /^[-\w]{10,}$/.test(reply.storageFolder || '') ? reply.storageFolder : '', ok: reply.storageOk !== false, del: reply.canDelete === true };
   if (managedSession) LS.set(cacheKey('storage'), STORE);
 }
 function storageCard() {
@@ -6164,7 +6165,7 @@ async function moveStorage(to, link) {
   finally { connecting = false; setBusy(false); }
   if (managedSession !== session) return;
   if (problem) {
-    if (problem instanceof ConnError && problem.kind === 'managedauth') return endManagedSession('Your sign-in expired. Sign in again.');
+    if (problem instanceof ConnError && problem.kind === 'managedauth') return signedOutBy(problem, 'Your sign-in expired. Sign in again.');
     render();
     return storageProblem('Your data was not moved', (problem instanceof ConnError ? 'The connection was lost. Try again to carry on from where it stopped.' : problem.message) + ` Your data is still in ${STORE_NAMES[STORE.at] || STORE_NAMES[from]}.`);
   }
@@ -6172,6 +6173,98 @@ async function moveStorage(to, link) {
   await sync(false, true);
   render();
   toast(`Your data is now in ${STORE_NAMES[to]}` + (done.missing ? `. ${done.missing} ${done.missing === 1 ? 'image was' : 'images were'} already missing from Drive.` : ''));
+}
+
+/* ---------- Delete account ----------
+ * Settings → Delete account asks for the PIN (deleteAccount). The server signs out every device and emails the date;
+ * the data is deleted 14 days later. Until then a correct sign-in gets the reply 'deleting', and the sign-in screen
+ * asks whether to keep the account (keepAccount: true). delete-account.html does the same with an emailed code. */
+const deletionDay = at => new Date(at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+function deleteCard() {
+  if (!managedSession || !STORE?.del) return '';
+  return `<div class="card"><h3>Delete account</h3><p style="margin:0 0 12px;line-height:1.45">Deletes your account and all your data on every device. You can save a backup first.</p><button class="btn full danger" data-act="accdel">Delete my account</button></div>`;
+}
+ACT.accdel = () => {
+  if (!managedSession || !STORE) return;
+  if (isOffline()) return toast('Connect to the internet to delete your account');
+  const own = STORE.at === 'own';
+  const d = sheet('Delete your account?', `<p style="margin:4px 0 8px;line-height:1.45">This deletes the account <b style="overflow-wrap:anywhere">${esc(managedSession.email)}</b> and everything in it:</p>
+    <ul style="margin:0 0 14px;padding-left:20px;line-height:1.5"><li>Accounts, records, planned payments and debts</li><li>Reminders, notes and birthdays</li><li>Receipts, photos and backups</li></ul>
+    ${own ? `<fieldset class="ml-store"><legend>The folder in your Google Drive</legend>${[['keep', 'Keep my folder', 'The Sheet and images stay in your Drive. The app loses access to them.'], ['trash', 'Delete my folder too', 'It goes to your Google Drive trash, and Google empties that after 30 days.']].map(([k, l, t], i) =>
+      `<label class="ml-opt"><input type="radio" name="del-folder" value="${k}"${i ? '' : ' checked'}><span><b>${l}</b><small>${t}</small></span></label>`).join('')}</fieldset>` : ''}
+    ${inAndroidWebView ? `<p class="mut" style="margin:0;line-height:1.45">Want a copy first? The Android app can’t save files, so open <b style="overflow-wrap:anywhere">dtejada3.github.io/FinTracker/home</b> in a browser, sign in and choose Download backup in Settings.</p>`
+      : `<p class="mut" style="margin:0 0 10px;line-height:1.45">Want a copy first? Your records are saved to a file on this device. Images are not in the file.</p><button class="btn full" data-act="backup">${ic('download', 18)}Download backup</button>`}`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn danger" id="del-next">Continue</button>`);
+  $('#del-next', d).onclick = () => { const folder = $('[name=del-folder]:checked', d)?.value || 'keep'; closeLayer(d); deletePinSheet(folder); };
+};
+function deletePinSheet(folder) {
+  const n = QUEUE.length;
+  const d = sheet('Enter your PIN to delete', `${n ? `<p class="neg" role="alert" style="margin:4px 0 14px;line-height:1.45"><b>${n} ${n === 1 ? 'change' : 'changes'} on this device ${n === 1 ? 'hasn’t' : 'haven’t'} synced.</b> ${n === 1 ? 'It' : 'They'} will be lost if you delete now. To keep ${n === 1 ? 'it' : 'them'}, cancel and tap Sync now first.</p>` : ''}
+    <p style="margin:4px 0 14px;line-height:1.45"><b>You have 14 days to change your mind.</b> You’ll be signed out everywhere. Sign in by ${deletionDay(Date.now() + 14 * 864e5)} to keep your account. After that it can’t be brought back.</p>
+    ${pinField('del-pin', 'Your 6-digit PIN', 'current-password')}<p class="neg" id="del-err" role="alert" style="margin:0" hidden></p>`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn danger" id="del-ok">Delete account</button>`);
+  const pin = $('#del-pin', d), err = $('#del-err', d), say = text => { err.textContent = text; err.hidden = !text; };
+  digits6(pin);
+  const run = async () => {
+    if (pin.value.length !== 6) return say('Enter your 6-digit PIN.');
+    if (isOffline()) return say('Connect to the internet to delete your account.');
+    if (syncing || connecting) return say('Wait for the current sync to finish, then try again.');
+    const session = managedSession;
+    say(''); connecting = true; setBusy(true, 'Deleting your account…');
+    let result, problem;
+    try { result = await api('deleteAccount', { confirmPin: pin.value, folder }, session); }
+    catch (e) { problem = e; }
+    finally { connecting = false; setBusy(false); }
+    if (managedSession !== session) return;
+    if (result) return endDeletedSession(result.deleteAt, true);
+    if (problem.kind === 'managedauth') return signedOutBy(problem, 'Your sign-in expired. Sign in again.');
+    pin.value = '';
+    // The request may have reached the server even though its reply didn't come back. The next sync finds out.
+    say(problem instanceof ConnError ? 'The connection was lost, so this may or may not have gone through. Check your email, or try again.' : problem.message);
+  };
+  $('#del-ok', d).onclick = run; pin.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+}
+/** Ends a session the server refused: an expired one, or one of an account that is being deleted. */
+function signedOutBy(err, message) {
+  if (err.deleting) endDeletedSession(err.deleting, false); else endManagedSession(message);
+}
+/** Signs out and removes this account's copy from the device. Changes that never synced stay unless the person agreed to lose them. */
+function endDeletedSession(at, agreed) {
+  const { accountId, email } = managedSession, unsent = agreed ? 0 : QUEUE.length;
+  if (!unsent) { QUEUE = []; queueDirty = false; }
+  // The phone's reminder alarms would go on without the app.
+  try { nativeNotify()?.scheduleReminders('[]'); } catch (e) { }
+  nativeRemSent = null;
+  endManagedSession(unsent ? `${unsent} ${unsent === 1 ? 'change' : 'changes'} on this device never synced. Sign in and keep your account to save ${unsent === 1 ? 'it' : 'them'}.` : '');
+  if (!unsent) forgetDeviceCopy(accountId);
+  showDeleting(at, email);
+}
+async function forgetDeviceCopy(accountId) {
+  const prefix = 'ft_managed_' + accountId + '_';
+  unsavedManagedQueues.delete(accountId);
+  try { Object.keys(localStorage).filter(k => k.startsWith(prefix)).forEach(LS.del); } catch (e) { }
+  await picIndexWork;
+  for (const key of await deviceStore.keys()) if (typeof key === 'string' && key.startsWith(prefix)) await deviceStore.del(key);
+}
+/** The sign-in screen after a deletion was asked for. */
+function showDeleting(at, email) {
+  MLS = { ...newMLS(), view: 'left', at, email };
+  renderManagedLogin();
+}
+/** The sign-in was right, but the account is set to be deleted. `again` repeats the sign-in and keeps the account. */
+function askKeepAccount(at, again) {
+  MLS = { ...newMLS(), view: 'keep', at, email: MLS.email, again };
+  renderManagedLogin();
+}
+function deletingScreen() {
+  const keep = MLS.view === 'keep', day = `<b>${deletionDay(MLS.at)}</b>`;
+  $('#ml-title').textContent = keep ? 'Keep your account?' : 'You’re signed out';
+  $('#ml-foot').innerHTML = '';
+  const root = $('#ml-body');
+  root.innerHTML = `<form id="ml-form" novalidate><p style="margin:0 0 18px;line-height:1.5">${keep ? `It is set to be deleted on ${day}. Everything is still here.` : `Your account will be deleted on ${day}. To keep it, sign in before then.`}</p>
+    <button class="btn pri full" type="submit">${keep ? 'Keep my account' : 'Sign in again'}</button>${keep ? '<button class="btn full" type="button" id="ml-leave" style="margin-top:10px">Sign out and let it be deleted</button>' : ''}</form>`;
+  $('#ml-form', root).addEventListener('submit', managedSubmit);
+  if (keep) $('#ml-leave', root).onclick = () => { if (!mlBusy) { setManagedStatus(''); showDeleting(MLS.at, MLS.email); } };
 }
 
 const newMLS = () => ({ store: 'app', view: 'signin', step: 1, email: '', keyMode: false, minutes: 15 });
@@ -6187,6 +6280,7 @@ function setManagedStatus(message, ok) {
 const mlCreateLabel = () => MLS.store === 'own' && canOwnDrive ? 'Continue with Google' : 'Create account';
 function renderManagedLogin() {
   const v = MLS.view, step = MLS.step;
+  if (v === 'left' || v === 'keep') return deletingScreen();
   $('#ml-title').textContent = v === 'create' ? 'Create account' : v === 'forgot' ? 'Reset your PIN' : 'Sign in';
   const tabs = v === 'forgot' ? '' : `<div class="ml-tabs" role="tablist">${[['signin', 'Sign in'], ['create', 'Create account']].map(([k, l]) =>
     `<button type="button" role="tab" aria-selected="${v === k}" data-ml="${k}">${l}</button>`).join('')}</div>`;
@@ -6253,6 +6347,8 @@ async function mlRun(label, fn) {
 function managedSubmit(event) {
   event.preventDefault();
   if (mlBusy || connecting || managedSession) return;
+  if (MLS.view === 'keep') return MLS.again();
+  if (MLS.view === 'left') return managedNav('signin');
   if (MLS.view === 'signin') return signInManaged();
   if (MLS.step === 1) { MLS.email = $('#ml-email').value.trim().toLowerCase(); return managedSendCode(false); }
   return managedFinish();
@@ -6273,18 +6369,19 @@ function managedFinish() {
   if (bad) return setManagedStatus(bad);
   const create = MLS.view === 'create', auth = { email: MLS.email };
   const own = create && MLS.store === 'own' && canOwnDrive;
-  return mlRun(own ? 'Connecting Google Drive…' : create ? 'Creating your account…' : 'Saving…', async () => {
+  const go = keep => mlRun(own ? 'Connecting Google Drive…' : create ? 'Creating your account…' : 'Saving…', async () => {
     if (own && !MLS.link) MLS.link = await linkDrive(MLS.email);
     if (own && !MLS.link) return setManagedStatus('Google Drive wasn’t connected. No account was made yet.');
     const button = $('#ml-form button[type=submit]');
     if (button && create) button.textContent = 'Creating your account…';
     let result;
     // The connection is kept for another try with a corrected code. It is asked for again only when it has ended.
-    try { result = await api(create ? 'signupFinish' : 'pinForgotFinish', { code, newPin: a, ...(own ? { storage: 'own', link: MLS.link } : {}) }, auth, own ? 200000 : undefined); }
-    catch (err) { if (/^Connect your Google Drive first|Google account|no longer connected/.test(err.message)) MLS.link = ''; throw err; }
+    try { result = await api(create ? 'signupFinish' : 'pinForgotFinish', { code, newPin: a, ...(own ? { storage: 'own', link: MLS.link } : {}), ...keep }, auth, own ? 200000 : undefined); }
+    catch (err) { if (/^Connect your Google Drive first|Google account|no longer connected/.test(err.message)) MLS.link = ''; if (err.deleting) return askKeepAccount(err.deleting, () => go({ keepAccount: true })); throw err; }
     finishManagedSignIn(auth, result);
-    toast(create ? 'Account created' : 'PIN saved. Other devices were signed out.');
+    toast(create ? 'Account created' : keep ? 'Your account is kept, with your new PIN.' : 'PIN saved. Other devices were signed out.');
   });
+  return go();
 }
 function finishManagedSignIn(auth, result) {
   const saved = isManagedToken(result.sessionToken) ? { email: auth.email, token: result.sessionToken } : null;
@@ -6455,7 +6552,8 @@ async function restoreManagedSession() {
       endManagedSession('The saved ledger could not be opened. Sign in again.');
     } else if (err.kind === 'managedauth') {
       forgetManagedSession(saved.token);
-      showManagedLogin('Your saved sign-in has expired or was revoked. Sign in again.');
+      if (err.deleting) { showManagedLogin(); showDeleting(err.deleting, saved.email); }
+      else showManagedLogin('Your saved sign-in has expired or was revoked. Sign in again.');
     } else {
       showManagedRestore(isOffline()
         ? 'You are offline. Connect once on this device to download your ledger; it then opens offline.'
@@ -6482,16 +6580,19 @@ function signInManaged() {
     if (!/^\d{6}$/.test(pin)) return setManagedStatus('Enter your 6-digit PIN (numbers only).');
     auth = { email, pin };
   }
-  return mlRun('Signing in…', async () => {
+  const go = keep => mlRun('Signing in…', async () => {
     try {
-      finishManagedSignIn(auth, await api('login', { remember: true }, auth));
+      finishManagedSignIn(auth, await api('login', { remember: true, ...keep }, auth));
+      if (keep) toast('Your account is kept. Nothing was deleted.');
     } catch (err) {
+      if (err.deleting) return askKeepAccount(err.deleting, () => go({ keepAccount: true }));
       if (managedSession) endManagedSession();
       const field = $('#ml-pin') || $('#ml-key');
       if (field) field.value = '';
       throw err;
     }
   });
+  return go();
 }
 
 async function configureAccess() {
