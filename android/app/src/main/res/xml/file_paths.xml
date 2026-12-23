@@ -2,4 +2,6 @@
 <paths>
     <!-- Photos taken with the camera for a picture field. -->
     <cache-path name="camera" path="camera/" />
+    <!-- Files the page saved, so the share menu can offer them. -->
+    <cache-path name="saves" path="saves/" />
 </paths>
