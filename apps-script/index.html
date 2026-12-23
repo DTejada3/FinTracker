@@ -537,7 +537,12 @@ b,strong{font-weight:700}
 .fmi{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 14px 6px 8px;border-radius:12px;font-size:calc(16px*var(--fz,1));font-weight:600;color:var(--txt);text-align:left}
 .fmi:active,.fmi:focus-visible{background:#F1F5F9;outline:none}
 .fmi .fdot{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:none;color:#fff}
-.fmi.inc .fdot{background:#16A34A}.fmi.exp .fdot{background:#DC2626}.fmi.trf .fdot{background:#2563EB}
+.fmi.inc .fdot{background:#16A34A}.fmi.exp .fdot{background:#DC2626}.fmi.trf .fdot{background:#2563EB}.fmi.scn .fdot{background:#7C3AED}
+.scanmsg{border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:calc(14px*var(--fz,1));line-height:1.45;border:1px solid var(--line);background:var(--card2);display:flex;gap:10px;align-items:center}
+.scanmsg.warn{border-color:var(--orange)}.scanmsg.warn b{color:var(--orange)}.scanmsg.ok b{color:var(--green)}
+.scanmsg button{width:48px;height:48px;border-radius:10px;overflow:hidden;padding:0;flex:none}.scanmsg img{width:100%;height:100%;object-fit:cover;display:block}
+.scanpic{display:block;max-width:100%;max-height:46vh;margin:0 auto 12px;border-radius:12px}
+.irow.unsure{border-color:var(--orange)}.irow .ichk{color:var(--orange);font-size:calc(13px*var(--fz,1));margin-bottom:6px}.irow:not(.unsure) .ichk{display:none}
 /* Press and hold an account tile to open its details. */
 .achip[data-act="selacc"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;transition:transform .15s ease}
 .achip.holding{transform:scale(.96)}
@@ -1405,6 +1410,7 @@ async function api(action, payload = {}, auth = managedSession, timeoutMs = 9000
       const ms = j.timings?.[phase];
       if (Number.isFinite(ms) && ms >= 0) logPerformance(label + ' (' + action + ')', ms, 'measured');
     });
+    if (j.capabilities) canScan = j.capabilities.scan === true;
     if (!j.ok) {
       if (auth && (j.code === 'auth' || (auth.token && (j.code === 'setup' || j.error === 'Unknown action')))) {
         throw new ConnError('managedauth', j.error);
@@ -2220,18 +2226,116 @@ ACT.recfor = () => { UI.rec.acc = UI.selAcc ? [UI.selAcc] : []; UI.rec.fopen = !
 ACT.addtransfer = () => openRecord({ type: 'transfer' });
 // The floating + opens a small menu; picking an entry opens that kind of record form.
 const FAB_ITEMS = [['income', 'inc', 'plus', 'Income'], ['expense', 'exp', 'minus', 'Expense'], ['transfer', 'trf', 'swap', 'Transfer']];
+// Scan receipt shows only while the server says it has a Gemini key.
+let canScan = false;
+const fabItems = () => canScan ? [...FAB_ITEMS, ['scan', 'scn', 'receipt', 'Scan receipt']] : FAB_ITEMS;
 function fabMenu(open) {
   const menu = $('#fabmenu'), btn = $('#fab'); if (!menu || !btn) return;
   const on = open === undefined ? menu.hidden : !!open;
   if (on === !menu.hidden) return;
-  if (on) $('#fabpanel').innerHTML = FAB_ITEMS.map(([t, c, i, n]) => `<button type="button" role="menuitem" class="fmi ${c}" data-act="fabpick" data-t="${t}"><span class="fdot">${ic(i, 20)}</span>${n}</button>`).join('');
+  if (on) $('#fabpanel').innerHTML = fabItems().map(([t, c, i, n]) => `<button type="button" role="menuitem" class="fmi ${c}" data-act="fabpick" data-t="${t}"><span class="fdot">${ic(i, 20)}</span>${n}</button>`).join('');
   menu.hidden = !on; btn.classList.toggle('open', on); btn.setAttribute('aria-expanded', String(on)); syncScrollLock();
   btn.setAttribute('aria-label', on ? 'Close menu' : 'Add a record');
   if (on) $('#fabpanel button').focus({ preventScroll: true });
 }
 ACT.fab = () => fabMenu();
 ACT.fabclose = () => fabMenu(false);
-ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer })[t.dataset.t](); };
+ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer, scan: scanSheet })[t.dataset.t](); };
+// Scan receipt: the server has Gemini read the picture, then the expense form opens filled in.
+// Nothing is saved until the person saves that form.
+function scanSheet() {
+  if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
+  const d = sheet('Scan receipt', '<div id="sc-body"></div>'), box = $('#sc-body', d);
+  let image = '', run = 0;
+  const byHand = () => { closeLayer(d); openScanned(null, image); };
+  const start = msg => {
+    box.innerHTML = `${msg ? `<div class="scanmsg warn" role="alert"><span><b>${esc(msg)}</b></span></div>` : ''}${image ? `<img class="scanpic" src="${esc(image)}" alt="Receipt picture">` : ''}
+      <label class="filebtn" for="sc-img">${ic('camera', 24)}${image ? 'Choose another picture' : 'Take or choose a picture'}</label><input type="file" id="sc-img" accept="image\x2f*" hidden>
+      ${image ? '<div class="row" style="gap:8px;margin-top:12px"><button class="btn" id="sc-hand">Enter by hand</button><button class="btn pri" id="sc-again">Try again</button></div>' : ''}
+      <p class="mut" style="font-size:calc(13.5px*var(--fz,1));line-height:1.5;margin:14px 0 4px">Lay the receipt flat in good light, with the whole receipt in the picture.</p>
+      <p class="mut" style="font-size:calc(13.5px*var(--fz,1));line-height:1.5;margin:0"><b>Before you scan:</b> Google Gemini's free service reads the picture. Google may use it to improve its products, and people there may see it. Cover names, card numbers and other private details first.</p>`;
+    $('#sc-img', d).onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { image = await compressImage(f, 1600, 0.8); } catch (x) { return toast('Could not read that image'); }
+      if (d.isConnected) read();
+    };
+    if (image) { $('#sc-hand', d).onclick = byHand; $('#sc-again', d).onclick = read; }
+  };
+  const read = async () => {
+    if (isOffline()) return start('You are offline. Scanning needs an internet connection.');
+    const mine = ++run;
+    box.innerHTML = `<img class="scanpic" src="${esc(image)}" alt="Receipt picture"><p role="status" style="text-align:center;margin:0 0 12px"><b>Reading the receipt…</b><br><span class="mut">This can take up to a minute.</span></p><button class="btn full" id="sc-stop">Cancel</button>`;
+    $('#sc-stop', d).onclick = () => { run++; start(''); };
+    try {
+      const { receipt } = await api('scanReceipt', { image });
+      if (mine !== run || !d.isConnected) return;
+      closeLayer(d); openScanned(receipt, image);
+    } catch (e) {
+      if (mine === run && d.isConnected) start(e instanceof ConnError && e.kind !== 'managedauth' ? 'The receipt reader could not be reached.' : e.message);
+    }
+  };
+  start('');
+}
+// Turns what was read into the expense form. The printed line amounts win over unit prices.
+function scannedItems(rc) {
+  const items = rc.items.map((x, i) => {
+    let q = x.quantity, u = x.unitPrice || r2(x.lineTotal / q), unsure = x.unsure;
+    if (x.lineTotal && r2(q * u) !== r2(x.lineTotal)) {
+      if (x.unitPrice && Math.abs(q * u - x.lineTotal) > 0.05) unsure = true;
+      u = Math.round(x.lineTotal / q * 1e4) / 1e4;
+      if (r2(q * u) !== r2(x.lineTotal)) { q = 1; u = r2(x.lineTotal); }
+    }
+    const d = x.discount > 0 && x.discount < r2(q * u) ? r2(x.discount) : '';
+    if (!(u > 0) || !x.name || (x.discount > 0 && !d)) unsure = true;
+    return { ...newItem(), n: x.name || 'Item ' + (i + 1), q, u: u || '', d, unsure };
+  });
+  if (rc.charges > 0) items.push({ ...newItem(), n: 'Service charge or tax', u: r2(rc.charges) });
+  return items;
+}
+function openScanned(rc, image) {
+  const copy = { scan: { image, total: rc ? r2(rc.total) : 0, read: !!rc, ok: 0 }, item: '' };
+  if (rc) {
+    const items = scannedItems(rc), store = rc.store, low = store.toLowerCase();
+    const past = DB.records.filter(r => r.type === 'expense' && !r.debtId && low && String(r.payee || '').trim().toLowerCase() === low).sort((a, b) => a.date < b.date ? 1 : -1)[0];
+    copy.payee = past ? past.payee : store;
+    if (past && catById(past.categoryId)) { copy.categoryId = past.categoryId; copy.subCategoryId = subById(past.subCategoryId) ? past.subCategoryId : ''; }
+    const day = new Date(rc.date + 'T00:00:00'), dated = rc.date && !isNaN(day) && day.getDate() === +rc.date.slice(8) && rc.date <= today();
+    if (dated) copy.date = rc.date; else copy.scan.noDate = true;
+    if (items.length > 1) { copy.items = items; copy.disc = { v: rc.discount > 0 ? r2(rc.discount) : '', t: 'f' }; }
+    else {
+      const x = items[0], off = x ? r2(num(x.d) + rc.discount) : 0;
+      copy.item = x ? x.n : store || 'Receipt';
+      if (!x) copy.unit = r2(rc.total);
+      else if (off) copy.unit = r2(Math.max(0, itemGross(x) - off)) || '';
+      else { copy.qty = x.q; copy.unit = x.u; }
+      copy.scan.unsure = !!(x && x.unsure);
+    }
+  }
+  const list = activeAccounts();
+  openRecord({ type: 'expense', copy });
+  F.accountId = UI.selAcc && list.some(a => a.id === UI.selAcc) ? UI.selAcc : list.length === 1 ? list[0].id : '';
+  renderForm();
+}
+const scanOff = () => F.scan && F.scan.total > 0 && F.type === 'expense' ? r2(formTotal() - F.scan.total) : 0;
+function scanMsg() {
+  const s = F.scan, off = scanOff();
+  const more = (s.noDate ? ' The date could not be read, so today is filled in.' : '') + (s.unsure ? ' Some of it was hard to read.' : '');
+  if (!s.read) return ['', 'The receipt picture will be saved with this record.'];
+  if (!s.total) return ['warn', '<b>The printed total could not be read.</b> Check every amount.' + more];
+  if (off) return ['warn', `<b>The total here is ${fmtRaw(formTotal())}, but the receipt says ${fmtRaw(s.total)}</b> (${fmtRaw(Math.abs(off))} ${off > 0 ? 'too much' : 'missing'}). Check the prices.${more}`];
+  return ['ok', `<b>Matches the printed total of ${fmtRaw(s.total)}.</b> Check the details, then save.${more}`];
+}
+const scanBox = () => `<div class="scanmsg" id="f-scan"><button type="button" data-act="imgview" data-src="${esc(F.scan.image)}" aria-label="View the receipt"><img src="${esc(F.scan.image)}" alt=""></button><span role="status"></span></div>`;
+function updScan() {
+  const el = F.scan && g('f-scan'); if (!el) return;
+  const [cls, html] = scanMsg(), text = $('span', el);
+  el.className = 'scanmsg ' + cls; if (text.dataset.h !== html) { text.dataset.h = html; text.innerHTML = html; }
+}
+// The scanned picture is kept as a receipt linked to the saved record.
+function saveScan(recordId, rec) {
+  if (!F.scan || F.edit) return;
+  up('Receipts', { id: uid(), title: rec.payee || rec.item, date: rec.date, amount: rec.amount, note: '', image: F.scan.image, recordId, createdAt: new Date().toISOString() });
+}
 ACT.addincome = () => openRecord({ type: 'income', accountId: UI.selAcc || undefined });
 ACT.addexpense = () => openRecord({ type: 'expense', accountId: UI.selAcc || undefined });
 ACT.addacc = () => accountSheet();
@@ -3774,9 +3878,10 @@ function renderForm() {
   let h = '';
   // Debt payments may be saved with no account; editing one keeps that choice available.
   const noAccOpt = F.debtId ? `<option value="" ${F.accountId ? '' : 'selected'}>No account (balances unchanged)</option>` : '';
+  const pickAcc = F.scan && !F.accountId ? '<option value="" selected hidden>Choose account</option>' : '';
   if (t === 'expense') {
     const canSplit = !F.debtId && activeAccounts().length > 1;
-    h = (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1))
+    h = (F.scan ? scanBox() : '') + (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${pickAcc}${accOpts(F.accountId)}</select>`, 1))
       + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? esc(itemsAutoName(F.items)) : 'What did you buy?'}" autocomplete="off"><div class="sug"></div></div></div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + (F.items ? itemsField() : `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
@@ -3835,7 +3940,7 @@ function itemsField() {
   const rows = F.items.map((x, i) => {
     const cats = '<option value="">Same as record</option>' + userCats(t).map(c => `<option value="${esc(c.id)}" ${c.id === x.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
     const subs = x.c ? subOpts(x.c, x.s) : '<option value="">Same as record</option>';
-    return `<div class="irow"><div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : ''}<div class="iopts">${x.d || x.dOn ? '' : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}${itemPicField(x, i)}</div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
+    return `<div class="irow${x.unsure ? ' unsure' : ''}">${x.unsure ? '<div class="ichk">Hard to read on the receipt. Please check this item.</div>' : ''}<div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : ''}<div class="iopts">${x.d || x.dOn ? '' : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}${itemPicField(x, i)}</div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
   }).join('');
   return `<div class="fld itembox"><span>Items <i>*</i></span><div id="f-items">${rows}</div><div class="isum"><span>${F.items.length} items</span><span>Subtotal <b id="f-igross"></b></span></div><div class="isum off" id="f-ioff" hidden><span>Item discounts</span><b></b></div></div>
    <div class="fld"><span>Discount on the total (optional)</span><div class="tdisc"><input type="number" id="f-disc" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.disc.v)}">${discType('id="f-disct"', F.disc.t)}<b id="f-discoff"></b></div></div>`;
@@ -3912,7 +4017,7 @@ function updTotal() {
   }
   const nm = g('f-item'); if (nm && F.items) nm.placeholder = itemsAutoName(F.items);
   $('#rnum', FL).textContent = t ? nf(t) : '0';
-  updSplit();
+  updSplit(); updScan();
 }
 function bindForm() {
   const bi = (id, key, after) => { const e = g(id); if (e) e.addEventListener('input', () => { F[key] = e.value; if (after) after(); }); };
@@ -3955,7 +4060,8 @@ function bindForm() {
         return;
       }
       if (k === 's') { x.s = el.value; return; }
-      x[k] = el.value; updTotal();
+      x[k] = el.value; if (x.unsure) { x.unsure = false; el.closest('.irow').classList.remove('unsure'); }
+      updTotal();
     };
     ib.addEventListener('change', e => { const x = e.target.dataset.ipic !== undefined && F.items[+e.target.dataset.ipic], f = x && e.target.files[0]; if (f) pickItemPic(x, f); });
     ib.addEventListener('input', readItem); ib.addEventListener('change', readItem);
@@ -4019,6 +4125,9 @@ ACT.rsave = () => {
     if (!(num(F.amount) > 0)) return bad('Enter the amount');
     Object.assign(rec, { item: 'Transfer', toAccountId: F.toAccountId, unitAmount: num(F.amount), amount: num(F.amount), payee: '' });
   }
+  if (scanOff() && F.scan.ok !== rec.amount) {
+    return confirmDlg(`The total here is <b>${fmtRaw(rec.amount)}</b>, but the receipt says <b>${fmtRaw(F.scan.total)}</b>. Save it anyway?`, 'Save anyway', () => { F.scan.ok = rec.amount; ACT.rsave(); }, false);
+  }
   const current = F.edit && DB.records.find(r => r.id === F.id);
   if (t === 'transfer') { if (canSetReportExclusion()) rec.excludeFromReport = true; }
   else if (reportFlagged(F) !== F.initialReportExclusion) {
@@ -4035,7 +4144,8 @@ ACT.rsave = () => {
     moveReceipt(F.id, rec.id);
   }
   writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its, F.disc);
-  up('Records', rec); closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
+  up('Records', rec); if (t === 'expense') saveScan(rec.id, rec);
+  closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
 };
 // Saves a split payment as one record per account. The amounts must add up to the exact total.
 function saveSplit(rec, its) {
@@ -4056,6 +4166,7 @@ function saveSplit(rec, its) {
   before.filter(r => !ids.includes(r.id)).forEach(r => del('Records', r.id));
   if (F.edit && !info) moveReceipt(F.id, ids[0]);
   writeItems(F.edit ? itemsKey({ id: F.id }) : null, ITEMS_PREFIX + 'sp_' + group, its, F.disc);
+  saveScan(ids[0], { ...rec, amount: total });
   closeLayer(FL); toast(F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`); render();
 }
 
