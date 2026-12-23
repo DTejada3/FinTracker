@@ -753,7 +753,11 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .isum.off{color:var(--green)}.isum.off b{color:inherit}.isum[hidden]{display:none}
 .irow .idisc{display:grid;grid-template-columns:auto minmax(0,5fr) 64px minmax(0,6fr);gap:6px;align-items:center;margin-bottom:6px;font-size:calc(13px*var(--fz,1));color:var(--mut)}
 .idisc b,.tdisc b{text-align:right;color:var(--green);overflow-wrap:anywhere}
-.irow .iadd{min-height:36px;padding:4px 6px;margin-bottom:4px;font-size:calc(13px*var(--fz,1))}
+.irow .iopts{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin-bottom:6px}
+.irow .iadd{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:4px 6px;font-size:calc(13px*var(--fz,1));cursor:pointer}
+.irow .ithumb{width:48px;height:48px;border-radius:10px;overflow:hidden;background:var(--line);padding:0;flex:none}
+.irow .ithumb img{width:100%;height:100%;object-fit:cover;display:block}
+.itl .iclip{display:inline-grid;place-items:center;width:40px;height:40px;margin:-10px 0 -10px 2px;vertical-align:middle;color:var(--blue);border-radius:50%}
 .tdisc{display:grid;grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr);gap:8px;align-items:center}
 .itl .off{color:var(--green)}
 .additem{border-style:dashed;margin:-2px 0 14px}
@@ -982,6 +986,7 @@ const ICONS = {
   shield: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z',
   phone: 'M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z',
   savings: '<path d="M19.83 7.5l-2.27-2.27c.07-.42.18-.81.32-1.15.08-.18.12-.37.12-.58 0-.83-.67-1.5-1.5-1.5-1.64 0-3.09.79-4 2h-5C4.46 4 2 6.46 2 9.5S4.5 21 4.5 21H10v-2h2v2h5.5l1.68-5.59 2.82-.94V7.5h-2.17zM13 9H8V7h5v2zm3 2c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z"/>',
+  clip: 'M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z',
   camera: 'M9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8a3 3 0 100 6 3 3 0 000-6z',
   sync: 'M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z',
   handle: 'M20 9H4v2h16V9zM4 15h16v-2H4v2z',
@@ -1986,11 +1991,16 @@ const cardPayParts = group => ['x', 'c'].map(k => DB.records.find(r => r.id === 
 // An item's discount is d (value) and dt ('f' amount or 'p' percent); a is then the subtotal after it.
 // A discount on the whole record is one more entry, { n: 'Discount', a: minus the amount, o: 'f' or 'p',
 // v: value }, which itemsOf leaves out and discOf reads. All a values always add up to the record total.
+// An item's photo is a row of its own in Receipts, id "ipic_<id>", and the item keeps that id in p. So photos
+// upload, sync and cache like receipt pictures. The Receipts tab leaves these rows out (isItemPic).
 // It is a Settings row, so the Records sheet needs no new column. The key is the record id, or "sp_<group>" for a split
 // payment. The record keeps the total. An item with no category uses the record's category and
 // sub category. Stats count each item under its own category (expandItems).
 const ITEMS_PREFIX = 'items:';
 const itemsKey = r => { const i = splitInfo(r); return ITEMS_PREFIX + (i ? 'sp_' + i.group : r.id); };
+const isItemPic = x => String(x.id).startsWith('ipic_');
+// An item's photo. In the form, pic holds a photo picked or removed ('') but not saved yet.
+const itemPic = x => x.pic !== undefined ? x.pic : (x.p && (DB.receipts.find(y => y.id === x.p) || {}).image) || '';
 function itemsOf(r) {
   if (!r || (r.type !== 'expense' && r.type !== 'income') || cardPayInfo(r)) return [];
   const v = (DB.settings || {})[itemsKey(r)]; if (!v) return [];
@@ -1998,7 +2008,7 @@ function itemsOf(r) {
     const a = JSON.parse(v);
     return Array.isArray(a) ? a.filter(x => x && typeof x === 'object' && !x.o).map(x => {
       const a = r2(num(x.a)), q = num(x.q) > 0 ? num(x.q) : 1, d = num(x.d) > 0 ? num(x.d) : '';
-      return { n: String(x.n ?? ''), a, q, u: q === 1 && !d ? a : num(x.u) > 0 ? num(x.u) : a / q, d, dt: x.dt === 'p' ? 'p' : 'f', c: String(x.c || ''), s: String(x.s || '') };
+      return { n: String(x.n ?? ''), a, q, u: q === 1 && !d ? a : num(x.u) > 0 ? num(x.u) : a / q, d, dt: x.dt === 'p' ? 'p' : 'f', c: String(x.c || ''), s: String(x.s || ''), p: String(x.p || '') };
     }) : [];
   } catch (e) { return []; }
 }
@@ -2034,15 +2044,27 @@ function itemCat(r, x) {
   return { categoryId: x.c, subCategoryId: sc && sc.categoryId === x.c ? x.s : '' };
 }
 // Saves a record's items under newKey (only with 2 or more items) and removes the row under
-// oldKey when the record's key changed or it has no items any more.
+// oldKey when the record's key changed or it has no items any more. New photos are saved, and the photo
+// rows of items or photos that are gone are deleted.
+function itemPicIds(key) {
+  try { return JSON.parse((DB.settings || {})[key] || '[]').map(x => x && x.p).filter(Boolean); } catch (e) { return []; }
+}
 function writeItems(oldKey, newKey, items, disc) {
-  const keep = !!newKey && !!items && items.length > 1;
+  const keep = !!newKey && !!items && items.length > 1, before = new Set([oldKey, newKey].filter(Boolean).flatMap(itemPicIds));
   if (keep) {
-    const rows = items.map(x => ({ n: x.n, a: x.a, ...(num(x.q) > 0 && (num(x.q) !== 1 || num(x.d) > 0) ? { q: num(x.q), u: num(x.u) } : {}), ...(num(x.d) > 0 ? { d: num(x.d), dt: x.dt === 'p' ? 'p' : 'f' } : {}), c: x.c || '', s: x.c ? (x.s || '') : '' }));
+    const picId = x => {
+      if (x.pic === undefined) return x.p || '';
+      if (!x.pic) return '';
+      const id = x.p || 'ipic_' + uid(), old = DB.receipts.find(y => y.id === id);
+      up('Receipts', { id, title: x.n, date: old ? old.date : today(), amount: 0, note: '', image: x.pic, recordId: '', createdAt: old ? old.createdAt : new Date().toISOString() });
+      return id;
+    };
+    const rows = items.map(x => { const p = picId(x); before.delete(p); return { n: x.n, a: x.a, ...(num(x.q) > 0 && (num(x.q) !== 1 || num(x.d) > 0) ? { q: num(x.q), u: num(x.u) } : {}), ...(num(x.d) > 0 ? { d: num(x.d), dt: x.dt === 'p' ? 'p' : 'f' } : {}), c: x.c || '', s: x.c ? (x.s || '') : '', ...(p ? { p } : {}) }; });
     if (disc && num(disc.v) > 0) rows.push({ n: 'Discount', a: -itemSums(items, disc).off, o: disc.t === 'p' ? 'p' : 'f', v: num(disc.v) });
     setSetting(newKey, JSON.stringify(rows));
   }
   if (oldKey && (!keep || oldKey !== newKey) && DB.settings && Object.prototype.hasOwnProperty.call(DB.settings, oldKey)) del('Settings', oldKey);
+  before.forEach(id => { if (DB.receipts.some(x => x.id === id)) del('Receipts', id); });
 }
 const dropItems = r => writeItems(itemsKey(r), null, null);
 // For stats: a record with items becomes one entry per item, under the item's category. A split
@@ -3264,12 +3286,12 @@ ACT.debtpayall = t => debtPayAll(t.dataset.p, t.dataset.dir);
 const thumb = (u, w) => /^https:\/\/drive\.google\.com\/thumbnail/.test(u || '') ? u.replace(/sz=w\d+/, 'sz=w' + w) : u;
 function filteredReceipts() {
   const rg = periodRange(UI.periods.rcp), q = UI.rcp.q.trim().toLowerCase();
-  return DB.receipts.filter(r => inRange(r.date, rg) && (!q || textHas([r.title, r.note, String(r.amount), r.date, fmtD(r.date), r.recordId && DB.records.find(x => x.id === r.recordId) ? DB.records.find(x => x.id === r.recordId).item : ''].join(' '), searchTerms(q))))
+  return DB.receipts.filter(r => !isItemPic(r) && inRange(r.date, rg) && (!q || textHas([r.title, r.note, String(r.amount), r.date, fmtD(r.date), r.recordId && DB.records.find(x => x.id === r.recordId) ? DB.records.find(x => x.id === r.recordId).item : ''].join(' '), searchTerms(q))))
     .sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt)));
 }
 function rcpList() {
   const list = filteredReceipts();
-  if (!list.length) return `<div class="empty">${DB.receipts.length ? 'No receipts match your search.' : 'No receipts yet.<br>Tap “Add receipt” to keep a photo of one.'}</div>`;
+  if (!list.length) return `<div class="empty">${DB.receipts.some(r => !isItemPic(r)) ? 'No receipts match your search.' : 'No receipts yet.<br>Tap “Add receipt” to keep a photo of one.'}</div>`;
   const total = list.reduce((s, r) => s + num(r.amount), 0);
   return `<div class="kpis" style="padding-top:14px"><div class="kpi"><span class="lbl">Receipts</span><b>${list.length}</b></div><div class="kpi"><span class="lbl">Total amount</span><b>${fmt(total)}</b></div></div>
   <div class="rgrid">${list.slice(0, UI.rcp.limit).map(r => `<div class="rcard" data-act="rcopen" data-id="${esc(r.id)}"><div class="rimg">${r.image ? `<img loading="lazy" src="${esc(thumb(r.image, 400))}" alt="">` : ic('receipt', 40)}</div><div class="rbody"><b>${esc(r.title)}</b><small>${fmtD(r.date)}</small>${num(r.amount) ? `<span class="rtot">${fmt(r.amount)}</span>` : ''}</div></div>`).join('')}</div>
@@ -3626,7 +3648,7 @@ function duplicateRecord(r) {
     amount: head.type === 'expense' ? '' : (num(head.amount) || ''), payee: head.payee || '', note: head.note || '', toAccountId: live(head.toAccountId), date: today() };
   if (reportFlagged(head)) copy.excludeFromReport = true;
   if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
-  const its = itemsOf(head); if (its.length > 1) { copy.items = its.map(x => ({ ...x })); copy.disc = discOf(head); }
+  const its = itemsOf(head); if (its.length > 1) { copy.items = its.map(x => ({ ...x, p: '', pic: itemPic(x) || undefined })); copy.disc = discOf(head); }
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
 // Duplicate asks whether to copy the record as a new record or as a planned payment.
@@ -3792,13 +3814,28 @@ function splitField() {
 const formTotal = () => F.items && F.type !== 'transfer' ? itemSums(F.items, F.disc).total : F.type === 'expense' ? r2(num(F.qty) * num(F.unit)) : num(F.amount);
 // The item rows of the record form (F.items). Each subtotal is quantity × unit price; the total is
 // the sum of the subtotals and can't be typed.
+// The photo part of an item row: Add photo, or the picture with Replace and Remove.
+function itemPicField(x, i) {
+  const pic = itemPic(x), pick = label => `<label class="link iadd" for="f-ipic${i}">${pic ? '' : ic('clip', 18)}${label}</label><input type="file" id="f-ipic${i}" data-ipic="${i}" accept="image\x2f*" hidden>`;
+  if (x.busy) return '<span class="iadd mut">Loading photo…</span>';
+  return pic ? `<button type="button" class="ithumb" data-act="imgview" data-src="${esc(thumb(pic, 2000))}" aria-label="View the photo of item ${i + 1}"><img src="${esc(thumb(pic, 400))}" alt=""></button>${pick('Replace')}<button type="button" class="link iadd" data-act="itempicdel" data-i="${i}">Remove</button>` : pick('Add photo');
+}
+ACT.itempicdel = t => { const x = F.items && F.items[+t.dataset.i]; if (!x) return; x.pic = ''; renderForm(); };
+// Shrinks a picked photo and shows it in its item row. The row object is kept, so the photo stays with its
+// item if rows are added or removed meanwhile.
+async function pickItemPic(x, file) {
+  const form = F, layer = FL, show = () => { if (F === form && FL === layer && layer.isConnected) renderForm(); };
+  x.busy = true; show();
+  try { x.pic = await compressImage(file, 1000, 0.7); } catch (e) { toast('Could not read that image'); }
+  x.busy = false; show();
+}
 const discType = (attrs, v) => `<select ${attrs} aria-label="Discount type"><option value="f">${esc(CUR)}</option><option value="p" ${v === 'p' ? 'selected' : ''}>%</option></select>`;
 function itemsField() {
   const t = F.type === 'income' ? 'income' : 'expense';
   const rows = F.items.map((x, i) => {
     const cats = '<option value="">Same as record</option>' + userCats(t).map(c => `<option value="${esc(c.id)}" ${c.id === x.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
     const subs = x.c ? subOpts(x.c, x.s) : '<option value="">Same as record</option>';
-    return `<div class="irow"><div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}<div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
+    return `<div class="irow"><div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : ''}<div class="iopts">${x.d || x.dOn ? '' : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}${itemPicField(x, i)}</div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
   }).join('');
   return `<div class="fld itembox"><span>Items <i>*</i></span><div id="f-items">${rows}</div><div class="isum"><span>${F.items.length} items</span><span>Subtotal <b id="f-igross"></b></span></div><div class="isum off" id="f-ioff" hidden><span>Item discounts</span><b></b></div></div>
    <div class="fld"><span>Discount on the total (optional)</span><div class="tdisc"><input type="number" id="f-disc" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.disc.v)}">${discType('id="f-disct"', F.disc.t)}<b id="f-discoff"></b></div></div>`;
@@ -3824,13 +3861,17 @@ ACT.itemdel = t => {
     const had = num(gone && gone.d) > 0 || F.items.some(x => num(x.d) > 0) || num(F.disc.v) > 0;
     const x = F.items[0] || newItem();
     if (F.type === 'expense') { F.item = String(F.item || '').trim() || x.n; F.qty = num(x.q) > 0 ? x.q : 1; F.unit = x.u; } else F.amount = itemGross(x) || '';
-    F.items = null; F.disc = { v: '', t: 'f' }; toast(had ? 'Back to a single amount. Discounts were removed.' : 'Back to a single amount');
+    // The last item's photo becomes the record's picture when it has none.
+    const pic = itemPic(x), moved = pic && F.type === 'expense' && !F.image; if (moved) F.image = pic;
+    F.items = null; F.disc = { v: '', t: 'f' }; const lost = [had && 'Discounts', pic && !moved && 'the item photo'].filter(Boolean).join(' and ');
+    toast('Back to a single amount' + (lost ? `. ${lost[0].toUpperCase() + lost.slice(1)} ${/Disc/.test(lost) ? 'were' : 'was'} removed.` : ''));
   }
   renderForm();
 };
 // Checks the item rows before saving: each needs a name, a quantity and a price. Returns null if one is missing.
 function cleanItems() {
-  const its = F.items.map(x => ({ n: String(x.n || '').trim(), q: num(x.q), u: num(x.u), a: itemSub(x), d: num(x.d) > 0 ? num(x.d) : '', dt: x.dt === 'p' ? 'p' : 'f', c: x.c || '', s: x.c ? (x.s || '') : '' }));
+  if (F.items.some(x => x.busy)) { toast('A photo is still loading. Try again in a moment.'); return null; }
+  const its = F.items.map(x => ({ n: String(x.n || '').trim(), q: num(x.q), u: num(x.u), a: itemSub(x), d: num(x.d) > 0 ? num(x.d) : '', dt: x.dt === 'p' ? 'p' : 'f', c: x.c || '', s: x.c ? (x.s || '') : '', p: x.p || '', pic: x.pic }));
   const bad = its.findIndex(x => !x.n || !(x.q > 0) || !(itemGross(x) > 0));
   if (bad >= 0) { toast(!its[bad].n ? `Enter a name for item ${bad + 1}` : !(its[bad].q > 0) ? `Enter a quantity for item ${bad + 1}` : its[bad].u < 0 ? `Item ${bad + 1} has a negative price. Use the Discount field instead.` : `Enter a price for item ${bad + 1}`); return null; }
   const neg = F.items.findIndex(x => num(x.d) < 0 || discTooBig(itemGross(x), x.d, x.dt));
@@ -3916,6 +3957,7 @@ function bindForm() {
       if (k === 's') { x.s = el.value; return; }
       x[k] = el.value; updTotal();
     };
+    ib.addEventListener('change', e => { const x = e.target.dataset.ipic !== undefined && F.items[+e.target.dataset.ipic], f = x && e.target.files[0]; if (f) pickItemPic(x, f); });
     ib.addEventListener('input', readItem); ib.addEventListener('change', readItem);
   }
   const bindReport = () => { const rf = g('f-report-exclusion'); if (rf) rf.addEventListener('change', () => { F.excludeFromReport = rf.checked; }); };
@@ -4049,7 +4091,8 @@ function itemsBlock(r, its) {
   const disc = discOf(r), s = itemSums(its, disc), line = (k, n, off) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : ''}${fmt(n)}</b></div>`;
   return `<div class="itemlist"><b>Items · ${its.length}</b>${its.map(x => {
     const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId);
-    return `<div class="itl"><div>${esc(x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
+    const pic = itemPic(x);
+    return `<div class="itl"><div>${esc(x.n)}${pic ? `<button type="button" class="iclip" data-act="imgview" data-src="${esc(thumb(pic, 2000))}" aria-label="View the photo of ${esc(x.n)}">${ic('clip', 20)}</button>` : ''}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
   }).join('')}${s.itemOff || s.off ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${line('Total', s.total)}</div>`;
 }
 function recDetail(id) {
@@ -4510,7 +4553,7 @@ function pools() {
   });
   DB.planned.forEach(p => { add('payee', p.payee); add('note', p.note); add('pname', p.name); add('pamt', p.amount); if (p.repeat === 'custom') add('days', p.customDays); });
   DB.templates.forEach(t => { add('payee', t.payee); add('note', t.note); add('pname', t.name); add('item', t.item); add(t.type === 'income' ? 'incamt' : t.type === 'transfer' ? 'trfamt' : 'unit', t.amount); });
-  DB.receipts.forEach(r => { add('rtitle', r.title); add('rsearch', r.title); add('rsearch', r.note); add('note', r.note); });
+  DB.receipts.forEach(r => { if (isItemPic(r)) return; add('rtitle', r.title); add('rsearch', r.title); add('rsearch', r.note); add('note', r.note); });
   DB.debts.forEach(d => { add('person', d.person); add('reason', d.note); add('damt', d.amount); });
   DB.categories.forEach(c => add('catname', c.name)); DB.subcategories.forEach(c => add('catname', c.name)); activeAccounts().forEach(a => add('accname', a.name));
   _pools = P; _poolsVer = ver; return P;
