@@ -916,6 +916,21 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--blue2);outline-offset
 .mschk input[type=checkbox]{width:44px;height:26px;order:2;margin-left:auto}
 .mschk span{order:1;flex:1}
 @media (prefers-reduced-motion:reduce){input[type=checkbox],input[type=checkbox]::before{transition:none}}
+/* Search results: the line items that match, under their transaction */
+mark{background:#FDE68A;color:inherit;border-radius:3px}html[data-theme="dark"] mark{background:#854D0E}
+.item.hashits{flex-wrap:wrap;row-gap:8px}
+.ihits{flex:0 0 100%;min-width:0;display:grid;gap:6px}
+.ihit{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:44px;padding:7px 12px;text-align:left;background:rgba(37,99,235,.1);border-left:3px solid var(--blue);border-radius:4px 10px 10px 4px;font-size:calc(15px*var(--fz,1))}
+.ihit span{min-width:0;overflow-wrap:anywhere}.ihit>b{flex:none;font-weight:600;white-space:nowrap}
+.itl.on{background:rgba(37,99,235,.12);border-radius:10px;margin:0 -8px;padding:8px}
+.itl.li{flex-wrap:wrap;row-gap:0}.itl.li>div{flex:1 1 0}.itl .idup{flex:0 0 100%;display:flex;align-items:center;min-height:44px;margin:0 0 -8px;font-size:calc(14px*var(--fz,1));text-align:left}
+/* Automatic rules */
+.rulebox{border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:calc(14px*var(--fz,1));line-height:1.45;border:1px solid var(--line);background:var(--card2);overflow-wrap:anywhere}
+.rulebox:empty{display:none}.rulebox .link{min-height:40px;font-size:calc(14px*var(--fz,1))}
+.rulerow{padding:10px 0;border-bottom:1px solid var(--line)}.rulerow .chk{padding:4px 0 8px}.rulerow .chk>div{min-width:0;overflow-wrap:anywhere}
+.rulerow .row{flex-wrap:wrap}.rulerow .row .btn{flex:none}
+.runrow{align-items:flex-start;border-bottom:1px solid var(--line);padding:10px 0}.runrow>div{min-width:0;overflow-wrap:anywhere}
+#toast.act{pointer-events:auto;width:max-content;display:flex;align-items:center;gap:14px;text-align:left}#toast button{color:#93C5FD;font-weight:700;min-height:32px;padding:0 4px;flex:none}
 
 </style>
 </head>
@@ -1411,8 +1426,8 @@ function settlePlanned(p, o = {}) {
     const id = 'pp_' + p.id + '_' + p.nextDue;
     if (!DB.records.some(r => r.id === id)) {
       const amt = o.amount != null ? o.amount : num(p.amount);
-      const tr = p.type === 'transfer';
-      up('Records', { id, date: o.date || p.nextDue, type: p.type, accountId: o.accountId || p.accountId, toAccountId: tr ? (o.toAccountId || p.toAccountId || '') : '', qty: 1, item: tr ? 'Transfer' : p.name, categoryId: tr ? '' : (p.categoryId || ''), subCategoryId: tr ? '' : (p.subCategoryId || ''), unitAmount: amt, amount: amt, payee: tr ? '' : (p.payee || ''), note: tr ? [p.name, p.note].filter(Boolean).join(' · ') : (p.note || ''), image: '', plannedId: p.id, debtId: '', createdAt: new Date().toISOString() });
+      const tr = p.type === 'transfer', ru = o.noRules ? null : planRules(p), k = ru || p;
+      up('Records', { id, date: o.date || p.nextDue, type: p.type, accountId: o.accountId || p.accountId, toAccountId: tr ? (o.toAccountId || p.toAccountId || '') : '', qty: 1, item: tr ? 'Transfer' : ru ? ru.item : p.name, categoryId: tr ? '' : (k.categoryId || ''), subCategoryId: tr ? '' : (k.subCategoryId || ''), unitAmount: amt, amount: amt, payee: tr ? '' : (p.payee || ''), note: tr ? [p.name, p.note].filter(Boolean).join(' · ') : (p.note || ''), image: '', plannedId: p.id, debtId: '', createdAt: new Date().toISOString() });
     }
   }
   const np = { ...p }, nx = nextOccurrence(p);
@@ -1874,7 +1889,12 @@ function loadFilters() {
 const accN = id => id ? (accById(id) || { name: '(deleted)' }).name : 'No account';
 
 let toastT = null;
-function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+// undo adds an Undo button and keeps the message up for longer.
+function toast(m, undo) {
+  const t = $('#toast'), off = () => t.classList.remove('on', 'act'); t.textContent = m; t.classList.add('on'); t.classList.toggle('act', !!undo);
+  if (undo) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Undo'; b.onclick = () => { off(); undo(); }; t.append(b); }
+  clearTimeout(toastT); toastT = setTimeout(off, undo ? 9000 : 2600);
+}
 const LAYERS = [];
 // The open or minimized chat (see chatSheet), or null.
 let CHAT = null;
@@ -2370,7 +2390,9 @@ function moveReceipt(from, to) { DB.receipts.filter(x => x.recordId === from).fo
 // Records multi-select. ids are the ids of the rows shown (a split payment's lead part);
 // vis is every row the current search, filters and period show, for Select all.
 const RSEL = { on: false, ids: new Set(), vis: [], held: false, timer: 0, start: null };
-function recRow(r) {
+// terms are the words searched for: they are marked, and the line items that match are listed under the row.
+const HITS_MAX = 5;
+function recRow(r, terms) {
   let title, subH, cls, sign = '', amt = num(r.amount), c1 = accColor(r.accountId), bg = c1;
   if (r.type === 'transfer') { title = 'Transfer'; bg = `linear-gradient(135deg, ${c1} 50%, ${accColor(r.toAccountId)} 50%)`; subH = `${accTag(r.accountId)} → ${accTag(r.toAccountId)}${r.note ? ' · ' + esc(r.note) : ''}`; cls = 'trf'; }
   else if (r.type === 'adjust') { title = 'Balance adjustment'; subH = accTag(r.accountId); cls = amt >= 0 ? 'inc' : 'exp'; sign = amt >= 0 ? '+' : '-'; amt = Math.abs(amt); }
@@ -2378,14 +2400,16 @@ function recRow(r) {
     title = (r.type === 'expense' && num(r.qty) !== 1 ? `${r.qty}× ` : '') + (r.item || catName(r));
     const s = subById(r.subCategoryId), c = catName(r);
     const accs = r._splitAccounts ? r._splitAccounts.map(accTag).join(' + ') : accTag(r.accountId);
-    subH = [esc(c + (s ? ' › ' + s.name : '')), r.payee ? esc(r.payee) : '', accs].filter(Boolean).join(' · ');
+    subH = [hiText(c + (s ? ' › ' + s.name : ''), terms), r.payee ? hiText(r.payee, terms) : '', accs].filter(Boolean).join(' · ');
     if (r._splitAccounts) bg = `conic-gradient(${r._splitAccounts.map((id, i, a) => `${accColor(id)} ${i / a.length * 360}deg ${(i + 1) / a.length * 360}deg`).join(', ')})`;
     cls = r.type === 'income' ? 'inc' : 'exp'; sign = r.type === 'income' ? '+' : '-';
   }
   const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="picview" data-ref="rec|${esc(r.id)}" alt="">${picCount(1 + picIds(picsKey(r)).length)}</div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
   const nIt = itemsOf(r).length, badge = (nIt > 1 ? `<span class="report-badge split-badge">${nIt} items</span>` : '') + (cardPayInfo(r) ? '<span class="report-badge split-badge">Card payment</span>' : '') + (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
     + (excludedFromReport(r) && r.type !== 'transfer' && r.type !== 'adjust' ? '<span class="report-badge">Excluded from report</span>' : '');
-  return `<div class="item coded${RSEL.on && RSEL.ids.has(r.id) ? ' sel' : ''}" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${esc(title)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div></div>`;
+  const hits = itemHits(r, terms), more = hits.length - HITS_MAX;
+  const under = hits.length ? `<div class="ihits">${hits.slice(0, HITS_MAX).map(({ x, i }) => `<button type="button" class="ihit" data-act="recopen" data-id="${esc(r.id)}" data-x="${i}"><span>${hiText(x.n, terms)}<br><small>${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} · `}${hiText(itemCatText(r, x), x.c ? terms : null)}</small></span><b>${fmt(x.a)}</b></button>`).join('')}${more > 0 ? `<small>${more} more matching item${more > 1 ? 's' : ''} inside</small>` : ''}</div>` : '';
+  return `<div class="item coded${under ? ' hashits' : ''}${RSEL.on && RSEL.ids.has(r.id) ? ' sel' : ''}" style="--ac:${c1};cursor:pointer" data-act="recopen" data-id="${esc(r.id)}">${lead}<div class="mid"><b>${hiText(title, terms)}</b><small>${subH}</small>${badge}</div><div class="amt ${cls}">${sign}${fmt(amt)}</div>${under}</div>`;
 }
 const sortRecs = a => a.sort((x, y) => y.date.localeCompare(x.date) || String(y.createdAt).localeCompare(String(x.createdAt)));
 const typeIcon = t => (ATYPES[t] || ATYPES.other).i;
@@ -2890,6 +2914,8 @@ function chatSheet(saved) {
     const p = chNorm(R.payee), i = chNorm(R.item || (R.items && R.items[0].n));
     const r = (p && i && before().find(x => x.categoryId && chNorm(x.payee) === p && chNorm(x.item) === i)) || (p && hist.find(x => chNorm(x.payee) === p)) || (i && before().find(x => x.categoryId && chNorm(x.item) === i)), c = r && catById(r.categoryId);
     if (c && c.type === 'expense') { R.categoryId = c.id; const sub = subById(r.subCategoryId); R.subCategoryId = sub && sub.categoryId === c.id ? sub.id : ''; }
+    // A rule that sets the category answers the question too.
+    const ru = !R.categoryId && R.item && !R.items && !R.noRules && chatRules(R); if (ru && ru.categoryId) { R.categoryId = ru.categoryId; R.subCategoryId = ru.subCategoryId; R.ruleCat = ru.categoryId; }
   };
   const catList = () => {
     const type = R.type === 'income' ? 'income' : 'expense', used = {};
@@ -3037,16 +3063,21 @@ function chatSheet(saved) {
       ${row(T === 'income' ? 'Received from' : 'Payee', esc(R.payee || ''))}${T === 'expense' ? row('Category', esc(cat.name + (sub ? ' › ' + sub.name : ''))) : ''}
       ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}${note ? `<div class="scanmsg ${note[0]}" style="margin:10px 0 0"><span>${note[1]}${broken ? ' <b>Tap Edit to fix the marked items before saving.</b>' : ''}</span></div>` : ''}
       ${Object.entries(R.guess || {}).filter(([k]) => R[k]).map(([k, ids]) => `<div class="ch-guess"><p class="mut" style="margin:10px 0 6px;font-size:calc(13px * var(--fz))">I used ${esc(accById(R[k]).name)} because of your last record like this. Change it to:</p><div class="ch-chips">${ids.map(id => `<button type="button" class="btn sm" data-key="${k}" data-acc="${esc(id)}">${esc(accById(id).name)}</button>`).join('')}</div></div>`).join('')}
-      ${R.ed ? '<div class="scanmsg warn" style="margin:10px 0 0"><span><b>You have unsaved edits.</b> Tap Continue editing to finish them.</span></div>' : ''}<div class="ch-chips">${R.ed ? '<button type="button" class="btn sm pri" data-c="edit">Continue editing</button><button type="button" class="btn sm" data-c="undo">Discard edits</button>' : `${broken ? '' : `<button type="button" class="btn sm pri" data-c="save">${off ? 'Save anyway' : 'Save'}</button>`}<button type="button" class="btn sm" data-c="edit">Edit</button>`}<button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
+      ${R.ed ? '' : `<div class="rulebox" style="margin:10px 0 0">${ruleText(chatRules(R), R.noRules)}</div>`}${R.ed ? '<div class="scanmsg warn" style="margin:10px 0 0"><span><b>You have unsaved edits.</b> Tap Continue editing to finish them.</span></div>' : ''}<div class="ch-chips">${R.ed ? '<button type="button" class="btn sm pri" data-c="edit">Continue editing</button><button type="button" class="btn sm" data-c="undo">Discard edits</button>' : `${broken ? '' : `<button type="button" class="btn sm pri" data-c="save">${off ? 'Save anyway' : 'Save'}</button>`}<button type="button" class="btn sm" data-c="edit">Edit</button>`}<button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
     c.onclick = e => {
       const other = e.target.closest('[data-acc]');
       if (other && R) { me(other.textContent); c.remove(); R[other.dataset.key] = other.dataset.acc; delete R.guess[other.dataset.key]; return next(); }
+      if (R && e.target.closest('[data-act="ruleskip"]')) { e.stopPropagation(); R.noRules = !R.noRules;
+        // Skipping also takes back a category that came only from the rule, so it is asked for.
+        if (R.noRules && R.ruleCat && R.ruleCat === R.categoryId) { R.categoryId = R.subCategoryId = ''; c.remove(); popBot(); return next(); }
+        return redraw(); }
       const k = e.target.closest('[data-c]')?.dataset.c; if (!k || !R) return;
       if (k === 'edit') return edit();
       if (k === 'undo') { R.ed = null; return redraw(); }
-      c.querySelectorAll('.ch-chips, .ch-guess').forEach(x => x.remove());
+      c.querySelectorAll('.ch-chips, .ch-guess, .rulebox').forEach(x => x.remove());
       if (k === 'cancel') { c.remove(); return menu('Cancelled. Nothing was saved.'); }
-      saveChat(R); hist = chHistory(); bought = null; render(); menu('Saved. Add another?');
+      const said = R.noRules ? '' : ruleSaid(chatRules(R));
+      saveChat(R); hist = chHistory(); bought = null; render(); menu(`Saved${esc(said)}. Add another?`);
     };
     log.scrollTop = log.scrollHeight;
   }
@@ -3143,12 +3174,12 @@ function chatEntry(e, hist) {
 }
 // What is typed in the open record form, in the shape openRecord takes as a copy.
 function formCopy() {
-  const s = {}; for (const k of ['type', 'date', 'accountId', 'toAccountId', 'payee', 'note', 'categoryId', 'subCategoryId', 'item', 'qty', 'unit', 'amount', 'splitOn', 'expiryDate', 'excludeFromReport', 'scan']) if (F[k] !== undefined) s[k] = F[k];
+  const s = {}; for (const k of ['type', 'date', 'accountId', 'toAccountId', 'payee', 'note', 'categoryId', 'subCategoryId', 'item', 'qty', 'unit', 'amount', 'splitOn', 'expiryDate', 'excludeFromReport', 'scan', 'noRules']) if (F[k] !== undefined) s[k] = F[k];
   return { ...s, split: (F.split || []).map(x => ({ ...x })), disc: { ...F.disc }, tax: { ...F.tax }, pics: F.P.list.slice(), items: F.items ? F.items.map(({ P, ...x }) => ({ ...x, pics: P ? P.list.slice() : x.pics })) : null };
 }
 // The same fields for the normal record form (Edit).
 function chatCopy(R) {
-  const base = { date: R.date, accountId: R.accountId, payee: R.payee || '', note: R.note || '', categoryId: R.categoryId || '', subCategoryId: R.subCategoryId || '' };
+  const base = { noRules: !!R.noRules, date: R.date, accountId: R.accountId, payee: R.payee || '', note: R.note || '', categoryId: R.categoryId || '', subCategoryId: R.subCategoryId || '' };
   if (R.type === 'transfer') return { ...base, toAccountId: R.toAccountId, amount: chTotal(R) };
   if (R.type === 'income') return { ...base, amount: chTotal(R) };
   if (R.scan) base.scan = R.scan;
@@ -3158,11 +3189,11 @@ function chatCopy(R) {
 }
 // Saves the confirmed record with the same fields as the record form.
 function saveChat(R) {
-  const T = R.type, amount = chTotal(R), p = T === 'expense' && !R.items ? chPriced(R) : null;
-  const rec = { id: uid(), date: R.date, type: T, accountId: R.accountId, toAccountId: T === 'transfer' ? R.toAccountId : '', qty: p ? p.qty : 1, item: T === 'transfer' ? 'Transfer' : T === 'income' ? catName({ categoryId: R.categoryId }) : R.items ? itemsAutoName(R.items) : p.item,
-    categoryId: R.categoryId || '', subCategoryId: R.subCategoryId || '', unitAmount: p ? p.unit : amount, amount, payee: T === 'transfer' ? '' : R.payee || '', note: R.note || '', image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
+  const T = R.type, amount = chTotal(R), ru = R.noRules ? null : chatRules(R), its = ru && ru.items || R.items, p = T === 'expense' && !R.items ? { ...chPriced(R), ...(ru && { item: ru.item }) } : null, k = ru || R;
+  const rec = { id: uid(), date: R.date, type: T, accountId: R.accountId, toAccountId: T === 'transfer' ? R.toAccountId : '', qty: p ? p.qty : 1, item: T === 'transfer' ? 'Transfer' : T === 'income' ? catName({ categoryId: R.categoryId }) : R.items ? itemsAutoName(its) : p.item,
+    categoryId: k.categoryId || '', subCategoryId: k.subCategoryId || '', unitAmount: p ? p.unit : amount, amount, payee: T === 'transfer' ? '' : R.payee || '', note: R.note || '', image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   if (T === 'transfer' && canSetReportExclusion()) rec.excludeFromReport = true;
-  if (R.items) writeItems(null, itemsKey(rec), R.items.map(x => ({ ...x, a: itemSub(x) })), R.disc || null);
+  if (R.items) writeItems(null, itemsKey(rec), its.map(x => ({ ...x, a: itemSub(x) })), R.disc || null);
   up('Records', rec);
   if (R.scan) addScan(rec.id, rec, R.scan.image);
   return rec;
@@ -3187,6 +3218,26 @@ function matchRank(text, q) {
   if (!t || h.startsWith(t)) return 0;
   return new RegExp('(^|[^a-z0-9])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(h) ? 1 : 2;
 }
+// Text with every match of the search words marked, for showing in results. Accents are ignored, as in the search.
+function hiText(text, terms) {
+  const s = String(text ?? ''); if (!terms || !terms.length) return esc(s);
+  let h = ''; const at = [];
+  for (let i = 0; i < s.length; i++) { const c = normText(s[i]); for (let k = 0; k < c.length; k++) at.push(i); h += c; }
+  const on = new Uint8Array(s.length);
+  terms.forEach(t => { for (let i = h.indexOf(t); i >= 0; i = h.indexOf(t, i + 1)) for (let j = at[i]; j <= at[i + t.length - 1]; j++) on[j] = 1; });
+  let out = '';
+  for (let i = 0, j; i < s.length; i = j) { for (j = i + 1; j < s.length && on[j] === on[i]; j++); const x = esc(s.slice(i, j)); out += on[i] ? `<mark>${x}</mark>` : x; }
+  return out;
+}
+// What the search reads for one line item: its name, and its category when it has its own.
+const itemCatText = (r, x) => { const k = itemCat(r, x), s = subById(k.subCategoryId); return catName({ ...k, type: r.type }) + (s ? ' › ' + s.name : ''); };
+const itemText = (r, x) => x.n + (x.c ? ' ' + itemCatText(r, x) : '');
+// The line items to show under a found transaction: those with every search word, or else those with any of them.
+function itemHits(r, terms) {
+  const its = terms && terms.length ? itemsOf(r) : []; if (its.length < 2) return [];
+  const l = its.map((x, i) => ({ x, i, t: itemText(r, x) })), all = l.filter(y => textHas(y.t, terms));
+  return all.length ? all : l.filter(y => terms.some(w => textHas(y.t, [w])));
+}
 function filteredRecords() {
   const f = UI.rec, rg = periodRange(UI.periods.rec), terms = searchTerms(f.q);
   return sortRecs(DB.records.filter(r => {
@@ -3195,7 +3246,7 @@ function filteredRecords() {
     if (f.acc.length && !f.acc.includes(r.accountId) && !f.acc.includes(r.toAccountId)) return false;
     if (f.cat.length && !f.cat.includes(r.categoryId) && !itemsOf(r).some(x => f.cat.includes(itemCat(r, x).categoryId))) return false;
     if (f.payee.length && !f.payee.includes(r.payee)) return false;
-    if (terms.length && !textHas([r.item, ...itemsOf(r).map(x => x.n), r.payee, r.note, catName(r), (subById(r.subCategoryId) || {}).name || '', r.accountId ? accN(r.accountId) : '', r.toAccountId ? accN(r.toAccountId) : '', r.type, String(r.amount), r.date, fmtD(r.date)].join(' '), terms)) return false;
+    if (terms.length && !textHas([r.item, ...itemsOf(r).map(x => itemText(r, x)), r.payee, r.note, catName(r), (subById(r.subCategoryId) || {}).name || '', r.accountId ? accN(r.accountId) : '', r.toAccountId ? accN(r.toAccountId) : '', r.type, String(r.amount), r.date, fmtD(r.date)].join(' '), terms)) return false;
     return true;
   }));
 }
@@ -3214,7 +3265,7 @@ ACT.bdyclear = () => { Object.assign(UI.bdy, { mon: [], year: [], sign: [] }); f
 ACT.bdyfilt = () => { UI.bdy.fopen = !UI.bdy.fopen; render(); };
 ACT.bdclear = () => { Object.assign(UI.bd, { kind: ['expense'], cat: [], sub: [], payee: [], acc: [] }); UI.msOpen = {}; saveFilters(); render(); };
 function recList() {
-  const f = UI.rec, list = f.acc.length ? filteredRecords() : collapseSplits(filteredRecords());
+  const f = UI.rec, terms = searchTerms(f.q), list = f.acc.length ? filteredRecords() : collapseSplits(filteredRecords());
   RSEL.vis = list.map(r => r.id);
   if (RSEL.on) { const v = new Set(RSEL.vis); [...RSEL.ids].forEach(id => { if (!v.has(id)) RSEL.ids.delete(id); }); }
   if (!list.length) return `<div class="empty">No matching records.</div>`;
@@ -3223,7 +3274,7 @@ function recList() {
   let last = '';
   list.slice(0, f.limit).forEach(r => {
     if (r.date !== last) { last = r.date; html += `<div class="dayhdr"><span>${fmtD(r.date)}</span></div>`; }
-    html += recRow(r);
+    html += recRow(r, terms);
   });
   if (list.length > f.limit) html += `<div style="text-align:center;padding:16px"><button class="btn" data-act="recmore">Show more (${list.length - f.limit} left)</button></div>`;
   return html + '</div>';
@@ -3387,6 +3438,180 @@ ACT.rseldel = () => {
 };
 ACT.rfilt = () => { UI.rec.fopen = !UI.rec.fopen; render(); };
 ACT.recmore = () => { UI.rec.limit += 100; $('#rlist').innerHTML = recBody(); };
+
+/* ---------- Automatic rules ----------
+ * Each rule is a Settings row "rule:<id>" whose value is JSON, so it syncs through every connection:
+ *   { k: keyword, ren: new name or '', mode: 'word' (only the keyword) | 'all' (the whole name),
+ *     c: category id or '', s: sub category id or '', on, o: place in the list, createdAt }
+ * A rule matches when the keyword is in the item name, in any letter case. The highest matching rule with a new name
+ * renames the item, and the highest one with a category of the record's type sets it. Rules run when an expense, or
+ * income with named line items, is saved in the form, from Chat, or from a planned payment. They never touch
+ * transfers, balance adjustments, card payments or debt records. */
+const RULE_PREFIX = 'rule:';
+const ruleRx = k => new RegExp(String(k).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'giu');
+const ruleFits = (rx, name) => { rx.lastIndex = 0; return rx.test(name); };
+let _rules = null, _rulesVer = -1;
+function rulesList() {
+  if (_rulesVer === ver && _rules) return _rules;
+  const out = [];
+  for (const [key, v] of Object.entries(DB.settings || {})) {
+    if (!key.startsWith(RULE_PREFIX) || !v) continue;
+    try {
+      const x = JSON.parse(v), k = String(x.k || '').trim(); if (!k) continue;
+      out.push({ id: key.slice(RULE_PREFIX.length), k, ren: String(x.ren || '').trim(), mode: x.mode === 'all' ? 'all' : 'word', c: String(x.c || ''), s: String(x.s || ''), on: x.on !== false, o: num(x.o), createdAt: x.createdAt || '', rx: ruleRx(k) });
+    } catch (e) { }
+  }
+  _rules = out.sort((a, b) => a.o - b.o || String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id)); _rulesVer = ver; return _rules;
+}
+const saveRule = ({ id, rx, ...x }) => setSetting(RULE_PREFIX + id, JSON.stringify(x));
+// What the rules make of one item: { n, c, s, by: [keywords used] }, or null when nothing changes.
+function ruleItem(type, n, c, s, rules) {
+  const o = { n, c: c || '', s: s || '', by: [] }; let named = false, filed = false;
+  for (const r of rules) {
+    if (!r.on || !ruleFits(r.rx, n)) continue;
+    let used = false;
+    if (r.ren && !named) { named = true; const v = r.mode === 'all' ? r.ren : n.replace(r.rx, () => r.ren); if (v !== n) { o.n = v; used = true; } }
+    const cat = !filed && r.c && catById(r.c);
+    if (cat && cat.type === type) {
+      filed = true; const sub = r.s && subById(r.s), sv = sub && sub.categoryId === cat.id ? sub.id : o.c === cat.id ? o.s : '';
+      if (o.c !== cat.id || o.s !== sv) { o.c = cat.id; o.s = sv; used = true; }
+    }
+    if (used) o.by.push(r.k);
+  }
+  return o.by.length ? o : null;
+}
+// The rules on a whole record. its are its line items (two or more), or empty. Returns the new values, or null:
+// { item, categoryId, subCategoryId, items, by, list: [{ i, from: { n, c, s }, to: { n, c, s } }] }.
+function ruleRecord(type, rec, its, rules = rulesList()) {
+  const many = !!its && its.length > 1; if (!rules.length || (type !== 'expense' && !(type === 'income' && many))) return null;
+  const list = [], at = (i, n, c, s) => { const to = ruleItem(type, n, c, s, rules); if (to) list.push({ i, from: { n, c: c || '', s: s || '' }, to }); return to; };
+  const out = { item: rec.item, categoryId: rec.categoryId || '', subCategoryId: rec.subCategoryId || '', items: null, list };
+  if (many) out.items = its.map((x, i) => {
+    const n = String(x.n || '').trim(), k = itemCat({ type, ...out }, x), to = n && at(i, n, k.categoryId, k.subCategoryId);
+    return to ? { ...x, n: to.n, ...(to.c !== k.categoryId || to.s !== k.subCategoryId ? { c: to.c, s: to.s } : {}) } : x;
+  });
+  else { const to = at(-1, String(rec.item || '').trim(), rec.categoryId, rec.subCategoryId); if (to) { out.item = to.n; out.categoryId = to.c; out.subCategoryId = to.s; } }
+  if (!list.length) return null;
+  out.by = [...new Set(list.flatMap(x => x.to.by))]; return out;
+}
+const ruleNames = by => `Rule${by.length > 1 ? 's' : ''} ${by.map(k => `“${k}”`).join(', ')}`;
+const ruleSaid = ru => ru ? ` · ${ruleNames(ru.by)} applied` : '';
+const catPath = (c, s) => { const x = catById(c), y = subById(s); return (x ? x.name : 'Uncategorized') + (y && y.categoryId === c ? ' › ' + y.name : ''); };
+// The note on a form: what the rules will change, with a way to leave this record alone.
+function ruleText(ru, skip) {
+  if (!ru) return '';
+  const line = x => `${esc(x.from.n)}${x.to.n !== x.from.n ? ` → <b>${esc(x.to.n)}</b>` : ''}${x.to.c !== x.from.c || x.to.s !== x.from.s ? `${x.to.n !== x.from.n ? ' ·' : ' →'} ${esc(catPath(x.to.c, x.to.s))}` : ''}`;
+  const more = ru.list.length - 5;
+  return `<b>${esc(ruleNames(ru.by))}</b> ${skip ? 'won’t change this record.' : `will change this when you save:<br>${ru.list.slice(0, 5).map(line).join('<br>')}${more > 0 ? `<br>and ${more} more item${more > 1 ? 's' : ''}` : ''}`}<br><button type="button" class="link" data-act="ruleskip">${skip ? 'Use the rule' : 'Skip for this record'}</button>`;
+}
+const RULE_HINT = '<div class="rulebox" id="f-rule" role="status"></div>';
+const formRuled = its => F.debtId || F.type === 'transfer' ? null : ruleRecord(F.type, { item: String(F.item || '').trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId }, its || F.items);
+const formRules = its => F.noRules ? null : formRuled(its);
+function ruleHint() { const el = F && FL && FL.isConnected && g('f-rule'); if (!el) return; const h = ruleText(formRuled(), F.noRules); if (el._h !== h) { el._h = h; el.innerHTML = h; } }
+ACT.ruleskip = () => { if (!F || !g('f-rule')) return; F.noRules = !F.noRules; ruleHint(); };
+const planRules = p => p.type === 'expense' ? ruleRecord('expense', { item: p.name, categoryId: p.categoryId, subCategoryId: p.subCategoryId }) : null;
+const chatRules = R => R.type === 'transfer' ? null : ruleRecord(R.type, { item: R.items || R.type === 'income' ? '' : chPriced(R).item, categoryId: R.categoryId, subCategoryId: R.subCategoryId }, R.items);
+// ----- Settings → Automatic Rules
+function rulesSection() {
+  const l = rulesList(), does = r => { const c = catById(r.c); return [r.ren && `${r.mode === 'all' ? 'Rename the whole item to' : 'Replace it with'} “${esc(r.ren)}”`, r.c && (c ? 'Category: ' + esc(catPath(r.c, r.s)) : '<span class="neg">Its category was deleted</span>')].filter(Boolean).join('<br>'); };
+  return `<div class="sec"><h2>Automatic Rules</h2><button class="btn sm pri" data-act="rulenew">${ic('plus', 18)}Rule</button></div>
+  <div class="card" style="margin-top:0"><small>When an item name has your keyword, the app renames it or sets its category as you save. Capital letters don’t matter. If two rules match, the higher one wins.</small><div style="margin-top:6px">${l.map((r, i) => `<div class="rulerow"><label class="chk"><input type="checkbox" role="switch" data-chg="ruletog" data-id="${esc(r.id)}" ${r.on ? 'checked' : ''} aria-label="Rule ${esc(r.k)}"><div><b>“${esc(r.k)}”</b><small>${does(r)}</small></div></label><div class="row"><button class="btn sm" data-act="ruleedit" data-id="${esc(r.id)}">Edit</button>${i ? `<button class="btn sm" data-act="ruleup" data-id="${esc(r.id)}">Move up</button>` : ''}<button class="btn sm danger" data-act="ruledel" data-id="${esc(r.id)}">Delete</button></div></div>`).join('') || '<div class="empty" style="padding:18px">No rules yet.</div>'}</div>${l.length ? '<button class="btn full" style="margin-top:12px" data-act="rulerun">Run on existing records</button>' : ''}</div>`;
+}
+ACT.rulenew = () => ruleSheet();
+ACT.ruleedit = t => ruleSheet(t.dataset.id);
+CHG.ruletog = t => { const r = rulesList().find(x => x.id === t.dataset.id); if (r) saveRule({ ...r, on: t.checked }); };
+ACT.ruleup = t => {
+  const l = rulesList().slice(), i = l.findIndex(x => x.id === t.dataset.id); if (i < 1) return;
+  [l[i - 1], l[i]] = [l[i], l[i - 1]]; batchOps(() => l.forEach((r, o) => { if (r.o !== o) saveRule({ ...r, o }); })); render();
+};
+ACT.ruledel = t => {
+  const r = rulesList().find(x => x.id === t.dataset.id), who = devicePrefKey('rules'); if (!r) return;
+  del('Settings', RULE_PREFIX + r.id); render();
+  toast('Rule deleted. Records keep their changes.', () => { if (who !== devicePrefKey('rules')) return; saveRule(r); render(); });
+};
+function ruleSheet(id) {
+  const r = id ? rulesList().find(x => x.id === id) : null; if (id && !r) return toast('This rule is no longer available');
+  const grp = (type, l) => `<optgroup label="${l}">${userCats(type).map(c => `<option value="${esc(c.id)}" ${r && r.c === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`;
+  const d = sheet(r ? 'Edit rule' : 'New rule', fld('When the item name contains', `<input type="text" id="ru-k" value="${esc(r ? r.k : '')}" maxlength="60" placeholder="e.g. B1T1" autocomplete="off">`, 1)
+    + fld('Rename to (optional)', `<input type="text" id="ru-ren" value="${esc(r ? r.ren : '')}" maxlength="80" placeholder="e.g. Buy One Get One" autocomplete="off">`)
+    + fld('What to replace', `<select id="ru-mode"><option value="word">Only the keyword, keep the rest</option><option value="all" ${r && r.mode === 'all' ? 'selected' : ''}>The whole item name</option></select>`)
+    + '<div class="rulebox" id="ru-ex"></div>'
+    + `<div class="two">${fld('Category (optional)', `<select id="ru-c"><option value="">Don’t change</option>${grp('expense', 'Expense')}${grp('income', 'Income')}</select>`)}${fld('Sub category', `<select id="ru-s"></select>`)}</div>
+    <small>A category is set only on records of its own type, expense or income.</small>`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="ru-ok">Save rule</button>`);
+  const v = k => $('#ru-' + k, d).value.trim();
+  const subs = sel => { const c = v('c'), s = $('#ru-s', d); s.innerHTML = c ? subOpts(c, sel).replace('>None<', '>Don’t set<') : '<option value="">Don’t change</option>'; s.disabled = !c || !subsOf(c).length; };
+  const example = () => {
+    const k = v('k'), ren = v('ren'); if (!k || !ren) { $('#ru-ex', d).innerHTML = ''; return; }
+    const seen = DB.records.find(x => x.type === 'expense' && !cardPayInfo(x) && !x.debtId && itemsOf(x).length < 2 && ruleFits(ruleRx(k), x.item || '')), n = seen ? seen.item : k + ' Burger';
+    $('#ru-ex', d).innerHTML = `Example: ${esc(n)} → <b>${esc(v('mode') === 'all' ? ren : n.replace(ruleRx(k), () => ren))}</b>`;
+  };
+  ['k', 'ren', 'mode'].forEach(k => $('#ru-' + k, d).addEventListener('input', example)); $('#ru-c', d).onchange = () => subs(''); subs(r ? r.s : ''); example();
+  $('#ru-ok', d).onclick = () => {
+    const k = v('k'), ren = v('ren'), mode = v('mode'), c = v('c');
+    if (!k) return toast('Enter a keyword');
+    if (!ren && !c) return toast('Choose a new name, a category, or both');
+    if (ren && mode === 'word' && ruleFits(ruleRx(k), ren)) return toast('The new name can’t contain the keyword, or it would be added again at every save');
+    const now = r && rulesList().find(x => x.id === r.id);
+    saveRule({ id: r ? r.id : uid(), k, ren, mode, c, s: c ? v('s') : '', on: now ? now.on : true, o: now ? now.o : Math.max(-1, ...rulesList().map(x => x.o)) + 1, createdAt: r ? r.createdAt : new Date().toISOString() });
+    closeLayer(d); render(); toast(now && !now.on ? 'Rule saved. It is turned off.' : 'Rule saved. It runs on records you save from now on.');
+  };
+}
+// ----- Run on existing records
+// Everything the rules would change now, newest first: one entry per item, with the record it is in.
+function ruleHits() {
+  if (!rulesList().some(r => r.on)) return [];
+  const out = [];
+  sortRecs(DB.records.filter(r => (r.type === 'expense' || r.type === 'income') && !r.debtId && !cardPayInfo(r) && !isSplitTail(r))).forEach(r => {
+    const ru = ruleRecord(r.type, r, itemsOf(r)); if (ru) ru.list.forEach(x => out.push({ ...x, r }));
+  });
+  return out;
+}
+const ruleHitKey = x => JSON.stringify([x.r.id, x.i, x.from, x.to]);
+ACT.rulerun = () => {
+  if (!rulesList().some(r => r.on)) return toast('Turn on a rule first');
+  const hits = ruleHits(), n = hits.length, no = new Set(); let shown = 0;
+  if (!n) { sheet('Run on existing records', '<p>Nothing to change. No existing record matches a rule that is on.</p>', '<button class="btn pri" data-act="lclose">OK</button>'); return; }
+  const d = sheet('Run on existing records', `<p style="margin:0 0 6px">${n} item${n > 1 ? 's match' : ' matches'}. Turn off any you want to leave as is. Amounts and balances don’t change.</p><button type="button" class="btn sm" id="rr-all">Turn all off</button><div id="rr-list"></div><button type="button" class="btn full" id="rr-more" style="margin-top:12px">Show more</button>`,
+    '<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="rr-ok"></button>');
+  const count = () => { const b = $('#rr-ok', d); b.textContent = `Update ${n - no.size}`; b.disabled = no.size === n; $('#rr-all', d).textContent = no.size ? 'Turn all on' : 'Turn all off'; };
+  const more = () => {
+    $('#rr-list', d).insertAdjacentHTML('beforeend', hits.slice(shown, shown + 100).map((x, i) => `<label class="chk runrow"><input type="checkbox" data-n="${shown + i}" ${no.has(shown + i) ? '' : 'checked'}><div>${esc(x.from.n)}${x.to.n !== x.from.n ? ` → <b>${esc(x.to.n)}</b>` : ''}${x.to.c !== x.from.c || x.to.s !== x.from.s ? `<small>${esc(catPath(x.from.c, x.from.s))} → ${esc(catPath(x.to.c, x.to.s))}</small>` : ''}<small>${[x.r.payee, fmtD(x.r.date)].filter(Boolean).map(esc).join(' · ')}</small></div></label>`).join(''));
+    shown = Math.min(n, shown + 100); $('#rr-more', d).hidden = shown >= n; $('#rr-more', d).textContent = `Show more (${n - shown} left)`;
+  };
+  $('#rr-list', d).onchange = e => { const i = +e.target.dataset.n; e.target.checked ? no.delete(i) : no.add(i); count(); };
+  $('#rr-all', d).onclick = () => { if (no.size) no.clear(); else hits.forEach((x, i) => no.add(i)); $('#rr-list', d).querySelectorAll('input').forEach(b => { b.checked = !no.size; }); count(); };
+  $('#rr-more', d).onclick = more; more(); count();
+  $('#rr-ok', d).onclick = () => { closeLayer(d); runRules(hits.filter((x, i) => !no.has(i))); };
+};
+// Applies the chosen changes. A record that changed since the list was made is left alone.
+function runRules(chosen) {
+  const now = new Map(ruleHits().map(x => [ruleHitKey(x), x])), by = new Map(), undo = [], who = devicePrefKey('rules'); let done = 0;
+  chosen.forEach(x => { const y = now.get(ruleHitKey(x)); if (y) { if (!by.has(y.r.id)) by.set(y.r.id, []); by.get(y.r.id).push(y); done++; } });
+  const pick = x => ({ item: x.item, categoryId: x.categoryId || '', subCategoryId: x.subCategoryId || '' });
+  batchOps(() => by.forEach(l => {
+    const r = l[0].r, parts = splitPartsOf(r), its = itemsOf(r), key = itemsKey(r), u = { key: '', recs: [] };
+    let to = l[0].i < 0 ? { item: l[0].to.n, categoryId: l[0].to.c, subCategoryId: l[0].to.s } : null;
+    if (!to) {
+      const next = its.map((x, i) => { const h = l.find(y => y.i === i); return !h ? x : { ...x, n: h.to.n, ...(h.to.c !== h.from.c || h.to.s !== h.from.s ? { c: h.to.c, s: h.to.s } : {}) }; });
+      u.key = key; u.before = DB.settings[key]; writeItems(key, key, next, discOf(r), taxOf(r)); u.after = DB.settings[key];
+      if (r.type === 'expense' && r.item === itemsAutoName(its)) to = { ...pick(r), item: itemsAutoName(next) };
+    }
+    if (to) parts.forEach(x => { u.recs.push({ id: x.id, before: pick(x), after: to }); up('Records', { ...x, ...to }); });
+    undo.push(u);
+  }));
+  render(); if (!done) return toast('Nothing needed changing');
+  toast(`${done} item${done > 1 ? 's' : ''} updated`, () => {
+    if (who !== devicePrefKey('rules')) return;
+    // Anything changed again in the meantime keeps its newer values.
+    let kept = 0; const same = (a, b) => a.item === b.item && a.categoryId === b.categoryId && a.subCategoryId === b.subCategoryId;
+    batchOps(() => undo.forEach(u => {
+      if (u.key) { if (DB.settings[u.key] === u.after) setSetting(u.key, u.before); else { kept++; return; } }
+      u.recs.forEach(x => { const r = DB.records.find(y => y.id === x.id); if (r && same(pick(r), x.after)) up('Records', { ...r, ...x.before }); else kept++; });
+    }));
+    render(); toast(kept ? `Undone, except ${kept} changed since` : 'Undone');
+  });
+}
 
 /* ---------- Reminders ----------
  * Each reminder is a Settings row "rem:<id>" whose value is JSON, so it syncs through every
@@ -4298,6 +4523,7 @@ function vSettings() {
   <div class="sec"><h2>Templates</h2><button class="btn sm pri" data-act="tplnew">${ic('plus', 18)}Template</button></div>
   <div class="card" style="margin-top:0"><small>Templates pre-fill the Add record form for things you enter often. In the form, tap TEMPLATES to use one. You can also save any record you are entering as a template.</small><div id="tpllist" data-kind="tpl" style="margin-top:6px">${tpls}</div>${tpls ? `<div class="row" style="margin-top:10px"><small style="flex:1">Drag the handle to arrange. This is the order shown in the TEMPLATES list.</small><button class="btn sm ghost" style="flex:none" data-act="tplsort">Sort A–Z</button></div>` : '<div class="empty" style="padding:18px">No templates yet.</div>'}</div>
 
+  ${rulesSection()}
   <div class="sec"><h2>General</h2></div>
   <div class="card" style="margin-top:0"><label class="fld" style="margin:0"><span>Currency symbol</span><input type="text" id="s-cur" value="${esc(CUR)}" maxlength="4" data-chg="cur"></label></div>
 
@@ -4657,6 +4883,25 @@ function duplicateRecord(r) {
   copy.disc = discOf(head); copy.tax = taxOf(head);
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
+// Copies one line item into a new record of its own, dated today. It takes its share of the discount on the
+// total and of a fixed tax; a percent tax stays a percent. Income has no item name, so the name goes to the note.
+function duplicateItem(r, i) {
+  const head = splitPartsOf(r)[0], its = itemsOf(head), x = its[i]; if (!x || its.length < 2) return toast('This item is no longer available');
+  const s = sumsOf(head, its), tax = taxOf(head), k = s.net > 0 ? x.a / s.net : 0, off = r2(s.off * k), inc = head.type === 'income', a = accById(head.accountId);
+  const copy = { item: x.n, ...itemCat(head, x), qty: x.q, unit: r2(x.u) === x.u ? x.u : Number(x.u.toFixed(6)), payee: head.payee || '', date: today() }, why = [];
+  if (reportFlagged(head)) copy.excludeFromReport = true;
+  if (inc) { copy.amount = r2(x.a - off); copy.note = x.n; copy.item = ''; why.push('The item name is in the note.'); if (off || x.d) why.push('The amount is after its discount.'); }
+  else {
+    copy.disc = off > 0 ? { v: r2(itemGross(x) - x.a + off), t: 'f' } : x.d ? { v: x.d, t: x.dt } : null;
+    if (tax) copy.tax = tax.t === 'p' ? { v: tax.v, t: 'p' } : { v: r2(tax.a * k), t: 'f' };
+    copy.pics = picSrcs(itemPics(x)).map(src => ({ src }));
+    if (off > 0) why.push(`The discount includes ${fmt(off)}, this item’s share of the discount on the total.`);
+    if (tax && tax.t === 'f') why.push('The tax is this item’s share.');
+  }
+  copy.from = { name: head.item && !inc ? head.item : its.length + ' items', why: why.join(' ') };
+  openRecord({ type: head.type, accountId: a && !a.archived ? a.id : undefined, copy });
+}
+ACT.itemdup = t => { const r = DB.records.find(x => x.id === t.dataset.id); if (!r) return; closeLayer(t.closest('.layer')); duplicateItem(r, +t.dataset.i); };
 // Duplicate asks whether to copy the record as a new record or as a planned payment.
 // A card payment has only one kind of copy, so it opens Make a payment straight away.
 function duplicateChoice(r) {
@@ -4762,6 +5007,7 @@ function openRecord(o = {}) {
   if (F.type === 'transfer' && !F.toAccountId) F.toAccountId = (activeAccounts().find(a => a.id !== F.accountId) || {}).id || '';
   FL = openLayer(`<div class="rec"><div class="rec-top"><button class="hbtn" data-act="lclose">${ic('close', 28)}</button><span id="rtitle"></span><button class="hbtn" data-act="rsave">${ic('check', 30)}</button></div>
     <div class="rtabs" id="rtabs"></div><div class="rec-amt"><span class="sign" id="rsign"></span><span class="num" id="rnum">0</span><span class="cur">${CUR === '₱' ? 'PHP' : esc(CUR)}</span></div><button class="tplbar" id="tplbar" data-act="tplopen">TEMPLATES</button><div class="rec-body" id="rbody"></div></div>`, 'full t-' + F.type);
+  ['input', 'change'].forEach(k => g('rbody').addEventListener(k, ruleHint));
   renderForm();
 }
 function renderForm() {
@@ -4779,7 +5025,7 @@ function renderForm() {
     h = (F.scan ? scanBox() : '') + (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${pickAcc}${accOpts(F.accountId)}</select>`, 1))
       + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? esc(itemsAutoName(F.items)) : 'What did you buy?'}" autocomplete="off"><div class="sug"></div></div></div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
-      + (F.items ? itemsField() : `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
+      + (F.items ? itemsField() + RULE_HINT : RULE_HINT + `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
       + (F.items || !taxable() ? '' : discField()) + (taxable() ? taxField() : '') + fld(taxable() ? 'Total amount (after discount and tax)' : F.items ? 'Total amount (after discounts)' : 'Total amount (auto)', `<input type="text" id="f-total" readonly>`) + itemAddBtn()
       + `<div class="fld"><span>Payee <i>*</i></span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" placeholder="Store, person or company" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`)
@@ -4789,7 +5035,7 @@ function renderForm() {
   } else if (t === 'income') {
     h = fld('Deposit to account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
       + `<div class="two">${fld('Source name', `<select id="f-cat">${catOpts('income', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
-      + (F.items ? itemsField() + fld('Amount (after discounts)', `<input type="text" id="f-total" readonly>`) : fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)) + itemAddBtn()
+      + (F.items ? itemsField() + RULE_HINT + fld('Amount (after discounts)', `<input type="text" id="f-total" readonly>`) : fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)) + itemAddBtn()
       + `<div class="fld"><span>Received from (optional)</span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   } else {
@@ -4798,10 +5044,11 @@ function renderForm() {
       + `<div class="mut" style="font-size:calc(13.5px*var(--fz,1));margin:-4px 0 14px">Tip: transferring to a credit card pays down what you owe. Transferring from one card to another moves the balance.</div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   }
+  if (F.from) h = `<div class="rulebox">Copied from <b>${esc(F.from.name)}</b>. Nothing is saved until you save it.${F.from.why ? ' ' + esc(F.from.why) : ''}</div>` + h;
   h += reportExclusionField(F);
   if (!F.edit) h += `<button type="button" class="btn full" data-act="tplsave" style="margin-top:4px">${ic('plus', 18)}Save as template</button>`;
   $('#tplbar', FL).style.display = F.edit ? 'none' : 'block';
-  $('#rbody', FL).innerHTML = h; bindForm(); updTotal();
+  $('#rbody', FL).innerHTML = h; bindForm(); updTotal(); ruleHint();
 }
 function splitField() {
   const toggle = `<label class="chk"><input type="checkbox" role="switch" id="f-split" ${F.splitOn ? 'checked' : ''}><div>Split payment<small>Pay this from more than one account.</small></div></label>`;
@@ -4900,6 +5147,7 @@ function refreshCats() {
   const c = g('f-cat'), s = g('f-sub');
   if (c) c.innerHTML = catOpts(F.type === 'income' ? 'income' : 'expense', F.categoryId, true);
   if (s) s.innerHTML = subOpts(F.categoryId, F.subCategoryId, true);
+  ruleHint();
 }
 function updTotal() {
   const t = formTotal(), e = g('f-total'); if (e) e.value = t ? fmt(t) : '';
@@ -4979,7 +5227,7 @@ function bindForm() {
   });
   const it = g('f-item');
   if (it) attachSuggest(it, itemSug, p => {
-    const l = p.e.last; F.item = p.e.name; it.value = F.item;
+    const l = p.e.last; F.item = p.e.name; it.value = F.item; ruleHint();
     if (!F.categoryId && l.categoryId && catById(l.categoryId)) { F.categoryId = l.categoryId; F.subCategoryId = l.subCategoryId || ''; refreshCats(); }
     if (!F.items && !num(F.unit)) { F.unit = l.unitAmount; g('f-unit').value = F.unit; }
     if (!F.payee && l.payee) { F.payee = l.payee; g('f-payee').value = F.payee; }
@@ -4999,16 +5247,19 @@ ACT.rsave = () => {
   let rec = { id: F.id || uid(), date: F.date || today(), type: t, accountId: F.accountId, toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unitAmount: 0, amount: 0, payee: (F.payee || '').trim(), note: (F.note || '').trim(), image: '', plannedId: F.plannedId || '', debtId: F.debtId || '', createdAt: F.createdAt || new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   let its = null;
   if (t !== 'transfer' && F.items) { its = cleanItems(); if (!its) return false; }
+  // Automatic rules may rename the item or items and set their categories. The form itself is left as typed.
+  const ru = formRules(its), catId = ru ? ru.categoryId : F.categoryId, subId = (ru ? ru.subCategoryId : F.subCategoryId) || '', said = ruleSaid(ru);
+  if (ru && its) its = ru.items;
   const itTotal = its ? formSums(its).total : 0;
   if (t === 'expense') {
     if (!its && !F.item.trim()) return bad('Enter the item name');
-    if (!F.categoryId) return bad('Select a category');
+    if (!catId) return bad('Select a category');
     if (!its && !(num(F.qty) > 0)) return bad('Enter a valid quantity');
     if (!its && !(num(F.unit) > 0)) return bad('Enter the amount per piece');
     if (!its && !sumsOk()) return false;
     if (!rec.payee) return bad('Enter the payee');
-    if (its) Object.assign(rec, { item: F.item.trim() || itemsAutoName(its), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', qty: 1, unitAmount: itTotal, amount: itTotal });
-    else Object.assign(rec, { item: F.item.trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId || '', qty: num(F.qty), unitAmount: num(F.unit), amount: formTotal() });
+    if (its) Object.assign(rec, { item: F.item.trim() || itemsAutoName(its), categoryId: catId, subCategoryId: subId, qty: 1, unitAmount: itTotal, amount: itTotal });
+    else Object.assign(rec, { item: ru ? ru.item : F.item.trim(), categoryId: catId, subCategoryId: subId, qty: num(F.qty), unitAmount: num(F.unit), amount: formTotal() });
 
     const ed = (F.expiryDate || '').trim(), keep = ed && ed === (F.origExpiry || '');
     Object.assign(rec, { expiryDate: ed, expiryStatus: keep ? (F.expiryStatus || '') : '', remindOn: keep ? (F.remindOn || '') : '' });
@@ -5032,7 +5283,7 @@ ACT.rsave = () => {
     if (!canSetReportExclusion()) return bad(reportExclusionUpgrade);
     rec.excludeFromReport = reportFlagged(F);
   } else if (current && reportFlagged(current)) rec.excludeFromReport = true;
-  if (t === 'expense' && F.splitOn && !F.debtId) return saveSplit(rec, its);
+  if (t === 'expense' && F.splitOn && !F.debtId) return saveSplit(rec, its, said);
   if (current && isDebtPayment(current)) adjustDebtPaid(current, num(rec.amount) - num(current.amount));
   const wasSplit = F.edit && splitInfo({ id: F.id });
   if (wasSplit) {
@@ -5044,10 +5295,10 @@ ACT.rsave = () => {
   writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its || (t === 'expense' ? [{ q: F.qty, u: F.unit }] : null), formDisc(), formTax());
   rec.image = writePics(F.edit ? picsKey({ id: F.id }) : null, picsKey(rec), F.P.list, rec.item);
   up('Records', rec); if (t === 'expense') saveScan(rec.id, rec);
-  FL.saved = true; closeLayer(FL); toast(F.edit ? 'Record updated' : 'Saved'); render();
+  FL.saved = true; closeLayer(FL); toast((F.edit ? 'Record updated' : 'Saved') + said); render();
 };
 // Saves a split payment as one record per account. The amounts must add up to the exact total.
-function saveSplit(rec, its) {
+function saveSplit(rec, its, said = '') {
   const total = rec.amount, parts = F.split.map(x => ({ accountId: x.accountId, amount: r2(num(x.amount)) }));
   if (parts.length < 2) return toast('Add a second account, or turn off Split payment');
   if (parts.some(x => !accById(x.accountId))) return toast('Select an account for each part');
@@ -5067,10 +5318,10 @@ function saveSplit(rec, its) {
   if (F.edit && !info) moveReceipt(F.id, ids[0]);
   writeItems(F.edit ? itemsKey({ id: F.id }) : null, ITEMS_PREFIX + 'sp_' + group, its || [{ q: F.qty, u: F.unit }], formDisc(), formTax());
   saveScan(ids[0], { ...rec, amount: total });
-  FL.saved = true; closeLayer(FL); toast(F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`); render();
+  FL.saved = true; closeLayer(FL); toast((F.edit ? 'Split payment updated' : `Saved · split across ${parts.length} accounts`) + said); render();
 }
 
-ACT.recopen = t => recDetail(t.dataset.id);
+ACT.recopen = t => recDetail(t.dataset.id, t.dataset.x === undefined ? -1 : +t.dataset.x);
 // A debt payment is a record linked by debtId whose type moves money toward settling the debt.
 const debtOf = r => r?.debtId ? DB.debts.find(x => x.id === r.debtId) : null;
 const isDebtPayment = r => { const d = debtOf(r); return !!d && r.type === (d.direction === 'owe' ? 'expense' : 'income'); };
@@ -5097,15 +5348,16 @@ function adjustDebtPaid(r, delta) {
   });
 }
 // The item list in a record's details. An item's category shows only when it differs from the record's.
-function itemsBlock(r, its) {
+function itemsBlock(r, its, hit = -1) {
   const disc = discOf(r), tax = taxOf(r), many = its.length > 1; if (!many && !disc && !tax) return '';
   const s = sumsOf(r, its), line = (k, n, off, plus) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : plus ? '+' : ''}${fmt(n)}</b></div>`;
   return `<div class="itemlist">${many ? `<b>Items · ${its.length}</b>` : ''}${(many ? its : []).map((x, xi) => {
     const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId);
-    return `<div class="itl"><div>${esc(x.n)}${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
+    return `<div class="itl li${xi === hit ? ' on' : ''}"><div>${esc(x.n)}${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span><button type="button" class="link idup" data-act="itemdup" data-id="${esc(r.id)}" data-i="${xi}" aria-label="Duplicate ${esc(x.n)} as single entry">Duplicate as Single Entry</button></div>`;
   }).join('')}${s.itemOff || s.off || s.tax ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${s.tax ? line('Tax' + discTag(tax.v, tax.t), s.tax, 0, 1) : ''}${line('Total', s.total)}</div>`;
 }
-function recDetail(id) {
+// hit is the line item a search result was opened from.
+function recDetail(id, hit = -1) {
   const found = DB.records.find(x => x.id === id); if (!found) return;
   const parts = splitPartsOf(found), r = parts[0], split = parts.length > 1;
   const cp = cardPayInfo(found), cpParts = cp ? cardPayParts(cp.group) : [], cpX = cpParts.find(x => cardPayInfo(x).side === 'x'), cpC = cpParts.find(x => cardPayInfo(x).side === 'c');
@@ -5130,9 +5382,10 @@ function recDetail(id) {
   // A card payment's receipt is on its expense record; both sides show it.
   const pics = picSrcs(recPics(r)), pic = pics[0];
   const body = `${pic ? `<img src="${esc(pic)}" data-act="picview" data-ref="rec|${esc(r.id)}" style="width:100%;max-height:300px;object-fit:${cp ? 'contain;background:#000' : 'cover'};border-radius:14px;margin-bottom:12px" alt="${cp ? 'Receipt' : ''}">` : ''}${picStrip('rec|' + r.id, pics, 1)}
-   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${itemsBlock(r, its)}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
+   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${itemsBlock(r, its, hit)}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
   const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn" id="rd-dup">${ic('copy', 18)}Duplicate</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
+  const on = $('.itl.on', d), box = on && on.closest('.sh-b'); if (on) box.scrollTop += on.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3;
   const saveReport = $('#rd-save-report', d);
   if (saveReport) saveReport.onclick = () => {
     const current = DB.records.find(record => record.id === id);
@@ -5335,12 +5588,14 @@ function planConfirm(id) {
   const p = DB.planned.find(x => x.id === id); if (!p) return; const tr = p.type === 'transfer';
   const body = `<p style="margin:0 0 14px;line-height:1.4">Has <b>${esc(p.name)}</b> (due ${fmtD(p.nextDue)}) been ${p.type === 'income' ? 'received' : tr ? 'transferred' : 'paid'}? Confirming adds it to your records.</p>`
     + fld('Date', `<input type="date" id="pc-date" value="${esc(p.nextDue <= today() ? p.nextDue : today())}">`) + fld('Amount', `<input type="number" id="pc-amt" data-sug="pamt" inputmode="decimal" step="any" value="${esc(p.amount)}">`)
-    + fld(tr ? 'From account' : 'Account', `<select id="pc-acc">${accOpts(p.accountId)}</select>`) + (tr ? fld('To account', `<select id="pc-to">${accOpts(p.toAccountId)}</select>`) : '');
+    + fld(tr ? 'From account' : 'Account', `<select id="pc-acc">${accOpts(p.accountId)}</select>`) + (tr ? fld('To account', `<select id="pc-to">${accOpts(p.toAccountId)}</select>`) : '') + '<div class="rulebox" id="pc-rule" role="status"></div>';
+  let noRules = false;
   const d = sheet('Confirm ' + (tr ? 'transfer' : 'payment'), body, `<button class="btn" id="pc-skip">Skip this one</button><button class="btn pri" id="pc-ok">${ic('check', 18)}Confirm</button>`);
+  const hint = () => { const el = $('#pc-rule', d); el.innerHTML = ruleText(planRules(p), noRules); const b = $('button', el); if (b) b.onclick = () => { noRules = !noRules; hint(); }; }; hint();
   $('#pc-ok', d).onclick = () => {
     const amt = num($('#pc-amt', d).value); if (!(amt > 0)) return toast('Enter the amount');
     const to = tr ? $('#pc-to', d).value : ''; if (tr && to === $('#pc-acc', d).value) return toast('Choose two different accounts');
-    settlePlanned(p, { date: $('#pc-date', d).value || p.nextDue, amount: amt, accountId: $('#pc-acc', d).value, toAccountId: to }); closeLayer(d); render(); toast('Added to records');
+    settlePlanned(p, { date: $('#pc-date', d).value || p.nextDue, amount: amt, accountId: $('#pc-acc', d).value, toAccountId: to, noRules }); closeLayer(d); render(); toast('Added to records' + (noRules ? '' : ruleSaid(planRules(p))));
   };
   $('#pc-skip', d).onclick = () => { closeLayer(d); planSkip(p.id); };
 }
@@ -6178,6 +6433,7 @@ debtPay = gate(debtPay);
 debtPayAll = gate(debtPayAll);
 cardPaySheet = gate(cardPaySheet);
 duplicateRecord = gate(duplicateRecord);
+duplicateItem = gate(duplicateItem);
 templateSheet = gate(templateSheet, id => id);
 receiptSheet = gate(receiptSheet, id => id);
 applyTemplate = gate(applyTemplate);
