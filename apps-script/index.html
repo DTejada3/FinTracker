@@ -923,7 +923,7 @@ mark{background:#FDE68A;color:inherit;border-radius:3px}html[data-theme="dark"] 
 .ihit{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:44px;padding:7px 12px;text-align:left;background:rgba(37,99,235,.1);border-left:3px solid var(--blue);border-radius:4px 10px 10px 4px;font-size:calc(15px*var(--fz,1))}
 .ihit span{min-width:0;overflow-wrap:anywhere}.ihit>b{flex:none;font-weight:600;white-space:nowrap}
 .itl.on{background:rgba(37,99,235,.12);border-radius:10px;margin:0 -8px;padding:8px}
-.itl.li{flex-wrap:wrap;row-gap:0}.itl.li>div{flex:1 1 0}.itl .idup{flex:0 0 100%;display:flex;align-items:center;min-height:44px;margin:0 0 -8px;font-size:calc(14px*var(--fz,1));text-align:left}
+.itl .idup{display:inline-flex;align-items:center;justify-content:center;width:40px;height:44px;margin:-14px -6px -14px -4px;vertical-align:middle;color:var(--blue);border-radius:50%}.inow{white-space:nowrap}.itl .idup:active{background:var(--card2)}
 /* Automatic rules */
 .rulebox{border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:calc(14px*var(--fz,1));line-height:1.45;border:1px solid var(--line);background:var(--card2);overflow-wrap:anywhere}
 .rulebox:empty{display:none}.rulebox .link{min-height:40px;font-size:calc(14px*var(--fz,1))}
@@ -932,6 +932,24 @@ mark{background:#FDE68A;color:inherit;border-radius:3px}html[data-theme="dark"] 
 .runrow{align-items:flex-start;border-bottom:1px solid var(--line);padding:10px 0}.runrow>div{min-width:0;overflow-wrap:anywhere}
 #toast.act{pointer-events:auto;width:max-content;display:flex;align-items:center;gap:14px;text-align:left}#toast button{color:#93C5FD;font-weight:700;min-height:32px;padding:0 4px;flex:none}
 
+/* Stats tiles */
+:root{--c0:#64748B;--c1:#257DE0;--c2:#F47230;--c3:#00B894;--c4:#F2A600;--c5:#EE7FAC;--c6:#008A17;--c7:#6A4CE2;--c8:#EC4647;--st-in:#008A17;--st-out:#DC3C3D;--st-track:#E2E8F0}
+html[data-theme="dark"]:root{--c1:#338CED;--c2:#E76624;--c3:#00A888;--c4:#D28E05;--c5:#E24D8B;--c6:#0AAC23;--c7:#9887EF;--c8:#EB6263;--st-in:#0AAC23;--st-out:#EB6263;--st-track:#334155}
+.st{overflow-wrap:anywhere}.st h3{margin:0;font-weight:600}.st-th{display:flex;justify-content:space-between;gap:8px;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}.st-th>div{min-width:0}.st-th .hbtn{flex:none;color:var(--blue);margin:-8px -10px 0 0}
+.st-r{display:flex;justify-content:space-between;align-items:baseline;gap:12px;width:100%}.st-r>:first-child{flex:1 1 auto;min-width:0;text-align:left}.st-r>:nth-child(2){flex:none;max-width:70%;text-align:right}
+.st-big{font-size:calc(23px*var(--fz,1));font-weight:700;line-height:1.35}.st-pct{font-size:calc(20px*var(--fz,1))}.st-l{font-size:calc(12.5px*var(--fz,1));color:var(--mut);text-transform:uppercase;letter-spacing:.3px}
+.st-b{padding:7px 0}.st-b b{font-weight:600}.st-bar{position:relative;height:14px;border-radius:5px;background:var(--st-track);margin-top:5px}.st-bar>i{display:block;height:100%;border-radius:5px}.st-marks{margin:14px 0}.st-mk{position:absolute;width:0;height:0;border:6px solid transparent;margin-left:-6px}.st-mk.a{top:-8px;border-top-color:var(--orange);border-bottom:0}.st-mk.m{bottom:-8px;border-bottom-color:var(--red);border-top:0}.st-avg{color:var(--orange)}.st-card{padding:10px 0}
+.st-seg{margin:10px 0}.st-seg button{min-height:42px}.st-svg{display:block;width:100%;max-width:480px;height:auto;margin:10px auto 0;overflow:visible}.st-svg text,.st-ring text{font-size:12px;fill:var(--mut)}.st-ring{display:block;width:100%;max-width:250px;margin:4px auto}.st-h{fill:transparent;cursor:pointer}.st-h:hover,.st-h.on{fill:rgba(100,116,139,.2)}
+.st-tip{display:flex;align-items:center;min-height:44px;margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--line);font-size:calc(13.5px*var(--fz,1));line-height:1.4}
+.st-lg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:calc(13.5px*var(--fz,1))}.st-lg span,.st-lg button{display:inline-flex;align-items:center;gap:6px}.st-lg i{width:12px;height:12px;border-radius:3px;flex:none}.st-pick{gap:8px}.st-pick button{min-height:42px;padding:4px 12px;border:1px solid var(--line);border-radius:21px;text-align:left}.st-pick button.on{border-color:var(--blue);background:var(--card2);font-weight:600}
+.st-two{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr);gap:18px;align-items:center}.st-two p{margin:8px 0}.st-two p small,.st-two p b{display:block}
+.st-sec{background:var(--st-track);border-radius:8px;padding:8px 10px;margin-top:12px;font-weight:600}.st-ln{padding:10px 2px;border-bottom:1px solid var(--line)}.st-rec{color:inherit;text-align:left;min-height:44px}.st-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px}
+.st-g3{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(58px,auto);gap:10px;align-items:center;font-size:calc(15px*var(--fz,1))}.st-g3>*+*{text-align:right;white-space:nowrap}.st-g3>.st-pill{text-align:center}
+.st-pill{border-radius:8px;padding:4px 7px;font-size:calc(13px*var(--fz,1));font-weight:600;background:var(--st-track);color:var(--mut)}.st-pill.up{background:#D1FAE5;color:#065F46}.st-pill.dn{background:#FFE4E6;color:#9F1239}html[data-theme="dark"] .st-pill.up{background:#064E3B;color:#A7F3D0}html[data-theme="dark"] .st-pill.dn{background:#5B1525;color:#FECDD3}
+.st-tw{overflow-x:auto}.st-t{display:table;width:100%;border-collapse:collapse;font-size:calc(14px*var(--fz,1));font-variant-numeric:tabular-nums}.st-t th,.st-t td{padding:9px 4px;text-align:right;white-space:nowrap}.st-t th:first-child,.st-t td:first-child{text-align:left}.st-t tbody tr{border-bottom:1px solid var(--line)}
+.st-gap{margin-top:14px}.st-none{margin:10px 0}.st-mid{text-align:center;margin:4px 0}.st-link{color:var(--blue);min-height:44px;padding:4px 0;font-size:calc(15px*var(--fz,1))}.st-sel{width:120px;max-width:none!important}
+.per-more{margin-top:6px}
+@media(max-width:400px){.st-g3{gap:8px;font-size:calc(14px*var(--fz,1))}}
 </style>
 </head>
 <body>
@@ -1834,15 +1852,15 @@ function renderAfterSync() {
   }
 }
 
-function newPeriod(mode = 'month') { const n = new Date(); return { mode, year: n.getFullYear(), month: n.getMonth(), from: '', to: '' }; }
+function newPeriod(mode = 'month') { const n = new Date(); return { mode, r: '1Y', year: n.getFullYear(), month: n.getMonth(), from: '', to: '' }; }
 const ACT = {}, CHG = {};
 const newUI = () => ({
   view: 'home', stat: 'balance', selAcc: null, statsOpen: false,
-  periods: { stats: newPeriod(), rec: newPeriod('all'), rcp: newPeriod('all') }, rcp: { q: '', limit: 60 },
+  periods: { stats: newPeriod('r'), rec: newPeriod('all'), rcp: newPeriod('all') }, rcp: { q: '', limit: 60 },
   rec: { q: '', type: [], acc: [], cat: [], payee: [], limit: 100, fopen: false },
   bdy: { mon: [], year: [], sign: [], fopen: false },
-  outlook: 30, bd: { kind: ['expense'], cat: [], sub: [], payee: [], acc: [], group: 'category' },
-  catTab: 'expense', spendOpen: {}, debtTab: 'owe', bannerOff: LS.get('ft_banner', false),
+  st: { trend: 't', cmp: 'net', grp: 'cat', sel: null, deep: null, more: false, nat: 'all', natAll: false, upAll: false }, bd: { kind: ['expense'], cat: [], sub: [], payee: [], acc: [], group: 'category' },
+  catTab: 'expense', debtTab: 'owe', bannerOff: LS.get('ft_banner', false),
   msOpen: {}, expAll: false
 });
 const UI = newUI();
@@ -1975,7 +1993,12 @@ function openGallery(srcs, i = 0) {
 ACT.picview = t => openGallery(picsOf(t.dataset.ref), +t.dataset.i || 0);
 ACT.imgview = t => { const d = openLayer(`<img src="${esc(t.dataset.src)}" alt="">`, 'viewer'); d.onclick = () => closeLayer(d); };
 
+// Quick Stats periods (mode 'r'): days or months, ending today, or starting today on Outlook.
+const RANGES = { '7D': { n: '7 days', d: 7 }, '30D': { n: '30 days', d: 30 }, '12W': { n: '12 weeks', d: 84 }, '6M': { n: '6 months', m: 6 }, '1Y': { n: '1 year', m: 12 } };
+const rollFrom = (t, k) => RANGES[k].m ? addDays(addMonths(t, -RANGES[k].m), 1) : addDays(t, 1 - RANGES[k].d);
+const rollTo = (t, k) => RANGES[k].m ? addMonths(t, RANGES[k].m) : addDays(t, RANGES[k].d);
 function periodRange(p) {
+  if (p.mode === 'r') { const t = today(); return { from: rollFrom(t, p.r), to: t }; }
   if (p.mode === 'all') return { from: null, to: null };
   if (p.mode === 'year') return { from: `${p.year}-01-01`, to: `${p.year}-12-31` };
   if (p.mode === 'month') { const l = new Date(p.year, p.month + 1, 0).getDate(); return { from: `${p.year}-${pad(p.month + 1)}-01`, to: `${p.year}-${pad(p.month + 1)}-${pad(l)}` }; }
@@ -1983,20 +2006,25 @@ function periodRange(p) {
 }
 const inRange = (d, r) => (!r.from || d >= r.from) && (!r.to || d <= r.to);
 function periodLabel(p) {
+  if (p.mode === 'r') return 'Last ' + RANGES[p.r].n;
   if (p.mode === 'all') return 'All time';
   if (p.mode === 'year') return String(p.year);
   if (p.mode === 'month') return `${ML[p.month]} ${p.year}`;
   return (p.from || p.to) ? `${p.from ? fmtDS(p.from) : '…'} to ${p.to ? fmtD(p.to) : '…'}` : 'Custom range';
 }
-function periodUI(key) {
+// next: Outlook looks ahead, so it has only the quick periods.
+function periodUI(key, next) {
   const p = UI.periods[key];
   const modes = [['all', 'All time'], ['year', 'Year'], ['month', 'Month'], ['custom', 'Custom']];
   let extra = '';
   if (p.mode === 'year' || p.mode === 'month') extra = `<div class="pnav"><button class="hbtn" data-act="pnav" data-d="-1">${ic('left')}</button><b>${p.mode === 'year' ? p.year : ML[p.month] + ' ' + p.year}</b><button class="hbtn" data-act="pnav" data-d="1">${ic('right')}</button></div>`;
   if (p.mode === 'custom') extra = `<div class="pdates"><label class="fld" style="margin:0"><span>From</span><input type="date" value="${esc(p.from)}" data-chg="pdate" data-f="from"></label><label class="fld" style="margin:0"><span>To</span><input type="date" value="${esc(p.to)}" data-chg="pdate" data-f="to"></label></div>`;
-  return `<div class="period" data-pk="${key}"><div class="seg">${modes.map(([m, l]) => `<button data-act="pmode" data-m="${m}" class="${p.mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>${extra}</div>`;
+  const quick = key === 'stats' ? `<div class="seg" role="group" aria-label="Period">${Object.entries(RANGES).map(([k, x]) => { const on = p.r === k && (next || p.mode === 'r'); return `<button data-act="prange" data-r="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${next ? 'Next' : 'Last'} ${x.n}">${k}</button>`; }).join('')}${next ? '' : `<button data-act="pmode" data-m="month" class="${p.mode === 'r' ? '' : 'on'}" aria-pressed="${p.mode !== 'r'}">More</button>`}</div>` : '';
+  if (quick && (next || p.mode === 'r')) return `<div class="period" data-pk="${key}">${quick}</div>`;
+  return `<div class="period" data-pk="${key}">${quick}<div class="seg${quick ? ' per-more' : ''}">${modes.map(([m, l]) => `<button data-act="pmode" data-m="${m}" class="${p.mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>${extra}</div>`;
 }
 const pOf = t => UI.periods[t.closest('[data-pk]').dataset.pk];
+ACT.prange = t => { const p = pOf(t); p.mode = 'r'; p.r = t.dataset.r; render(); };
 ACT.pmode = t => { pOf(t).mode = t.dataset.m; render(); };
 ACT.pnav = t => { const p = pOf(t), d = +t.dataset.d; if (p.mode === 'year') p.year += d; else { p.month += d; if (p.month < 0) { p.month = 11; p.year--; } if (p.month > 11) { p.month = 0; p.year++; } } render(); };
 CHG.pdate = t => { pOf(t)[t.dataset.f] = t.value; render(); };
@@ -5352,8 +5380,8 @@ function itemsBlock(r, its, hit = -1) {
   const disc = discOf(r), tax = taxOf(r), many = its.length > 1; if (!many && !disc && !tax) return '';
   const s = sumsOf(r, its), line = (k, n, off, plus) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : plus ? '+' : ''}${fmt(n)}</b></div>`;
   return `<div class="itemlist">${many ? `<b>Items · ${its.length}</b>` : ''}${(many ? its : []).map((x, xi) => {
-    const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId);
-    return `<div class="itl li${xi === hit ? ' on' : ''}"><div>${esc(x.n)}${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span><button type="button" class="link idup" data-act="itemdup" data-id="${esc(r.id)}" data-i="${xi}" aria-label="Duplicate ${esc(x.n)} as single entry">Duplicate as Single Entry</button></div>`;
+    const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId), cutAt = x.n.length - x.n.lastIndexOf(' ') - 1 > 14 ? x.n.length : x.n.lastIndexOf(' ') + 1;
+    return `<div class="itl li${xi === hit ? ' on' : ''}"><div>${esc(x.n.slice(0, cutAt))}<span class="inow">${esc(x.n.slice(cutAt))}<button type="button" class="idup" data-act="itemdup" data-id="${esc(r.id)}" data-i="${xi}" title="Duplicate as single entry" aria-label="Duplicate ${esc(x.n)} as single entry">${ic('copy', 18)}</button></span>${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
   }).join('')}${s.itemOff || s.off || s.tax ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${s.tax ? line('Tax' + discTag(tax.v, tax.t), s.tax, 0, 1) : ''}${line('Total', s.total)}</div>`;
 }
 // hit is the line item a search result was opened from.
@@ -5496,7 +5524,7 @@ function catSheet(id, o = {}) {
   const ss = $('#c-subsort', d); if (ss) ss.onclick = () => { autoSortSubs(c.id); closeLayer(d); catSheet(id, o); render(); toast('Sorted A–Z · locked items stayed in place'); };
   if (c) $('#c-del', d).onclick = () => {
     const n = DB.records.filter(r => r.categoryId === c.id).length; closeLayer(d);
-    confirmDlg(`Delete <b>${esc(c.name)}</b> and its sub categories?${n ? ` ${n} record${n > 1 ? 's' : ''} will show as “Uncategorized”.` : ''}`, 'Delete', () => { DB.subcategories.filter(s => s.categoryId === c.id).forEach(s => del('SubCategories', s.id)); del('Categories', c.id); render(); });
+    confirmDlg(`Delete <b>${esc(c.name)}</b> and its sub categories?${n ? ` ${n} record${n > 1 ? 's' : ''} will show as “Uncategorized”.` : ''}`, 'Delete', () => { DB.subcategories.filter(s => s.categoryId === c.id).forEach(s => del('SubCategories', s.id)); del('Categories', c.id); if (DB.settings['nature:' + c.id]) del('Settings', 'nature:' + c.id); render(); });
   };
 }
 function subSheet(id, o = {}) {
@@ -5915,95 +5943,397 @@ const sumAmt = a => a.reduce((s, r) => s + num(r.amount), 0);
 const empty = m => `<div class="empty">${m}</div>`;
 const kpi = (l, v, cls = '') => `<div class="kpi"><span class="lbl">${l}</span><b class="${cls}">${v}</b></div>`;
 
-let _gid = 0;
-function lineChart(pts, xf, color = '#2563EB') {
-  const W = 640, H = 230, pl = 54, pr = 14, pt = 14, pb = 30, id = 'lg' + (++_gid);
-  let mn = Math.min(...pts.map(p => p.v)), mx = Math.max(...pts.map(p => p.v)); if (mn === mx) { mn -= 1; mx += 1; }
-  const pd = (mx - mn) * .08; mn -= pd; mx += pd;
-  const X = i => pl + (pts.length === 1 ? (W - pl - pr) / 2 : i * (W - pl - pr) / (pts.length - 1)), Y = v => pt + (mx - v) / (mx - mn) * (H - pt - pb);
-  const d = pts.map((p, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
-  let grid = ''; for (let k = 0; k < 4; k++) { const v = mn + (mx - mn) * k / 3, y = Y(v); grid += `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" style="stroke:var(--line)"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="#64748B">${fmtC(v)}</text>`; }
-  const zero = (mn < 0 && mx > 0) ? `<line x1="${pl}" x2="${W - pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="#E11D48" stroke-dasharray="4 4" opacity=".7"/>` : '';
-  const idx = pts.length > 2 ? [0, Math.floor((pts.length - 1) / 2), pts.length - 1] : pts.map((_, i) => i);
-  const xl = idx.map((i, k) => `<text x="${X(i)}" y="${H - 8}" text-anchor="${k === 0 && idx.length > 1 ? 'start' : k === idx.length - 1 && idx.length > 1 ? 'end' : 'middle'}" font-size="12" fill="#64748B">${esc(xf(pts[i].l))}</text>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".35"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>${grid}${zero}
-   <path d="${d} L${X(pts.length - 1)} ${H - pb} L${X(0)} ${H - pb} Z" fill="url(#${id})"/><path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>${pts.length < 40 ? pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="3.5" fill="${color}"/>`).join('') : ''}${xl}</svg>`;
-}
-function barChart(gr) {
-  const n = gr.length, W = Math.max(640, n * 46 + 60), H = 240, pl = 50, pt = 14, pb = 30, mx = Math.max(1, ...gr.map(x => Math.max(x.a, x.b))) * 1.08;
-  const gw = (W - pl - 8) / n, bw = Math.min(18, gw * .36), Y = v => pt + (1 - v / mx) * (H - pt - pb);
-  let grid = ''; for (let k = 0; k <= 3; k++) { const v = mx * k / 3, y = Y(v); grid += `<line x1="${pl}" x2="${W}" y1="${y}" y2="${y}" style="stroke:var(--line)"/><text x="${pl - 8}" y="${y + 4}" text-anchor="end" font-size="12" fill="#64748B">${fmtC(v)}</text>`; }
-  const bars = gr.map((x, i) => { const cx = pl + gw * i + gw / 2; return `<rect x="${cx - bw - 1}" y="${Y(x.a)}" width="${bw}" height="${Math.max(0, H - pb - Y(x.a))}" rx="3" fill="#059669"/><rect x="${cx + 1}" y="${Y(x.b)}" width="${bw}" height="${Math.max(0, H - pb - Y(x.b))}" rx="3" fill="#E11D48"/><text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="12" fill="#64748B">${esc(x.l)}</text>`; }).join('');
-  return `<div class="chartbox"><svg viewBox="0 0 ${W} ${H}" style="width:${n > 12 ? W + 'px' : '100%'};display:block">${grid}${bars}</svg></div>`;
-}
-function donut(sl, total) {
-  const R = 70, C = 2 * Math.PI * R; let off = 0;
-  const segs = sl.map(s => { const len = s.v / total * C, el = `<circle r="${R}" cx="100" cy="100" fill="none" stroke="${s.c}" stroke-width="30" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 100 100)"/>`; off += len; return el; }).join('');
-  return `<svg viewBox="0 0 200 200" style="width:240px;max-width:72%;display:block;margin:4px auto 10px">${segs}<text x="100" y="96" text-anchor="middle" font-size="12" fill="#64748B">Total</text><text x="100" y="118" text-anchor="middle" font-size="20" font-weight="700" style="fill:var(--txt)">${CUR}${fmtC(total)}</text></svg>`;
-}
 const barRows = (rows, total, colorFn) => rows.map(([name, v, n], i) => `<div style="padding:8px 0"><div class="row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(name)}${n ? ` <small>×${n}</small>` : ''}</span><b style="flex:none;text-align:right">${fmt(v)}</b></div><div class="bar"><i style="width:${total ? v / total * 100 : 0}%;background:${colorFn ? colorFn(i) : 'var(--teal)'}"></i></div></div>`).join('');
 function groupSum(recs, keyFn) { const m = new Map(); recs.forEach(r => { const k = keyFn(r), e = m.get(k) || [k, 0, 0]; e[1] += num(r.amount); e[2]++; m.set(k, e); }); return [...m.values()].sort((a, b) => b[1] - a[1]); }
 
+// ---- Stats: shared numbers. One pass over the ledger per change (ver) and day; every tile reads from it.
+let _stat = null;
+// How many of the sorted dates are on or before d.
+const upTo = (dates, d) => { let lo = 0, hi = dates.length; while (lo < hi) { const m = (lo + hi) >> 1; if (dates[m] <= d) lo = m + 1; else hi = m; } return lo; };
+function statData() {
+  const t = today();
+  if (_stat && _stat.ver === ver && _stat.t === t) return _stat;
+  const list = statRecs({ from: null, to: null }).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0), dates = [], inc = [0], exp = [0], cat = new Map(), sub = new Map();
+  list.forEach((r, i) => {
+    const am = num(r.amount), e = r.type === 'expense'; dates.push(r.date); inc.push(inc[i] + (e ? 0 : am)); exp.push(exp[i] + (e ? am : 0));
+    if (e) { const c = r.categoryId || '', s = c + '|' + (r.subCategoryId || ''); cat.set(c, (cat.get(c) || 0) + am); sub.set(s, (sub.get(s) || 0) + am); }
+  });
+  // Balances by day. Balance adjustments count toward the starting balance, so they make no jump.
+  const acc = {}, all = activeAccounts(), own = all.filter(a => !a.excluded), ownIds = new Set(own.map(a => a.id)), total = { base: 0, ev: [] };
+  all.forEach(a => { acc[a.id] = { base: isCredit(a) ? -num(a.initial) : num(a.initial), ev: [] }; });
+  let first = '', last = '';
+  const move = (id, d, v) => { if (acc[id]) acc[id].ev.push([d, v]); if (ownIds.has(id)) total.ev.push([d, v]); };
+  DB.records.forEach(r => {
+    const am = num(r.amount);
+    if (r.type === 'adjust') { if (acc[r.accountId]) acc[r.accountId].base += am; return; }
+    if (!first || r.date < first) first = r.date; if (r.date > last) last = r.date;
+    if (r.type === 'income') move(r.accountId, r.date, am); else if (r.type === 'expense') move(r.accountId, r.date, -am);
+    else if (r.type === 'transfer') { move(r.accountId, r.date, -am); move(r.toAccountId, r.date, am); }
+  });
+  own.forEach(a => { total.base += acc[a.id].base; });
+  [total, ...Object.values(acc)].forEach(x => { x.ev.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0); x.d = x.ev.map(e => e[0]); x.s = [x.base]; x.ev.forEach((e, i) => x.s.push(x.s[i] + e[1])); });
+  const rank = m => [...m].sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  return _stat = { ver, t, list, dates, inc, exp, acc, all, own, ownIds, total, first, last, rank: { cat: rank(cat), sub: rank(sub) }, memo: new Map() };
+}
+const seriesAt = (x, d) => r2(x.s[upTo(x.d, d)]);
+const statMemo = (k, fn) => { const m = statData().memo; if (!m.has(k)) m.set(k, fn()); return m.get(k); };
+// Income and expense totals of one span, by category and sub category. null before the first record.
+function statAgg(a, b) {
+  const D = statData(); if (!a || !D.first || a < D.first) return null;
+  return statMemo(`agg|${a}|${b}`, () => {
+    const o = { inc: 0, exp: 0, nInc: 0, nExp: 0, cat: {}, sub: {}, incCat: {}, ex: [] }, ri = new Set(), re = new Set();
+    for (let i = upTo(D.dates, addDays(a, -1)), n = upTo(D.dates, b); i < n; i++) {
+      const r = D.list[i], am = num(r.amount), c = r.categoryId || '';
+      if (r.type === 'income') { o.inc += am; ri.add(r._rec || r.id); o.incCat[c] = (o.incCat[c] || 0) + am; }
+      else { o.exp += am; re.add(r._rec || r.id); o.cat[c] = (o.cat[c] || 0) + am; const s = c + '|' + (r.subCategoryId || ''); o.sub[s] = (o.sub[s] || 0) + am; o.ex.push(r); }
+    }
+    o.nInc = ri.size; o.nExp = re.size; return o;
+  });
+}
+const noAgg = () => ({ inc: 0, exp: 0, nInc: 0, nExp: 0, cat: {}, sub: {}, incCat: {}, ex: [] });
+const spanSum = (arr, a, b) => { const D = statData(); return a > b ? 0 : arr[upTo(D.dates, b)] - arr[upTo(D.dates, addDays(a, -1))]; };
+// The chosen period as real days (a to b) and the equally long period before it (pa to pb).
+// A period still running is compared with the same days of the one before.
+function statRange() {
+  const p = UI.periods.stats, rg = periodRange(p), D = statData(), t = D.t;
+  let a = rg.from || (D.first && D.first < t ? D.first : t), b = rg.to && rg.to < t ? rg.to : t;
+  if (p.mode !== 'r' && b === t && D.last > t) b = rg.to && rg.to < D.last ? rg.to : D.last;
+  if (b < a) b = a;
+  let pa = '', pb = '';
+  if (p.mode === 'year' || p.mode === 'month') { const m = p.mode === 'year' ? 12 : 1; pa = addMonths(a, -m); pb = b === rg.to ? addDays(a, -1) : addMonths(b, -m); }
+  else if (p.mode === 'r') { pb = addDays(a, -1); pa = RANGES[p.r].m ? addMonths(a, -RANGES[p.r].m) : addDays(pb, 1 - RANGES[p.r].d); }
+  else if (rg.from) { pb = addDays(a, -1); pa = addDays(pb, -daysBetween(a, b)); }
+  return { a, b, pa, pb, label: periodLabel(p) };
+}
+const statNow = r => statAgg(r.a, r.b) || (statData().first ? aggFrom(r) : noAgg());
+// A period that starts before the first record still counts from that record on.
+const aggFrom = r => { const f = statData().first; return f > r.b ? noAgg() : statAgg(f, r.b); };
+
+// The balance the Stats tiles use: accounts minus card debt, or (choice kept on this device) plus unused credit.
+const statPref = () => LS.get(devicePrefKey('stats'), {}) || {};
+const withCredit = () => statPref().cred === 'avail';
+const creditExtra = () => withCredit() ? statData().own.filter(isCredit).reduce((s, a) => s + cardLimit(a), 0) : 0;
+const ownAt = d => r2(seriesAt(statData().total, d) + creditExtra());
+
+// Planned payments, planned income and debts due up to a day; transfers count only when they leave or enter the counted accounts.
+function planEvents(end) {
+  return statMemo('plan|' + end, () => {
+    const D = statData(), t = D.t, ids = D.ownIds, ev = [];
+    DB.planned.filter(p => p.active).forEach(p => {
+      const am = num(p.amount), delta = p.type === 'income' ? (ids.has(p.accountId) ? am : 0) : p.type === 'expense' ? (ids.has(p.accountId) ? -am : 0) : (ids.has(p.accountId) ? -am : 0) + (ids.has(p.toAccountId) ? am : 0);
+      if (!delta) return;
+      const cat = p.type === 'transfer' ? 'transfer' : p.categoryId || '';
+      let cur = { ...p }, g = 0;
+      while (cur.nextDue && cur.nextDue <= end && g++ < 400) {
+        ev.push({ d: cur.nextDue < t ? t : cur.nextDue, due: cur.nextDue, name: p.name, amt: delta, k: 'Planned', cat, sub: p.type === 'transfer' ? '' : p.subCategoryId || '' });
+        const nx = nextOccurrence(cur); if (!nx) break; cur = { ...cur, nextDue: nx };
+      }
+    });
+    DB.debts.filter(d => d.dueDate && d.status !== 'settled' && d.dueDate <= end && num(d.amount) - num(d.paid) > 0).forEach(d => ev.push({ d: d.dueDate < t ? t : d.dueDate, due: d.dueDate, name: (d.direction === 'owe' ? 'Pay ' : 'Collect from ') + d.person, amt: (d.direction === 'owe' ? -1 : 1) * (num(d.amount) - num(d.paid)), k: 'Debt', cat: 'debt', sub: '' }));
+    return ev.sort((a, b) => a.d.localeCompare(b.d));
+  });
+}
+function statNext() {
+  const k = UI.periods.stats.r, t = today(), end = rollTo(t, k), ev = planEvents(end), out = ev.filter(e => e.amt < 0);
+  return { t, end, ev, out, label: 'Next ' + RANGES[k].n, outS: -out.reduce((s, e) => s + e.amt, 0), inS: ev.reduce((s, e) => s + Math.max(0, e.amt), 0) };
+}
+// What is usually spent and earned a day, from the last 90 days, without planned payments (they are counted by themselves).
+function usualPerDay() {
+  return statMemo('usual', () => {
+    const D = statData(), from = addDays(D.t, -89), days = D.first ? Math.min(90, Math.max(7, daysBetween(D.first, D.t) + 1)) : 90, o = { inc: 0, exp: 0 };
+    D.list.forEach(r => { if (r.date >= from && r.date <= D.t && !r.plannedId && D.ownIds.has(r.accountId)) o[r.type === 'income' ? 'inc' : 'exp'] += num(r.amount) / days; });
+    return o;
+  });
+}
+
+// Must, Need or Want, one per expense category: a Settings row nature:<category id>, or a guess from its name.
+const NATURES = [['must', 'Must', 'var(--c1)'], ['need', 'Need', 'var(--c4)'], ['want', 'Want', 'var(--c5)']];
+function natureOf(id) {
+  const v = DB.settings['nature:' + id]; if (NATURES.some(n => n[0] === v)) return v;
+  const n = (catById(id) || {}).name || '';
+  if (/hous|rent|bill|utilit|insur|health|medic|loan|financ|debt|tax|famil|educat|school|tuition/i.test(n)) return 'must';
+  return /fun|leisure|entertain|shop|travel|vacation|gift|hobb|game|dining|beauty/i.test(n) ? 'want' : 'need';
+}
+// Categories that count as recurring debts: a Settings row debtCats, a JSON list of c:<category id> and s:<sub category id>.
+const DEBT_WORDS = /\bloans?\b|interest|mortgage|\bleas(e|ing)\b|amorti[sz]ation|instal+ment/i;
+function debtCats() {
+  try { const l = JSON.parse(DB.settings.debtCats || ''); if (Array.isArray(l)) return new Set(l); } catch (e) { }
+  const cats = userCats('expense').filter(c => DEBT_WORDS.test(c.name)), ids = new Set(cats.map(c => c.id));
+  return new Set([...cats.map(c => 'c:' + c.id), ...DB.subcategories.filter(s => !ids.has(s.categoryId) && DEBT_WORDS.test(s.name)).map(s => 's:' + s.id)]);
+}
+// Payments on debts I owe (Debts tab, by person) plus expenses in the chosen categories.
+function debtPayments(r) {
+  return statMemo(`debt|${r.a}|${r.b}`, () => {
+    const pick = debtCats(), m = new Map(), add = (n, v) => m.set(n, (m.get(n) || 0) + v);
+    statNow(r).ex.forEach(x => {
+      if (x.subCategoryId && pick.has('s:' + x.subCategoryId)) add((subById(x.subCategoryId) || {}).name || catName(x), num(x.amount));
+      else if (pick.has('c:' + x.categoryId)) add(catName(x), num(x.amount));
+    });
+    const owe = new Map(DB.debts.filter(d => d.direction === 'owe').map(d => [d.id, d]));
+    DB.records.forEach(x => { if (x.type === 'expense' && x.debtId && owe.has(x.debtId) && x.date >= r.a && x.date <= r.b) add(owe.get(x.debtId).person, num(x.amount)); });
+    return [...m].sort((a, b) => b[1] - a[1]);
+  });
+}
+
+// ---- Stats: small drawing helpers
+const pctOf = (c, p) => p === null || p === undefined || Math.abs(p) < .005 ? null : (c - p) / Math.abs(p) * 100;
+const pctText = v => v === null ? '–' : Math.abs(v) > 1000 ? (v > 0 ? '&gt; +1000%' : '&lt; -1000%') : (Math.round(v) > 0 ? '+' : '') + (Math.round(v) || 0) + '%';
+// bad: a rise is bad news (spending), so it is red.
+const pctTag = (v, bad) => `<span class="${v === null || !Math.round(v) ? 'mut' : (v > 0) !== !!bad ? 'pos' : 'neg'}">${pctText(v)}</span>`;
+const stHead = (label, v, p, bad) => `<div class="st-r"><div><div class="st-l">${esc(label)}</div><div class="st-big">${fmt(v)}</div></div>${p === undefined ? '' : `<div><small>vs past period</small><div class="st-big st-pct">${pctTag(p, bad)}</div></div>`}</div>`;
+const stBar = (name, v, w, c, cls = '') => `<div class="st-b"><div class="st-r"><span>${name}</span><b class="${cls}">${v}</b></div><div class="st-bar"><i style="width:${Math.max(0, Math.min(100, w || 0)).toFixed(2)}%;background:${c}"></i></div></div>`;
+const stSeg = (k, now, opts, act = 'stset') => `<div class="seg st-seg" role="group">${opts.map(([v, l]) => `<button class="${now === v ? 'on' : ''}" aria-pressed="${now === v}" data-act="${act}" data-k="${k}" data-v="${v}">${l}</button>`).join('')}</div>`;
+const stLegend = l => `<div class="st-lg">${l.map(([n, c]) => `<span><i style="background:${c}"></i>${esc(n)}</span>`).join('')}</div>`;
+const ST_TIP = '<div class="st-tip nosh" role="status">Tap the chart to see the amounts.</div>';
+const stNone = m => `<p class="mut st-none">${m}</p>`;
+// Colors stay with a category in every period: its rank over the whole ledger picks the slot; a smaller one takes a free slot.
+function stColors(keys, scope) {
+  const rank = statData().rank[scope] || [], used = new Set(), out = {};
+  keys.forEach(k => { const i = rank.indexOf(k); if (i >= 0 && i < 8) { out[k] = i + 1; used.add(i + 1); } });
+  keys.forEach(k => { if (out[k]) return; let i = 1; while (used.has(i)) i++; out[k] = i > 8 ? 0 : i; used.add(i); });
+  return k => k === '*' ? 'var(--c0)' : `var(--c${out[k] || 0})`;
+}
+// Days up to a month, weeks up to about 3 months, months up to 3 years, then years.
+function stBuckets(a, b) {
+  const n = daysBetween(a, b) + 1, o = [];
+  if (n <= 31) for (let d = a; d <= b; d = addDays(d, 1)) o.push([d, d, fmtDS(d)]);
+  else if (n <= 100) for (let d = a; d <= b; d = addDays(d, 7)) { const e = addDays(d, 6); o.push([d, e < b ? e : b, fmtDS(d)]); }
+  else for (let d = a, yr = n > 1130; d <= b;) { const x = parseD(d), end = ymd(yr ? new Date(x.getFullYear(), 11, 31) : new Date(x.getFullYear(), x.getMonth() + 1, 0)), e = end < b ? end : b; o.push([d, e, yr ? String(x.getFullYear()) : MS[x.getMonth()] + ' ' + x.getFullYear()]); d = addDays(e, 1); }
+  return o;
+}
+// Adds amounts into buckets; rows must be in date order.
+function stFill(b, rows, date, val) { const o = b.map(() => 0); let i = 0; rows.forEach(r => { const d = date(r); while (i < b.length - 1 && d > b[i][1]) i++; if (b.length && d >= b[i][0] && d <= b[i][1]) o[i] += val(r); }); return o.map(r2); }
+function stAxis(lo, hi) {
+  const sp = hi - lo || 1, p = 10 ** Math.floor(Math.log10(sp / 3)), st = [1, 2, 2.5, 5, 10].map(x => x * p).find(x => sp / x <= 4.5) || sp, o = [];
+  for (let v = Math.floor(lo / st) * st, g = 0; g++ < 12; v += st) { o.push(+v.toFixed(6)); if (v >= hi - st * 1e-6 && o.length > 1) break; }
+  return o;
+}
+const STW = 340, STH = 190, STL = 44, STB = 24;
+function stFrame(ticks) {
+  const lo = ticks[0], hi = ticks[ticks.length - 1], Y = v => 6 + (hi - v) / (hi - lo) * (STH - STB - 6);
+  return [Y, ticks.map(v => `<line x1="${STL}" x2="${STW}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)" stroke-width="${v === 0 ? 1.6 : .8}"/><text x="${STL - 6}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${fmtC(v)}</text>`).join('')];
+}
+const stXLabels = (ls, X) => { const n = ls.length, ii = n < 4 ? ls.map((_, i) => i) : [0, Math.floor((n - 1) / 2), n - 1]; return ii.map(i => `<text x="${X(i).toFixed(1)}" y="${STH - 5}" text-anchor="${n > 3 && i === 0 ? 'start' : n > 3 && i === n - 1 ? 'end' : 'middle'}">${esc(ls[i])}</text>`).join(''); };
+const stHit = (x, w, text) => `<rect class="st-h" data-act="sttip" x="${x.toFixed(1)}" y="0" width="${w.toFixed(1)}" height="${STH - STB}" data-t="${esc(text)}"/>`;
+const stPath = (v, X, Y) => { let on = 0; return v.map((y, i) => { if (y === null) { on = 0; return ''; } const c = on ? 'L' : 'M'; on = 1; return c + X(i).toFixed(1) + ' ' + Y(y).toFixed(1); }).join(''); };
+// Stacked bars; negative amounts go below zero. line: one more series on the same scale.
+function stStack(ls, ser, line, aria) {
+  if (!ls.length) return '';
+  let lo = 0, hi = 1; ls.forEach((_, i) => { let p = 0, q = 0; ser.forEach(s => { if (s.v[i] > 0) p += s.v[i]; else q += s.v[i]; }); if (line) { p = Math.max(p, line.v[i]); q = Math.min(q, line.v[i]); } lo = Math.min(lo, q); hi = Math.max(hi, p); });
+  const [Y, grid] = stFrame(stAxis(lo, hi)), w = (STW - STL) / ls.length, bw = Math.min(26, w * .72), X = i => STL + w * i + w / 2; let o = grid;
+  ls.forEach((_, i) => { let p = 0, q = 0; ser.forEach(s => { const v = s.v[i]; if (!v) return; const a = v > 0 ? p : q, z = a + v, h = Math.abs(Y(a) - Y(z)); o += `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${Y(Math.max(a, z)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.5, h - (h > 4 ? 1.2 : 0)).toFixed(1)}" rx="${h > 5 ? 2 : 0}" fill="${s.c}"/>`; if (v > 0) p = z; else q = z; }); });
+  if (line) { const d = stPath(line.v, X, Y); o += `<path d="${d}" fill="none" stroke="var(--card)" stroke-width="5"/><path d="${d}" fill="none" stroke="var(--txt)" stroke-width="2.2" stroke-linejoin="round"/>`; }
+  o += ls.map((l, i) => { const parts = [...ser.filter(s => s.v[i]).map(s => `${s.n} ${fmt(s.v[i])}`), ...(line ? [`${line.n} ${fmt(line.v[i])}`] : [])]; return stHit(STL + w * i, w, `${l}: ${parts.join(' · ') || fmt(0)}`); }).join('');
+  return `<svg class="st-svg" viewBox="0 0 ${STW} ${STH}" role="img" aria-label="${esc(aria || 'Bar chart')}">${o}${stXLabels(ls, X)}</svg>`;
+}
+function stLines(ls, ser, zero, aria) {
+  if (!ls.length) return '';
+  let lo = Infinity, hi = -Infinity; ser.forEach(s => s.v.forEach(v => { if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
+  if (zero) { lo = Math.min(0, lo); hi = Math.max(0, hi); } if (lo === hi) { lo--; hi++; }
+  const [Y, grid] = stFrame(stAxis(lo, hi)), n = ls.length, X = i => STL + (STW - STL - 4) * (n > 1 ? i / (n - 1) : .5), w = (STW - STL) / n;
+  const area = ser.length === 1 && n > 1 ? `<path d="${stPath(ser[0].v, X, Y)}L${X(n - 1).toFixed(1)} ${STH - STB}L${X(0).toFixed(1)} ${STH - STB}Z" fill="${ser[0].c}" opacity=".16"/>` : '';
+  return `<svg class="st-svg" viewBox="0 0 ${STW} ${STH}" role="img" aria-label="${esc(aria || 'Line chart')}">${grid}${area}${ser.slice().reverse().map(s => n > 1 ? `<path d="${stPath(s.v, X, Y)}" fill="none" stroke="${s.c}" stroke-width="2.2" stroke-linejoin="round"${s.d ? ` stroke-dasharray="${s.d}"` : ''}/>` : `<circle cx="${X(0)}" cy="${Y(s.v[0])}" r="4" fill="${s.c}"/>`).join('')}${ls.map((l, i) => stHit(Math.max(STL, X(i) - w / 2), w, `${l}: ` + ser.filter(s => s.v[i] !== null).map(s => `${ser.length > 1 ? s.n + ' ' : ''}${fmt(s.v[i])}`).join(' · '))).join('')}${stXLabels(ls, X)}</svg>`;
+}
+function stRing(sl, c1, c2, pick) {
+  const tot = sl.reduce((s, x) => s + x.v, 0) || 1, C = 2 * Math.PI * 70; let off = 0;
+  const seg = sl.map(s => { const len = s.v / tot * C, e = len > 0 ? `<circle r="70" cx="100" cy="100" fill="none" stroke="${s.c}" stroke-width="${pick && UI.st.sel === s.k ? 34 : 28}" stroke-dasharray="${Math.max(.6, len - (sl.length > 1 ? 2 : 0)).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 100 100)"${pick ? ` data-act="stpick" data-v="${esc(s.k)}" style="cursor:pointer"` : ''}/>` : ''; off += len; return e; }).join('');
+  return `<svg class="st-ring" viewBox="0 0 200 200" role="img" aria-label="${esc(c1 + ' ' + c2)}"><circle r="70" cx="100" cy="100" fill="none" stroke="var(--st-track)" stroke-width="28"/>${seg}<text x="100" y="${c2 ? 95 : 109}" text-anchor="middle" style="${c2 ? 'font-size:13px' : 'font-size:26px;font-weight:700;fill:var(--txt)'}">${esc(c1.length > 17 ? c1.slice(0, 16) + '…' : c1)}</text>${c2 ? `<text x="100" y="115" text-anchor="middle" style="font-size:${c2.length > 13 ? 12.5 : 15}px;font-weight:700;fill:var(--txt)">${esc(c2)}</text>` : ''}</svg>`;
+}
+const useColor = p => p > 80 ? 'var(--st-out)' : p > 50 ? 'var(--c4)' : 'var(--st-in)';
+const stGauge = (p, c) => { const v = Math.max(0, Math.min(100, p)); return stRing([{ v, c: c || useColor(p) }, { v: 100 - v, c: 'var(--st-track)' }], Math.round(p) + '%', ''); };
+const stSide = (g, rows) => `<div class="st-two">${g}<div>${rows.map(([l, v]) => `<p><small>${l}</small><b>${v}</b></p>`).join('')}</div></div>`;
+const ST_SUBNAME = k => { const [c, s] = k.split('|'); return s && subById(s) ? subById(s).name : c && catById(c) ? catById(c).name + ' (no sub category)' : 'Uncategorized'; };
+const stCatName = k => k === '*' ? 'Others' : k === 'debt' ? 'Debts' : k === 'transfer' ? 'Transfers' : k && catById(k) ? catById(k).name : 'Uncategorized';
+// The 7 largest of a list of [key, amount], and the rest as Others (*).
+const stTop = l => l.length > 8 ? [...l.slice(0, 7), ['*', l.slice(7).reduce((s, x) => s + x[1], 0)]] : l;
+const stGroup = (rows, key, val) => { const m = new Map(); rows.forEach(r => { const k = key(r); m.set(k, (m.get(k) || 0) + val(r)); }); return [...m].sort((a, b) => b[1] - a[1]); };
+const amtOf = r => num(r.amount);
+
+// ---- Stats: the tiles. Each is [title, question, body]; a switch redraws only the tiles it changes.
+const ST_TILES = {
+  bt: ['Balance Trend', 'Do I have more money than before?', () => {
+    const r = statRange(), D = statData(), n = daysBetween(r.a, r.b), step = Math.max(1, Math.ceil(n / 60)), ls = [], v = [];
+    for (let k = 0; k <= n; k += k < n && k + step > n ? n - k : step) { const d = addDays(r.a, k); ls.push(n > 100 ? fmtD(d) : fmtDS(d)); v.push(ownAt(d)); }
+    const past = r.pb && D.first && r.pb >= D.first ? ownAt(r.pb) : null;
+    return stHead(r.b === D.t ? 'Today' : fmtD(r.b), ownAt(r.b), pctOf(ownAt(r.b), past)) + (D.own.some(isCredit) ? stSeg('cred', withCredit() ? 'avail' : 'net', [['net', 'Minus card debt'], ['avail', 'Plus available credit']], 'stcred') : '') + stLines(ls, [{ n: 'Balance', c: 'var(--c1)', v }], false, 'Balance over time') + ST_TIP;
+  }],
+  ba: ['Balance by Accounts', 'In which accounts do I have most of my money?', () => {
+    const D = statData(), b = balances(), av = withCredit(), val = a => b[a.id] + (av && isCredit(a) ? cardLimit(a) : 0), l = D.own.map(a => [a, val(a)]).sort((x, y) => y[1] - x[1]), mx = Math.max(1, ...l.map(x => Math.abs(x[1]))), off = D.all.filter(a => a.excluded);
+    if (!D.all.length) return stNone('No accounts yet.');
+    return `<div class="st-l">Today</div><div class="st-big">${fmt(l.reduce((s, x) => s + x[1], 0))}</div>` + l.map(([a, v]) => stBar(esc(a.name) + (isCredit(a) ? av ? ' <small>available</small>' : v < -.004 ? ' <small>owed</small>' : '' : ''), fmt(v), Math.abs(v) / mx * 100, v < 0 ? 'var(--st-out)' : accColor(a.id), v < 0 ? 'neg' : '')).join('')
+      + (off.length ? `<div class="st-l st-gap">Not counted (excluded from totals)</div>${off.map(a => `<div class="st-r st-ln"><span>${esc(a.name)}</span><span>${fmt(b[a.id])}</span></div>`).join('')}` : '');
+  }],
+  bc: ['Balance by Currencies', 'How much do I have in foreign currencies?', () => { const v = ownAt(today()); return stBar(CUR === '₱' ? 'PHP' : esc(CUR), fmt(v), v > 0 ? 100 : 0, 'var(--c3)', v < 0 ? 'neg' : '') + '<small>All accounts use one currency.</small>'; }],
+  pc: ['Planned Payments by Category', 'What are my top bills / payments in the next period?', () => {
+    const n = statNext(), l = stGroup(n.out, e => e.cat + '|' + e.sub, e => -e.amt), color = stColors([...new Set(l.map(x => x[0].split('|')[0]))], 'cat');
+    return stHead(n.label, n.outS) + (l.map(([k, v]) => { const c = k.split('|')[0]; return stBar(esc(k.endsWith('|') ? stCatName(c) : ST_SUBNAME(k)), fmt(v), v / l[0][1] * 100, color(c)); }).join('') || stNone('Nothing planned in this period.'));
+  }],
+  pt: ['Planned Payments Timeline', 'When and how much do I have to pay in the next period?', () => {
+    const n = statNext(); if (!n.out.length) return stHead(n.label, 0) + stNone('Nothing planned in this period.');
+    const b = stBuckets(n.t, n.end), top = stTop(stGroup(n.out, e => e.cat, e => -e.amt)), own = new Set(top.map(x => x[0])), color = stColors(top.map(x => x[0]).filter(k => k !== '*'), 'cat');
+    const ser = top.map(([k]) => ({ n: stCatName(k), c: color(k), v: stFill(b, n.out.filter(e => k === '*' ? !own.has(e.cat) : e.cat === k), e => e.d, e => -e.amt) }));
+    return stHead(n.label, n.outS) + stStack(b.map(x => x[2]), ser, null, 'Planned payments over time') + stLegend(ser.map(s => [s.n, s.c])) + ST_TIP;
+  }],
+  bf: ['Balance Forecast', 'Will I have enough money to pay my bills?', () => {
+    const n = statNext(), on = !!statPref().usual, days = daysBetween(n.t, n.end), u = on ? usualPerDay() : { inc: 0, exp: 0 }, st = ownAt(n.t), p = st - n.outS, s = p - u.exp * days, end = s + n.inS + u.inc * days;
+    const rows = [['Starting balance', 0, st, 'var(--st-in)'], ['Planned payments', st, p, 'var(--st-out)'], ['Expected spending', p, s, 'var(--st-out)'], ['Expected income', s, end, 'var(--st-in)'], ['Ending balance', 0, end, 'var(--c1)']];
+    const all = rows.flatMap(x => [x[1], x[2]]), [Y, grid] = stFrame(stAxis(Math.min(0, ...all), Math.max(1, ...all))), w = (STW - STL) / 5;
+    return stHead(n.label, end) + (end < 0 ? '<p class="neg st-none">Your balance would drop below zero.</p>' : '') + `<svg class="st-svg" viewBox="0 0 ${STW} ${STH + 14}" role="img" aria-label="Balance forecast">${grid}${rows.map(([l, a, b, c], i) => `<rect x="${(STL + w * i + 8).toFixed(1)}" y="${Math.min(Y(a), Y(b)).toFixed(1)}" width="${(w - 16).toFixed(1)}" height="${Math.max(1, Math.abs(Y(a) - Y(b))).toFixed(1)}" rx="3" fill="${c}"/>${stHit(STL + w * i, w, `${l}: ${fmt(i % 4 ? b - a : b)}`)}${l.split(' ').map((x, k) => `<text x="${(STL + w * i + w / 2).toFixed(1)}" y="${STH - 8 + k * 14}" text-anchor="middle" style="font-size:11px">${x}</text>`).join('')}`).join('')}</svg>`
+      + stLegend([['Money in', 'var(--st-in)'], ['Money out', 'var(--st-out)'], ['Forecast', 'var(--c1)']]) + ST_TIP + `<label class="mschk nosh"><input type="checkbox" role="switch" data-chg="stusual" ${on ? 'checked' : ''}><span style="white-space:normal">Add my usual spending and income, from the last 90 days</span></label>`;
+  }],
+  pj: ['Projected Balance', 'When will my balance be lowest?', () => {
+    const n = statNext(), days = daysBetween(n.t, n.end), step = Math.max(1, Math.ceil(days / 60)), ls = [], v = []; let bal = ownAt(n.t), i = 0, lo = bal, loD = n.t;
+    for (let k = 0; k <= days; k++) { const d = addDays(n.t, k); while (i < n.ev.length && n.ev[i].d <= d) bal += n.ev[i++].amt; if (bal < lo) { lo = bal; loD = d; } if (k % step === 0 || k === days) { ls.push(days > 100 ? fmtD(d) : fmtDS(d)); v.push(r2(bal)); } }
+    return `<div class="st-l">Lowest · ${fmtD(loD)}</div><div class="st-big ${lo < 0 ? 'neg' : ''}">${fmt(lo)}</div><small>Planned payments, planned income and debts that fall due.</small>` + stLines(ls, [{ n: 'Balance', c: 'var(--c3)', v }], false, 'Projected balance') + ST_TIP;
+  }],
+  cf: ['Cash Flow', 'Am I spending less than I make?', () => {
+    const r = statRange(), g = statNow(r), p = statAgg(r.pa, r.pb), net = g.inc - g.exp, m = Math.max(g.inc, g.exp) || 1;
+    return stHead(r.label, net, pctOf(net, p && p.inc - p.exp)) + stBar('Income', fmt(g.inc), g.inc / m * 100, 'var(--st-in)') + stBar('Expenses', fmt(g.exp ? -g.exp : 0), g.exp / m * 100, 'var(--st-out)') + (g.inc > 0 ? `<small>Saved ${Math.round(net / g.inc * 100)}% of income</small>` : '');
+  }],
+  ct: ['Cash Flow Trend', 'In which periods was I saving more or less money?', () => {
+    const r = statRange(), D = statData(), b = stBuckets(r.a, r.b); let inc = b.map(([x, y]) => r2(spanSum(D.inc, x, y))), exp = b.map(([x, y]) => -r2(spanSum(D.exp, x, y)));
+    if (UI.st.trend === 'c') { const run = l => { let s = 0; return l.map(v => s = r2(s + v)); }; inc = run(inc); exp = run(exp); }
+    return `<div class="st-l">${esc(r.label)}</div>` + stSeg('trend', UI.st.trend, [['t', 'Trend'], ['c', 'Cumulative']]) + stStack(b.map(x => x[2]), [{ n: 'Income', c: 'var(--st-in)', v: inc }, { n: 'Expenses', c: 'var(--st-out)', v: exp }], { n: 'Cash flow', v: inc.map((v, i) => r2(v + exp[i])) }, 'Income, expenses and cash flow') + stLegend([['Cash flow', 'var(--txt)'], ['Income', 'var(--st-in)'], ['Expenses', 'var(--st-out)']]) + ST_TIP;
+  }],
+  pp: ['Period to Period Comparison', 'How am I doing versus the previous period, and the same period from last year?', () => {
+    const r = statRange(), D = statData(), g = statNow(r), k = UI.st.cmp, n = daysBetween(r.a, r.b), step = Math.max(1, Math.ceil(n / 60)), at = [];
+    for (let d = 0; d <= n; d += d < n && d + step > n ? n - d : step) at.push(d);
+    // A shorter earlier period (28 days against 31) stops at its own end.
+    const run = (a, end) => at.map(d => { let x = addDays(a, d); if (x > end) x = end; return r2((k !== 'e' ? spanSum(D.inc, a, x) : 0) + (k === 'e' ? 1 : k === 'net' ? -1 : 0) * (k !== 'i' ? spanSum(D.exp, a, x) : 0)); });
+    const ya = addMonths(r.a, -12), same = ya === r.pa, ser = [{ n: 'This period', c: 'var(--c1)', v: run(r.a, r.b) }];
+    if (r.pa && D.first && r.pa >= D.first) ser.push({ n: same ? 'Previous period (last year)' : 'Previous period', c: 'var(--c5)', d: '6 3', v: run(r.pa, r.pb) });
+    if (r.pa && !same && D.first && ya >= D.first) ser.push({ n: 'Same period last year', c: 'var(--c4)', d: '2 3', v: run(ya, addDays(ya, n)) });
+    const now = k === 'e' ? g.exp : k === 'i' ? g.inc : g.inc - g.exp;
+    return stHead(r.label, now) + stSeg('cmp', k, [['net', 'Cash flow'], ['e', 'Expenses'], ['i', 'Income']]) + stLines(at.map(d => { const x = addDays(r.a, d); return n > 100 ? fmtD(x) : fmtDS(x); }), ser, true, 'Running totals compared') + stLegend(ser.map(s => [s.n, s.c])) + (ser.length < 2 ? '<small>There are no records from the earlier periods to compare with.</small>' : '') + ST_TIP;
+  }],
+  sc: ['Spending by Categories', 'Where does my money go?', () => {
+    const S = UI.st, r = statRange(), g = statNow(r), p = statAgg(r.pa, r.pb), deep = S.deep, inDeep = S.deep !== null, sub = S.grp === 'sub' || inDeep, keyOf = e => (e.categoryId || '') + (sub ? '|' + (e.subCategoryId || '') : ''), back = inDeep ? `<div class="nosh"><button class="st-link" data-act="stdeep">‹ All categories</button></div><b>${esc(stCatName(deep))}</b>` : '';
+    const whole = Object.entries(sub ? g.sub : g.cat).filter(x => x[1] > 0 && (!inDeep || x[0].startsWith(deep + '|'))).sort((a, b) => b[1] - a[1]), sum = whole.reduce((s, x) => s + x[1], 0), pastSum = p ? inDeep ? p.cat[deep] || 0 : p.exp : null;
+    const head = stHead(r.label, sum, pctOf(sum, pastSum), 1) + (back || stSeg('grp', S.grp, [['cat', 'Categories'], ['sub', 'Sub categories']]));
+    if (!whole.length) return head + stNone('No expenses in this period.');
+    const top = stTop(whole), own = new Set(top.map(x => x[0])), color = stColors(top.map(x => x[0]).filter(k => k !== '*'), sub ? 'sub' : 'cat'), name = k => k === '*' ? 'Others' : sub ? ST_SUBNAME(k) : stCatName(k), sl = top.map(([k, v]) => ({ k, v, c: color(k), n: name(k) }));
+    const z = sl.find(x => x.k === S.sel), mine = e => z ? z.k === '*' ? !own.has(keyOf(e)) && (!inDeep || (e.categoryId || '') === deep) : keyOf(e) === z.k : !inDeep || (e.categoryId || '') === deep;
+    const es = z || inDeep ? g.ex.filter(mine) : g.ex, tot = es.reduce((s, e) => s + amtOf(e), 0), past = p ? z || inDeep ? p.ex.filter(mine).reduce((s, e) => s + amtOf(e), 0) : p.exp : null, b = stBuckets(r.a, r.b), big = es.slice().sort((x, y) => amtOf(y) - amtOf(x)).slice(0, S.more ? 20 : 5);
+    return head + stRing(sl, z ? z.n : 'Total', fmt(tot), true) + `${z ? `<p class="st-mid">${pctTag(pctOf(tot, past), 1)} <small>vs past period</small></p>` : ''}<div class="st-lg st-pick">${sl.map(x => `<button class="${z === x ? 'on' : ''}" aria-pressed="${z === x}" data-act="stpick" data-v="${esc(x.k)}"><i style="background:${x.c}"></i>${esc(x.n)} ${x.v / sum < .01 ? '&lt;1' : Math.round(x.v / sum * 100)}%</button>`).join('')}</div>`
+      + (z && !sub && z.k !== '*' ? `<button class="btn sm nosh st-gap" data-act="stdeep" data-v="${esc(z.k)}">Go deeper into ${esc(z.n)}</button>` : '')
+      + `<div class="st-l st-gap">Trend</div>` + stStack(b.map(x => x[2]), [{ n: z ? z.n : 'Spent', c: z ? z.c : 'var(--c1)', v: stFill(b, es, e => e.date, amtOf) }], null, 'Spending over time') + ST_TIP
+      + `<div class="st-l st-gap">Top ${S.more ? 20 : 5} expenses</div>${big.map(e => `<button class="st-r st-ln st-rec" data-act="recopen" data-id="${esc(e._rec || e.id)}"><span>${esc(e.item || catName(e))}<br><small>${esc(accN(e.accountId))}</small></span><span><b class="neg">${fmt(-amtOf(e))}</b><br><small>${fmtD(e.date)}</small></span></button>`).join('')}${es.length > 5 ? `<button class="st-link nosh" data-act="stmore">${S.more ? 'Show fewer' : 'Show more'}</button>` : ''}`;
+  }],
+  ns: ['The Nature of Spending', 'How much must I pay, need to pay, or I just want to spend?', () => {
+    const r = statRange(), g = statNow(r), k = UI.st.nat, nat = {}, of = e => nat[e.categoryId || ''] ||= natureOf(e.categoryId || ''), es = k === 'all' ? g.ex : g.ex.filter(e => of(e) === k), b = stBuckets(r.a, r.b), kinds = NATURES.filter(n => k === 'all' || n[0] === k), tot = es.reduce((s, e) => s + amtOf(e), 0);
+    const past = statAgg(r.pa, r.pb), l = stGroup(es, e => (e.categoryId || '') + '|' + (e.subCategoryId || ''), amtOf), shown = UI.st.natAll ? l : l.slice(0, 10);
+    return stHead(r.label, tot, pctOf(tot, past ? past.ex.reduce((s, e) => s + (k === 'all' || of(e) === k ? amtOf(e) : 0), 0) : null), 1) + stSeg('nat', k, [['all', 'All'], ...NATURES.map(n => [n[0], n[1]])])
+      + (l.length ? stStack(b.map(x => x[2]), kinds.map(([id, n, c]) => ({ n, c, v: stFill(b, es.filter(e => of(e) === id), e => e.date, amtOf) })), null, 'Must, need and want over time') + stLegend(kinds.map(n => [n[1], n[2]])) + ST_TIP : stNone('No expenses here in this period.'))
+      + '<button class="btn sm nosh st-gap" data-act="stnature">Choose Must, Need or Want</button>' + (l.length ? `<div class="st-l st-gap">Top categories</div>${shown.map(([c, v]) => stBar(esc(ST_SUBNAME(c)), fmt(v), v / l[0][1] * 100, NATURES.find(n => n[0] === of({ categoryId: c.split('|')[0] }))[2])).join('')}${l.length > 10 ? `<button class="st-link nosh" data-act="stnatall">${UI.st.natAll ? 'Show fewer' : `Show all ${l.length}`}</button>` : ''}` : '');
+  }],
+  cu: ['Credit Limits Utilization', 'What % of all my credit limits am I using as of today?', () => {
+    const b = balances(), cards = statData().all.filter(isCredit), owed = cards.reduce((s, a) => s + Math.max(0, -b[a.id]), 0), lim = cards.reduce((s, a) => s + cardLimit(a), 0), free = cards.reduce((s, a) => s + Math.max(0, cardLimit(a) + b[a.id]), 0);
+    return '<div class="st-l">Today</div>' + stSide(lim ? stGauge(owed / lim * 100) : stNone('No credit limit set.'), [['Credit balance', fmt(owed)], ['Total credit limit', fmt(lim)], ['Available', fmt(free)]]);
+  }],
+  cc: ['Utilization by Credit Cards', 'Which credit cards am I using the most?', () => {
+    const r = statRange(), D = statData(), end = r.b > D.t && r.a <= D.t ? D.t : r.b;
+    return `<div class="st-l">${esc(r.label)}</div>` + D.all.filter(isCredit).map(a => {
+      const L = cardLimit(a), x = D.acc[a.id], o = Math.max(0, -seriesAt(x, end)); if (!L) return `<div class="st-card"><b>${esc(a.name)}</b><br><small>Used ${fmt(o)} · no limit set</small></div>`;
+      // Average weighs each balance by the days it lasted.
+      let i = upTo(x.d, r.a), day = r.a, own = Math.max(0, -x.s[i]), mx = own, sum = 0;
+      while (i < x.d.length && x.d[i] <= end) { const d = x.d[i]; sum += own * daysBetween(day, d); day = d; while (i < x.d.length && x.d[i] === d) i++; own = Math.max(0, -x.s[i]); mx = Math.max(mx, own); }
+      sum += own * (daysBetween(day, end) + 1); const u = o / L * 100, av = sum / (daysBetween(r.a, end) + 1) / L * 100, top = mx / L * 100;
+      return `<div class="st-card"><div class="st-r"><b>${esc(a.name)}</b><b>${Math.round(u)}%</b></div><div class="st-bar st-marks"><i style="width:${Math.min(100, u).toFixed(2)}%;background:${useColor(u)}"></i><span class="st-mk a" style="left:${Math.min(100, av).toFixed(2)}%"></span><span class="st-mk m" style="left:${Math.min(100, top).toFixed(2)}%"></span></div><div class="st-r"><small>Used ${fmt(o)}</small><small>Limit ${fmt(L)}</small></div><small>Average ${Math.round(av)}% · Max ${Math.round(top)}%</small></div>`;
+    }).join('') + '<div class="st-lg"><span class="st-avg">▼ Average</span><span class="neg">▲ Max</span></div>';
+  }],
+  di: ['Debt to Income Ratio', 'What % of my gross income goes to paying off my recurring debts?', () => {
+    const r = statRange(), inc = statNow(r).inc, d = debtPayments(r).reduce((s, x) => s + x[1], 0);
+    return `<div class="st-l">${esc(r.label)}</div>` + stSide(inc > 0 ? stGauge(d / inc * 100) : stNone('No income in this period.'), [['Total debt payments', fmt(d)], ['Total income', fmt(inc)]]);
+  }],
+  rd: ['Recurring Debts', 'Which are my top recurring debt payments?', () => {
+    const r = statRange(), l = debtPayments(r);
+    return `<div class="st-l">${esc(r.label)}</div>` + (l.map(([n, v]) => stBar(esc(n), fmt(v), v / l[0][1] * 100, 'var(--c3)')).join('') || stNone('No debt payments in this period.')) + '<small>Payments on the Debts tab count by themselves.</small><br><button class="btn sm nosh st-gap" data-act="stdebts">Choose debt categories</button>';
+  }],
+  tb: ['Cash Flow Table', 'Am I spending too much?', () => {
+    const r = statRange(), g = statNow(r), n = daysBetween(r.a, r.b) + 1, rows = [['Count', g.nInc, g.nExp], ['Avg / day', fmt(g.inc / n), fmt(-g.exp / n || 0)], ['Avg / record', fmt(g.nInc ? g.inc / g.nInc : 0), fmt(g.nExp ? -g.exp / g.nExp : 0)], ['Total', fmt(g.inc), fmt(-g.exp || 0)]];
+    return `<div class="st-l">${esc(r.label)}</div><div class="st-tw"><table class="st-t"><thead><tr><th>Overview</th><th>Income</th><th>Expenses</th></tr></thead><tbody>${rows.map(x => `<tr><td>${x[0]}</td><td>${x[1]}</td><td class="neg">${x[2]}</td></tr>`).join('')}</tbody></table></div><div class="st-r st-gap"><span>Cash flow</span><b class="st-big">${fmt(g.inc - g.exp)}</b></div>`;
+  }],
+  bk: ['Income & Expenses Book', 'Want to see where your money goes?', () => {
+    const r = statRange(), g = statNow(r), p = statAgg(r.pa, r.pb), net = g.inc - g.exp;
+    const part = (title, sum, was, now, old, sign, bad, color) => { const keys = [...new Set([...Object.keys(now), ...Object.keys(old || {})])].sort((a, b) => (now[b] || 0) - (now[a] || 0)), c = color || stColors(keys.filter(k => now[k]), 'cat'); return `<div class="st-sec st-g3"><span>${title}</span><span>${fmt(sum * sign || 0)}</span>${pctTag(pctOf(sum, was), bad)}</div>` + (keys.map(k => `<div class="st-ln st-g3"><span><i class="st-dot" style="background:${now[k] ? c(k) : 'var(--c0)'}"></i>${esc(stCatName(k))}</span><span>${fmt((now[k] || 0) * sign || 0)}</span>${pctTag(old ? pctOf(now[k] || 0, old[k] || 0) : null, bad)}</div>`).join('') || stNone('Nothing in this period.')); };
+    return stHead(r.label, net, pctOf(net, p && p.inc - p.exp)) + part('Income', g.inc, p && p.inc, g.incCat, p && p.incCat, 1, 0, () => 'var(--st-in)') + part('Expenses', g.exp, p && p.exp, g.cat, p && p.cat, -1, 1);
+  }],
+  fa: ['Financial Assets', 'What percentage of my financial assets are invested?', () => {
+    const r = statRange(), D = statData(), b = balances(), from = addDays(r.a, -1), known = D.first && from >= D.first && UI.periods.stats.mode !== 'all', l = sortAccounts(D.own.filter(a => !isCredit(a)), b), inv = l.filter(a => a.type === 'insurance'), rest = l.filter(a => a.type !== 'insurance');
+    const now = x => x.reduce((s, a) => s + b[a.id], 0), old = x => x.reduce((s, a) => s + seriesAt(D.acc[a.id], from), 0), pill = v => `<span class="st-pill ${v === null || !Math.round(v) ? '' : v > 0 ? 'up' : 'dn'}">${pctText(v)}</span>`, chg = x => pill(known ? pctOf(now(x), old(x)) : null);
+    const part = (n, x) => `<div class="st-sec st-g3"><span>${n}</span><span>${fmt(now(x))}</span>${chg(x)}</div>${x.map(a => `<div class="st-ln st-g3"><span>${esc(a.name)}</span><span>${fmt(b[a.id])}</span>${chg([a])}</div>`).join('') || stNone('No accounts found')}`, tot = now(l);
+    return '<div class="st-l">Today</div>' + stSide(stGauge(tot > 0 ? Math.max(0, now(inv)) / tot * 100 : 0, 'var(--c1)'), [['Total financial assets', fmt(tot)], ['Investments', fmt(now(inv))]]) + part('Investments', inv) + part('Other financial assets', rest) + `<small>Change since the start of the period (${esc(r.label)}). Investments are accounts of the type Insurance / Investment.</small>`;
+  }]
+};
+const stInner = k => { const [t, q, body] = ST_TILES[k]; return `<div class="st-th"><div><h3>${esc(t)}</h3><small>${esc(q)}</small></div><button class="hbtn nosh" data-act="stshare" data-k="${k}" aria-label="Save ${esc(t)} as a picture"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.7 10.6l6.6-4M8.7 13.4l6.6 4"/></svg></button></div>${body()}`; };
+const stTiles = (...ks) => ks.map(k => `<section class="card st" id="st-${k}">${stInner(k)}</section>`).join('');
+const stRedraw = (...ks) => ks.forEach(k => { const el = $('#st-' + k); if (el) el.innerHTML = stInner(k); });
+const ST_OWNER = { trend: 'ct', cmp: 'pp', grp: 'sc', nat: 'ns' };
+ACT.stset = t => { const k = t.dataset.k; UI.st[k] = t.dataset.v; if (k === 'grp') UI.st.sel = null; if (k === 'nat') UI.st.natAll = false; stRedraw(ST_OWNER[k]); };
+ACT.stcred = t => { LS.set(devicePrefKey('stats'), { ...statPref(), cred: t.dataset.v }); render(); };
+CHG.stusual = t => { LS.set(devicePrefKey('stats'), { ...statPref(), usual: t.checked }); stRedraw('bf'); };
+ACT.stpick = t => { const v = t.dataset.v; UI.st.sel = UI.st.sel === v ? null : v; UI.st.more = false; stRedraw('sc'); };
+ACT.stdeep = t => { UI.st.deep = t.dataset.v ?? null; UI.st.sel = null; UI.st.more = false; stRedraw('sc'); $('#st-sc')?.scrollIntoView({ block: 'nearest' }); };
+ACT.stmore = () => { UI.st.more = !UI.st.more; stRedraw('sc'); };
+ACT.stnatall = () => { UI.st.natAll = !UI.st.natAll; stRedraw('ns'); };
+ACT.stupall = () => { UI.st.upAll = !UI.st.upAll; render(); };
+ACT.sttip = h => { const c = h.closest('.st'); c.querySelectorAll('.st-h.on').forEach(x => x.classList.remove('on')); h.classList.add('on'); let n = h.closest('svg').nextElementSibling; while (n && !n.classList.contains('st-tip')) n = n.nextElementSibling; if (n) n.textContent = h.dataset.t; };
+document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && e.target.classList?.contains('st-h')) ACT.sttip(e.target); });
+ACT.stnature = () => sheet('Must, Need or Want', `<p class="mut" style="margin:0 0 8px;line-height:1.45">The app starts with a guess for each category. Change any of them.</p>${userCats('expense').map(c => `<label class="st-r st-ln"><span>${esc(c.name)}</span><select class="st-sel" data-chg="stnature" data-id="${esc(c.id)}">${NATURES.map(n => `<option value="${n[0]}" ${natureOf(c.id) === n[0] ? 'selected' : ''}>${n[1]}</option>`).join('')}</select></label>`).join('') || stNone('No expense categories yet.')}`, '<button class="btn pri" data-act="lclose">Done</button>');
+CHG.stnature = t => { setSetting('nature:' + t.dataset.id, t.value); stRedraw('ns'); };
+ACT.stdebts = () => { const on = debtCats(), row = (k, n, s = '') => `<label class="mschk"><input type="checkbox" role="switch" data-chg="stdebt" value="${esc(k)}" ${on.has(k) ? 'checked' : ''}><span>${esc(n)}${s ? ` <small>${esc(s)}</small>` : ''}</span></label>`; sheet('Debt categories', `<p class="mut" style="margin:0 0 8px;line-height:1.45">Expenses in these count as recurring debts. A category includes all its sub categories.</p>${userCats('expense').map(c => row('c:' + c.id, c.name, 'whole category') + subsOf(c.id).map(s => row('s:' + s.id, s.name, c.name)).join('')).join('') || stNone('No expense categories yet.')}`, '<button class="btn pri" data-act="lclose">Done</button>'); };
+CHG.stdebt = t => { const s = debtCats(); if (t.checked) s.add(t.value); else s.delete(t.value); setSetting('debtCats', JSON.stringify([...s])); stRedraw('di', 'rd'); };
+
+// Saves one tile as a picture: a copy with its styles written in, drawn through an SVG. Hidden amounts stay hidden.
+const ST_CSS = ('display position left top right bottom margin-top margin-right margin-bottom margin-left padding-top padding-right padding-bottom padding-left border-top-width border-right-width border-bottom-width border-left-width border-top-style border-right-style border-bottom-style border-left-style border-top-color border-right-color border-bottom-color border-left-color border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius border-collapse background-color background-image color font-size font-weight font-variant-numeric line-height letter-spacing text-align text-transform white-space overflow-wrap flex-grow flex-shrink flex-basis flex-wrap flex-direction column-gap row-gap justify-content align-items align-self grid-template-columns box-sizing max-width min-width min-height opacity fill stroke stroke-width stroke-dasharray stroke-dashoffset stroke-linejoin text-anchor').split(' ');
+async function tilePicture(card) {
+  const copy = card.cloneNode(true), a = [card, ...card.querySelectorAll('*')], b = [copy, ...copy.querySelectorAll('*')], w = card.offsetWidth;
+  a.forEach((el, i) => {
+    if (el.matches('.nosh')) { b[i].dataset.drop = '1'; return; }
+    const cs = getComputedStyle(el), own = b[i].style; let css = '';
+    for (const p of ST_CSS) { const v = cs.getPropertyValue(p); if (v && !v.includes('url(')) css += `${p}:${v};`; }
+    if (el.matches('svg') || el.localName === 'i') { const box = el.getBoundingClientRect(); css += `width:${box.width}px;height:${box.height}px;`; } else if (el.classList.contains('st-bar')) css += `height:${cs.height};`; else if (el.classList.contains('st-mk')) css += 'width:0;height:0;'; else if (el.matches('.st-r,.st-t')) css += 'width:100%;';
+    // The app's web font can't be used inside the picture, so measure and draw with the device font.
+    css += 'font-family:system-ui,sans-serif;';
+    own.cssText = css;
+  });
+  copy.querySelectorAll('[data-drop]').forEach(x => x.remove()); copy.querySelectorAll('.st-h').forEach(x => x.remove());
+  copy.style.margin = '0'; copy.style.width = w + 'px'; copy.removeAttribute('id');
+  const probe = document.createElement('div'); probe.style.cssText = `position:absolute;left:-9999px;top:0;width:${w}px`; probe.append(copy); document.body.append(probe);
+  const h = Math.ceil(copy.getBoundingClientRect().height) + 8; probe.remove();
+  copy.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+  const pad_ = 16, W = w + 2 * pad_, H = h + 2 * pad_, k = Math.min(3, 8000 / H), bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W * k}" height="${H * k}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="${bg}"/><foreignObject x="${pad_}" y="${pad_}" width="${w}" height="${h}">${new XMLSerializer().serializeToString(copy)}</foreignObject></svg>`;
+  const img = new Image(); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); await img.decode();
+  const cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k); cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+  return new Promise((ok, no) => cv.toBlob(x => x ? ok(x) : no(new Error('no picture')), 'image/png'));
+}
+ACT.stshare = async t => {
+  const card = t.closest('.st'), title = ST_TILES[t.dataset.k][0]; toast('Creating picture…');
+  try { const blob = await tilePicture(card); saveFiles([{ name: `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${today()}.png`, type: 'image/png', blob }], 'Picture saved', 'Picture saved'); }
+  catch (e) { toast('Could not make the picture on this device'); }
+};
+
 function vStats() {
   const tiles = STAT_TABS.map(([k, l, i]) => `<button class="tile ${UI.stat === k ? 'on' : ''}" data-act="statsel" data-s="${k}">${ic(i, 28)}<span>${l}</span></button>`).join('');
-  const noPeriod = UI.stat === 'outlook' || UI.stat === 'assets';
-  const fn = { tips: sTips, balance: sBalance, outlook: sOutlook, cashflow: sCashflow, spending: sSpending, credit: sCredit, reports: sReports, assets: sAssets, breakdown: sBreakdown }[UI.stat];
-  return `<div class="tiles">${tiles}</div>${noPeriod ? '' : periodUI('stats')}<div class="pad" style="margin:12px 0 0"><button class="btn full" data-act="summaryimg">${ic('download', 20)}Download summary as image</button></div><div style="height:12px"></div>${fn()}`;
+  const fn = { tips: sTips, balance: sBalance, outlook: sOutlook, cashflow: sCashflow, spending: sSpending, credit: sCredit, reports: sReports, assets: sAssets, breakdown: sBreakdown }[UI.stat], P = UI.periods.stats;
+  const wrong = P.mode === 'custom' && P.from && P.to && P.from > P.to && UI.stat !== 'outlook';
+  return `<div class="tiles">${tiles}</div>${periodUI('stats', UI.stat === 'outlook')}<div class="pad" style="margin:12px 0 0"><button class="btn full" data-act="summaryimg">${ic('download', 20)}Download summary as image</button></div><div style="height:12px"></div>${wrong ? empty('The From date is after the To date.') : fn()}`;
 }
 ACT.statsel = t => go('stats', { stat: t.dataset.s });
 
 function sBalance() {
-  const rg = periodRange(UI.periods.stats);
-  const accs = activeAccounts().filter(a => !a.excluded), ids = new Set(accs.map(a => a.id));
-  // Balance adjustments are corrections, not money moving on a day: they count toward the
-  // starting balance, so the line has no jump and still ends at the real balance.
-  let base = accs.reduce((s, a) => s + (isCredit(a) ? -num(a.initial) : num(a.initial)), 0); const evs = [];
-  DB.records.forEach(r => {
-    const am = num(r.amount); let d = 0;
-    if (r.type === 'income' && ids.has(r.accountId)) d = am; else if (r.type === 'expense' && ids.has(r.accountId)) d = -am; else if (r.type === 'adjust') { if (ids.has(r.accountId)) base += am; }
-    else if (r.type === 'transfer') { if (ids.has(r.accountId)) d -= am; if (ids.has(r.toAccountId)) d += am; }
-    if (d) evs.push([r.date, d]);
-  });
-  evs.sort((a, b) => a[0].localeCompare(b[0]));
-  const t = today(), end = (rg.to && rg.to < t) ? rg.to : t; let start = rg.from || (evs[0] ? evs[0][0] : end); if (start > end) start = end;
-  let bal = base, i = 0; while (i < evs.length && evs[i][0] < start) { bal += evs[i][1]; i++; }
-  const startBal = bal, days = daysBetween(start, end), step = Math.max(1, Math.ceil((days + 1) / 90)), pts = []; let lo = bal, hi = bal;
-  for (let k = 0; k <= days; k++) {
-    const d = addDays(start, k); while (i < evs.length && evs[i][0] <= d) { bal += evs[i][1]; i++; }
-    lo = Math.min(lo, bal); hi = Math.max(hi, bal); if (k % step === 0 || k === days) pts.push({ l: d, v: bal });
-  }
-  const b = balances();
-  return `<div class="kpis">${kpi('Start', fmt(startBal))}${kpi('End', fmt(bal))}${kpi('Change', (bal - startBal >= 0 ? '+' : '') + fmt(bal - startBal), bal - startBal >= 0 ? 'pos' : 'neg')}${kpi('Lowest', fmt(lo))}${kpi('Highest', fmt(hi))}</div>
-  <div class="card"><h3>Net balance · ${esc(periodLabel(UI.periods.stats))}</h3><small>Non-excluded accounts, with credit card debt counted as negative.</small><div style="margin-top:8px">${lineChart(pts, fmtDS)}</div></div>
-  <div class="card"><h3>Accounts today</h3>${activeAccounts().map(a => `<div class="item coded" style="--ac:${accColor(a.id)}"><span style="color:${accColor(a.id)}">${ic(typeIcon(a.type), 22)}</span><div class="mid"><b>${esc(a.name)}</b><small>${ATYPES[a.type].n}${a.excluded ? ' · excluded' : ''}</small></div><div class="amt ${b[a.id] < 0 ? 'neg' : ''}">${fmt(b[a.id])}</div></div>`).join('')}</div>`;
+  const r = statRange(), x = statData().total, extra = creditExtra(), start = ownAt(addDays(r.a, -1)), end = ownAt(r.b); let lo = Math.min(start, end), hi = Math.max(start, end);
+  // The lowest and highest balance at the end of a day.
+  for (let i = upTo(x.d, addDays(r.a, -1)), n = upTo(x.d, r.b); i < n; i++) if (x.d[i + 1] !== x.d[i]) { const v = r2(x.s[i + 1] + extra); if (v < lo) lo = v; if (v > hi) hi = v; }
+  return stTiles('bt') + `<div class="kpis">${kpi('Start', fmt(start))}${kpi('End', fmt(end))}${kpi('Change', (end - start >= 0 ? '+' : '') + fmt(end - start), end - start >= 0 ? 'pos' : 'neg')}${kpi('Lowest', fmt(lo))}${kpi('Highest', fmt(hi))}</div>` + stTiles('ba', 'bc');
 }
 
 function sOutlook() {
-  const H = UI.outlook, t = today(), end = addDays(t, H), T = totals(), ids = new Set(activeAccounts().filter(a => !a.excluded).map(a => a.id)), ev = [];
-  DB.planned.filter(p => p.active).forEach(p => {
-    const am = num(p.amount), delta = p.type === 'income' ? (ids.has(p.accountId) ? am : 0) : p.type === 'expense' ? (ids.has(p.accountId) ? -am : 0) : (ids.has(p.accountId) ? -am : 0) + (ids.has(p.toAccountId) ? am : 0);
-    if (!delta) return;
-    let cur = { ...p }, g = 0;
-    while (cur.nextDue && cur.nextDue <= end && g++ < 400) {
-      ev.push({ d: cur.nextDue < t ? t : cur.nextDue, due: cur.nextDue, name: p.name, amt: delta, k: 'Planned' });
-      const nx = nextOccurrence(cur); if (!nx) break; cur = { ...cur, nextDue: nx };
-    }
-  });
-  DB.debts.filter(d => d.dueDate && d.status !== 'settled' && d.dueDate <= end && num(d.amount) - num(d.paid) > 0).forEach(d => ev.push({ d: d.dueDate < t ? t : d.dueDate, due: d.dueDate, name: (d.direction === 'owe' ? 'Pay ' : 'Collect from ') + d.person, amt: (d.direction === 'owe' ? -1 : 1) * (num(d.amount) - num(d.paid)), k: 'Debt' }));
-  ev.sort((a, b) => a.d.localeCompare(b.d));
-  let bal = T.net, i = 0, lo = bal, loD = t, outS = 0, inS = 0; const pts = [], step = Math.max(1, Math.ceil((H + 1) / 90));
-  ev.forEach(e => { if (e.amt < 0) outS -= e.amt; else inS += e.amt; });
-  for (let k = 0; k <= H; k++) {
-    const d = addDays(t, k); while (i < ev.length && ev[i].d <= d) { bal += ev[i].amt; ev[i].run = bal; i++; }
-    if (bal < lo) { lo = bal; loD = d; } if (k % step === 0 || k === H) pts.push({ l: d, v: bal });
-  }
-  return `<div class="pad"><div class="seg">${[30, 60, 90].map(n => `<button class="${H === n ? 'on' : ''}" data-act="outh" data-n="${n}">Next ${n} days</button>`).join('')}</div></div>
-  <div class="kpis" style="margin-top:12px">${kpi('Today', fmt(T.net))}${kpi(`In ${H} days`, fmt(bal), bal < 0 ? 'neg' : '')}${kpi('Lowest point', fmt(lo), lo < 0 ? 'neg' : '')}${kpi('Planned out', fmt(outS))}${kpi('Planned in', fmt(inS), 'pos')}</div>
-  ${lo < 0 ? `<div class="banner" style="background:#FFF1F2;border-color:#FECDD3">Heads up: your projected balance drops below zero around <b>${fmtD(loD)}</b>.</div>` : ''}
-  <div class="card"><h3>Projected net balance</h3><small>Today’s balance plus planned payments, planned income and debts that fall due.</small><div style="margin-top:8px">${lineChart(pts, fmtDS, '#0E7490')}</div></div>
-  <div class="card"><h3>Upcoming</h3>${ev.length ? ev.map(e => `<div class="item"><div class="dot" style="background:${e.amt < 0 ? '#3d6fb0' : '#2f8f64'}">${ic(e.k === 'Debt' ? 'debt' : 'clock', 22)}</div><div class="mid"><b>${esc(e.name)}</b><small>${fmtD(e.due)}${e.due < t ? ' · overdue' : ''} · balance after ${fmt(e.run)}</small></div><div class="amt ${e.amt < 0 ? '' : 'inc'}">${e.amt < 0 ? '-' : '+'}${fmt(Math.abs(e.amt))}</div></div>`).join('') : empty('Nothing planned in this window.')}</div>`;
+  const n = statNext(), all = UI.st.upAll; let bal = ownAt(n.t);
+  const rows = n.ev.map(e => { bal += e.amt; return [e, bal]; }), list = all ? rows : rows.slice(0, 30);
+  return stTiles('pc', 'pt', 'bf', 'pj') + `<div class="card"><h3>Upcoming</h3>${rows.length ? list.map(([e, run]) => `<div class="item"><div class="dot" style="background:${e.amt < 0 ? '#3d6fb0' : '#2f8f64'}">${ic(e.k === 'Debt' ? 'debt' : 'clock', 22)}</div><div class="mid"><b>${esc(e.name)}</b><small>${fmtD(e.due)}${e.due < n.t ? ' · overdue' : ''} · balance after ${fmt(run)}</small></div><div class="amt ${e.amt < 0 ? '' : 'inc'}">${e.amt < 0 ? '-' : '+'}${fmt(Math.abs(e.amt))}</div></div>`).join('') + (rows.length > 30 ? `<button class="st-link" data-act="stupall">${all ? 'Show fewer' : `Show all ${rows.length}`}</button>` : '') : empty('Nothing planned in this period.')}</div>`;
 }
-ACT.outh = t => { UI.outlook = +t.dataset.n; render(); };
 
 function cashBuckets(recs, rg) {
   const ds = recs.map(r => r.date).sort(), from = rg.from || ds[0], to = rg.to || ds[ds.length - 1], byDay = daysBetween(from, to) <= 62;
@@ -6014,51 +6344,30 @@ function cashBuckets(recs, rg) {
   return { keys, m, byDay, gr: keys.map(k => m.get(k)) };
 }
 function sCashflow() {
-  const rg = periodRange(UI.periods.stats), recs = statRecs(rg);
-  if (!recs.length) return empty('No income or expenses in this period.');
-  const { keys, m, byDay, gr } = cashBuckets(recs, rg), inc = sumAmt(recs.filter(r => r.type === 'income')), exp = sumAmt(recs.filter(r => r.type === 'expense'));
-  return `<div class="kpis">${kpi('Income', fmt(inc), 'pos')}${kpi('Expenses', fmt(exp))}${kpi('Net', (inc - exp >= 0 ? '+' : '') + fmt(inc - exp), inc - exp >= 0 ? 'pos' : 'neg')}${kpi('Saved', inc ? Math.round((inc - exp) / inc * 100) + '%' : '–')}</div>
-  <div class="card"><h3>Income vs expenses ${byDay ? 'by day' : 'by month'}</h3><small><span style="color:var(--green)">■</span> Income &nbsp; <span style="color:var(--red)">■</span> Expenses</small><div style="margin-top:8px">${barChart(gr)}</div></div>
-  <div class="card"><h3>Breakdown</h3>${keys.filter(k => m.get(k).a || m.get(k).b).reverse().map(k => { const o = m.get(k); return `<div class="subrow" style="padding-left:0"><span>${byDay ? fmtDS(k) : (() => { const [y, mo] = k.split('-'); return MS[+mo - 1] + ' ' + y; })()}</span><span><span class="pos">${fmt(o.a)}</span> · ${fmt(o.b)} · <b class="${o.a - o.b >= 0 ? 'pos' : 'neg'}">${fmt(o.a - o.b)}</b></span></div>`; }).join('')}</div>`;
+  const r = statRange(), D = statData(), b = stBuckets(r.a, r.b), rows = b.map(([x, y, l]) => [l, spanSum(D.inc, x, y), spanSum(D.exp, x, y)]).filter(x => x[1] || x[2]).reverse();
+  return stTiles('cf', 'ct', 'pp') + (rows.length ? `<div class="card"><h3>Breakdown</h3>${rows.map(([l, i, e]) => `<div class="st-ln"><div class="st-r"><span>${l}</span><b class="${i - e >= 0 ? 'pos' : 'neg'}">${fmt(i - e)}</b></div><small>In ${fmt(i)} · Out ${fmt(e)}</small></div>`).join('')}</div>` : '');
 }
 
-function sSpending() {
-  const rg = periodRange(UI.periods.stats), recs = statRecs(rg, 'expense'), total = sumAmt(recs);
-  if (!total) return empty('No expenses in this period.');
-  const cats = groupSum(recs, r => r.categoryId || ''), sl = cats.map(([id, v], i) => ({ id, v, c: PALETTE[i % PALETTE.length], n: id && catById(id) ? catById(id).name : 'Uncategorized' }));
-  return `<div class="card">${donut(sl, total)}<div class="legend">${sl.map(s => {
-    const open = UI.spendOpen[s.id || '_'], subs = open ? groupSum(recs.filter(r => (r.categoryId || '') === s.id), r => r.subCategoryId && subById(r.subCategoryId) ? subById(r.subCategoryId).name : 'No sub category') : [];
-    return `<div class="item" data-act="spendtog" data-id="${s.id || '_'}"><span class="sw" style="background:${s.c}"></span><div class="mid"><b>${esc(s.n)}</b><small>${Math.round(s.v / total * 100)}%</small></div><div class="amt">${fmt(s.v)}</div><span class="mut">${ic(open ? 'up' : 'down', 20)}</span></div>${subs.map(([n, v]) => `<div class="subrow"><span>${esc(n)}</span><span>${fmt(v)}</span></div>`).join('')}`;
-  }).join('')}</div></div>`;
-}
-ACT.spendtog = t => { UI.spendOpen[t.dataset.id] = !UI.spendOpen[t.dataset.id]; render(); };
+const sSpending = () => stTiles('sc', 'ns');
 
 function sCredit() {
   const rg = periodRange(UI.periods.stats), cards = activeAccounts().filter(isCredit), b = balances();
-  if (!cards.length) return empty('No credit cards yet.<br>Add an account of type “Credit card”.');
-  let owed = 0, lim = 0; cards.forEach(a => { owed += Math.max(0, -b[a.id]); lim += cardLimit(a); });
-  return `<div class="kpis">${kpi('Total owed', fmt(owed), owed ? 'neg' : '')}${kpi('Total limit', fmt(lim))}${kpi('Available', fmt(lim - owed))}${kpi('Utilization', lim ? Math.round(owed / lim * 100) + '%' : '–')}</div>` + cards.map(a => {
+  if (!cards.length) return empty('No credit cards yet.<br>Add an account of type “Credit card”.') + stTiles('di', 'rd');
+  return stTiles('cu', 'cc') + cards.map(a => {
     const L = cardLimit(a), o = -b[a.id], u = L ? o / L : 0;
     const spent = sumAmt(DB.records.filter(r => r.accountId === a.id && r.type === 'expense' && inRange(r.date, rg)));
     const paid = sumAmt(DB.records.filter(r => r.accountId === a.id && r.type === 'income' && inRange(r.date, rg))) + sumAmt(DB.records.filter(r => r.toAccountId === a.id && r.type === 'transfer' && inRange(r.date, rg)));
     return `<div class="card"><div class="row"><b style="font-size:calc(18px*var(--fz,1))">${esc(a.name)}</b><div style="text-align:right;flex:none"><b class="${o > 0 ? 'neg' : ''}" style="font-size:calc(19px*var(--fz,1))">${fmt(o)}</b><br><small>of ${fmt(L)}</small></div></div>${tempLimitOn(a) ? `<small class="tmpn">${esc(tempLimitNote(a))} (base ${fmt(a.creditLimit)} + temp ${fmt(a.tempLimit)})</small>` : ''}<div class="pbar" style="margin:12px 0 6px"><i style="width:${Math.min(100, Math.max(0, u * 100))}%;background:${u > .8 ? 'var(--red)' : u > .5 ? 'var(--orange)' : 'var(--blue2)'}"></i></div>
      <div class="row"><small>${Math.round(u * 100)}% used</small><small style="text-align:right">Available ${fmt(L - o)}</small></div>
      <div class="kpis" style="padding:12px 0 0"><div class="kpi"><span class="lbl">Charged · ${esc(periodLabel(UI.periods.stats))}</span><b>${fmt(spent)}</b></div><div class="kpi"><span class="lbl">Payments in</span><b class="pos">${fmt(paid)}</b></div></div></div>`;
-  }).join('');
+  }).join('') + stTiles('di', 'rd');
 }
 
 function sReports() {
-  const rg = periodRange(UI.periods.stats), recs = statRecs(rg), inc = sumAmt(recs.filter(r => r.type === 'income')), ex = recs.filter(r => r.type === 'expense'), exp = sumAmt(ex);
-  if (!recs.length) return empty('No reportable records in this period.');
-  const ds = recs.map(r => r.date).sort(), from = rg.from || ds[0], to = (rg.to && rg.to < today()) ? rg.to : (rg.to ? today() : today()), days = Math.max(1, daysBetween(from, to < from ? from : to) + 1);
-  const big = ex.slice().sort((a, b) => num(b.amount) - num(a.amount))[0];
-  return `<div class="kpis">${kpi('Income', fmt(inc), 'pos')}${kpi('Expenses', fmt(exp), 'neg')}${kpi('Net', fmt(inc - exp), inc - exp >= 0 ? 'pos' : 'neg')}${kpi('Avg / day spent', fmt(exp / days), 'neg')}${kpi('Transactions', recCount(recs))}${kpi('Largest expense', big ? fmt(big.amount) : '–', 'neg')}</div>
-  ${big ? `<div class="card"><small>Largest expense</small><br><b>${esc(big.item)}</b> · ${fmtD(big.date)}${big.payee ? ' · ' + esc(big.payee) : ''}</div>` : ''}
-  <div class="card"><h3>Top categories</h3>${barRows(groupSum(ex, r => catName(r)).slice(0, 5), exp, i => PALETTE[i])}</div>
-  <div class="card"><h3>Top payees</h3>${barRows(groupSum(ex.filter(r => r.payee), r => r.payee).slice(0, 5), exp)}</div>
-  <div class="card"><h3>Most spent items</h3>${barRows(groupSum(ex, r => r.item.trim()).slice(0, 5), exp)}</div>
-  <div class="card"><h3>Income sources</h3>${barRows(groupSum(recs.filter(r => r.type === 'income'), r => catName(r)).slice(0, 5), inc, () => 'var(--green)') || '<small>No income.</small>'}</div>
-  <div class="pad" style="margin-top:14px"><button class="btn full" data-act="csv">${ic('download', 20)}Download these records (CSV)</button></div>`;
+  const g = statNow(statRange()), big = g.ex.reduce((m, r) => !m || num(r.amount) > num(m.amount) ? r : m, null);
+  return stTiles('tb', 'bk') + (big ? `<div class="card"><small>Largest expense</small><br><b>${esc(big.item)}</b> · ${fmt(big.amount)} · ${fmtD(big.date)}${big.payee ? ' · ' + esc(big.payee) : ''}</div>
+  <div class="card"><h3>Top payees</h3>${barRows(groupSum(g.ex.filter(r => r.payee), r => r.payee).slice(0, 5), g.exp) || '<small>No payees in this period.</small>'}</div>
+  <div class="card"><h3>Most spent items</h3>${barRows(groupSum(g.ex, r => r.item.trim()).slice(0, 5), g.exp)}</div>` : '') + `<div class="pad" style="margin-top:14px"><button class="btn full" data-act="csv">${ic('download', 20)}Download these records (CSV)</button></div>`;
 }
 ACT.csv = () => {
   const rg = periodRange(UI.periods.stats), rows = [['Date', 'Type', 'Account', 'To account', 'Item', 'Quantity', 'Amount per piece', 'Total', 'Category', 'Sub category', 'Payee', 'Note', 'Expiry date', 'Expiry status']];
@@ -6080,10 +6389,9 @@ function sAssets() {
   const cardOwed = accs.filter(isCredit).reduce((s, a) => s + Math.max(0, -b[a.id]), 0);
   const rem = d => Math.max(0, num(d.amount) - num(d.paid)), dOwe = DB.debts.filter(d => d.direction === 'owe' && d.status !== 'settled').reduce((s, d) => s + rem(d), 0), dLent = DB.debts.filter(d => d.direction === 'lent' && d.status !== 'settled').reduce((s, d) => s + rem(d), 0);
   const liab = cardOwed + dOwe, net = aTot + dLent - liab, pos = sums.filter(x => x[1] > 0), pt = pos.reduce((s, x) => s + x[1], 0);
-  return `<div class="kpis">${kpi('Net worth', fmt(net), net < 0 ? 'neg' : 'pos')}${kpi('Assets', fmt(aTot))}${kpi('Money lent', fmt(dLent))}${kpi('Liabilities', fmt(liab), liab ? 'neg' : '')}</div>
+  return stTiles('fa') + `<div class="pad">${accountSortField()}</div><div class="kpis">${kpi('Net worth', fmt(net), net < 0 ? 'neg' : 'pos')}${kpi('Assets', fmt(aTot))}${kpi('Money lent', fmt(dLent))}${kpi('Liabilities', fmt(liab), liab ? 'neg' : '')}</div>
   <div class="card"><h3>Where your money is</h3>${pt ? `<div style="display:flex;height:16px;border-radius:8px;overflow:hidden;margin:6px 0 14px">${pos.map((x, i) => `<i style="width:${x[1] / pt * 100}%;background:${PALETTE[i % 10]}"></i>`).join('')}</div>` : ''}
    ${sums.map(([type, total], i) => `<div class="row" style="padding:6px 0"><span><span class="sw" style="display:inline-block;background:${PALETTE[i % 10]};margin-right:8px;vertical-align:-1px"></span><b>${esc(type)}</b></span><b style="flex:none;text-align:right">${fmt(total)}</b></div>`).join('') || '<small>No accounts.</small>'}</div>
-  <div class="card"><h3>Asset accounts</h3>${accountSortField()}${assets.map(a => `<div class="item" style="padding-inline:0"><div class="mid"><b>${esc(a.name)}</b><small>${esc(accountTypeName(a))}</small></div><div class="amt">${fmt(b[a.id])}</div></div>`).join('') || '<small>No accounts.</small>'}</div>
   <div class="card"><h3>Liabilities</h3><div class="subrow" style="padding-left:0"><span>Credit cards</span><span class="neg">${fmt(cardOwed)}</span></div><div class="subrow" style="padding-left:0"><span>Debts I owe</span><span class="neg">${fmt(dOwe)}</span></div><div class="subrow" style="padding-left:0"><span>Owed to me</span><span class="pos">${fmt(dLent)}</span></div></div>
   <div class="pad mut" style="font-size:calc(13px*var(--fz,1))">Accounts marked “excluded from totals” are left out.</div>`;
 }
