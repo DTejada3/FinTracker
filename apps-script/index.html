@@ -865,11 +865,11 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 html .dot.bday-av{background:#db2777}.bday-av{font-size:calc(16px*var(--fz,1))}.bday-av img{width:100%;height:100%;object-fit:cover;display:block}
 .bday-av.md{width:56px;height:56px}.bday-av.lg{width:120px;height:120px;font-size:calc(36px*var(--fz,1))}
 .bday-card .fold-hd .mid small{white-space:normal}.zod{white-space:nowrap}
-.bdy-top{position:sticky;top:0;z-index:14;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:10px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.bdy-top{position:sticky;top:0;z-index:14;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:10px;overscroll-behavior:contain;scrollbar-width:thin}
 .bdy-top .subtabs{margin:0;padding-top:10px}.bdy-top .sec{padding-block:12px 10px;flex-wrap:nowrap}.bdy-top .sec .btn{flex:none}
 .bdy-find{display:flex;align-items:center;gap:8px}.bdy-find .searchbar{flex:1;min-width:0;margin:0;padding:1px 6px 1px 14px;box-shadow:none}#view #bq{border:0;background:none;box-shadow:none;min-height:44px;padding:8px 0;font-size:calc(16px*var(--fz,1))}.bdy-find .btn{flex:none}
 .bdy-find .btn.has{border-color:var(--blue2);color:var(--blue2)}.bdy-find .searchbar:focus-within{border-color:var(--blue2)}
-.bdy-sort{padding-block:10px;font-size:calc(14px*var(--fz,1))}.bdy-short .bdy-top .sec .btn{box-shadow:none}.bdy-short #blist{min-height:calc(100vh - 200px)}
+.bdy-sort{padding-block:10px;font-size:calc(14px*var(--fz,1))}.bdy-short .bdy-top .sec .btn{box-shadow:none}
 .bdy-clear .clearbar{margin:10px 16px 0}.bdy-filters{grid-template-columns:repeat(auto-fit,minmax(calc(100px*var(--fz,1)),1fr));padding-block:10px 0}
 .bday-hit{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:479px){.bdy-filters{gap:6px}.bdy-filters .mssel{font-size:calc(14px*var(--fz,1));padding-inline:10px 6px}.bdy-clear .clearbar{margin-inline:12px}}
@@ -4257,10 +4257,16 @@ function vBirthdays() {
  * such as with the phone keypad open, only the search and filters stay, so the list keeps some room. */
 function bdayFreeze() {
   const top = $('#bdytop'), hdr = $('#hdr'); if (!top || !hdr) return 0;
-  const find = $('#bdyfind'), short = !!find && Math.min(innerHeight, window.visualViewport?.height || innerHeight) < 620;
+  // Heights come from the window, in px: inside the Android app the CSS units vh and dvh are 0.
+  const seen = Math.min(innerHeight, window.visualViewport?.height || innerHeight), high = seen > 150 ? seen : 800;
+  const find = $('#bdyfind'), short = !!find && high < 620;
   const cut = short ? Math.max(0, find.offsetTop - 10) : 0;
   top.style.top = hdr.offsetHeight - cut - 1 + 'px';
-  top.style.maxHeight = `calc(100dvh - ${hdr.offsetHeight - cut + ($('#nav')?.offsetHeight || 0) + 24}px)`;
+  // Only an open filter list can make the top too tall, so only then it gets a limit and scrolls inside.
+  const open = !!$('.ms.open', top);
+  top.style.maxHeight = open ? Math.max(cut + 200, high - hdr.offsetHeight + cut - ($('#nav')?.offsetHeight || 0) - 24) + 'px' : '';
+  top.style.overflowY = open ? 'auto' : '';
+  $('#blist').style.minHeight = short ? high - 200 + 'px' : '';
   document.body.classList.toggle('bdy-short', short);
   return cut;
 }
