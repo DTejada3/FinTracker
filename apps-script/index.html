@@ -865,9 +865,14 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 html .dot.bday-av{background:#db2777}.bday-av{font-size:calc(16px*var(--fz,1))}.bday-av img{width:100%;height:100%;object-fit:cover;display:block}
 .bday-av.md{width:56px;height:56px}.bday-av.lg{width:120px;height:120px;font-size:calc(36px*var(--fz,1))}
 .bday-card .fold-hd .mid small{white-space:normal}.zod{white-space:nowrap}
-.bdy-tools{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 10px;font-size:calc(14px*var(--fz,1))}
-.bdy-clear .clearbar{margin:0 16px 12px}.bdy-tools .btn.has{border-color:var(--blue2);color:var(--blue2)}.bdy-filters{grid-template-columns:repeat(3,1fr);padding:0 16px 10px}
-@media (max-width:420px){.bdy-filters{grid-template-columns:1fr 1fr}}
+.bdy-top{position:sticky;top:0;z-index:14;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:10px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.bdy-top .subtabs{margin:0;padding-top:10px}.bdy-top .sec{padding-block:12px 10px;flex-wrap:nowrap}.bdy-top .sec .btn{flex:none}
+.bdy-find{display:flex;align-items:center;gap:8px}.bdy-find .searchbar{flex:1;min-width:0;margin:0;padding:1px 6px 1px 14px;box-shadow:none}#view #bq{border:0;background:none;box-shadow:none;min-height:44px;padding:8px 0;font-size:calc(16px*var(--fz,1))}.bdy-find .btn{flex:none}
+.bdy-find .btn.has{border-color:var(--blue2);color:var(--blue2)}.bdy-find .searchbar:focus-within{border-color:var(--blue2)}
+.bdy-sort{padding-block:10px;font-size:calc(14px*var(--fz,1))}.bdy-short .bdy-top .sec .btn{box-shadow:none}.bdy-short #blist{min-height:calc(100vh - 200px)}
+.bdy-clear .clearbar{margin:10px 16px 0}.bdy-filters{grid-template-columns:repeat(auto-fit,minmax(calc(100px*var(--fz,1)),1fr));padding-block:10px 0}
+.bday-hit{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:479px){.bdy-filters{gap:6px}.bdy-filters .mssel{font-size:calc(14px*var(--fz,1));padding-inline:10px 6px}.bdy-clear .clearbar{margin-inline:12px}}
 .bday-photo{display:flex;justify-content:center;margin:2px 0 10px}
 .bday-note{margin-top:10px}.bday-note div{margin-top:4px}
 .bday-date{display:grid;grid-template-columns:1.4fr 1fr 1.1fr;gap:8px}.bday-date .fld{margin-bottom:4px}
@@ -1858,7 +1863,7 @@ const newUI = () => ({
   view: 'home', stat: 'balance', selAcc: null, statsOpen: false,
   periods: { stats: newPeriod('r'), rec: newPeriod('all'), rcp: newPeriod('all') }, rcp: { q: '', limit: 60 },
   rec: { q: '', type: [], acc: [], cat: [], payee: [], limit: 100, fopen: false },
-  bdy: { mon: [], year: [], sign: [], fopen: false },
+  bdy: { q: '', mon: [], year: [], sign: [], fopen: false },
   st: { trend: 't', cmp: 'net', grp: 'cat', sel: null, deep: null, more: false, nat: 'all', natAll: false, upAll: false }, bd: { kind: ['expense'], cat: [], sub: [], payee: [], acc: [], group: 'category' },
   catTab: 'expense', debtTab: 'owe', bannerOff: LS.get('ft_banner', false),
   msOpen: {}, expAll: false
@@ -1884,6 +1889,7 @@ CHG.ms = t => {
   if (k === 'bd.cat') { const ok = new Set(UI.bd.cat.length ? UI.bd.cat.flatMap(c => subsOf(c).map(s => s.id)) : []); UI.bd.sub = UI.bd.sub.filter(s => ok.has(s)); }
   if (k.startsWith('rf.')) UI.rec.limit = 100;
   saveFilters(); render();
+  if (k.startsWith('by.')) bdayToTop();
 };
 // Filter choices are remembered on this device (per signed-in account) across launches.
 const FILTER_FIELDS = { rec: ['type', 'acc', 'cat', 'payee'], bd: ['kind', 'cat', 'sub', 'payee', 'acc'], bdy: ['mon', 'year', 'sign'] };
@@ -2132,11 +2138,13 @@ function render() {
   const started = performance.now();
   CUR = DB.settings.currency || '₱';
   renderHeader();
+  if (UI.view === 'birthdays') bdayScroll = bdayScrollers().map(el => el.scrollTop);
   const v = { home: vHome, records: vRecords, planned: vPlanned, debts: vDebts, stats: vStats, settings: vSettings, receipts: vReceipts, reminders: vReminders, birthdays: vBirthdays, notes: vNotes }[UI.view];
   $('#view').innerHTML = v();
   if (UI.view === 'home') fitTileNames();
   if (UI.view === 'records') bindRecords();
   if (UI.view === 'receipts') bindReceipts();
+  if (UI.view === 'birthdays') bindBirthdays();
   if (UI.view === 'debts') {
     const history = $('#layers .layer.open .settled-debts .sh-b');
     if (history && history.dataset.version !== String(ver)) {
@@ -3298,7 +3306,7 @@ const rcpBody = () => clearBar(rcpFiltersOn(), 'rcpclear') + rcpList();
 ACT.recclear = () => { Object.assign(UI.rec, { q: '', type: [], acc: [], cat: [], payee: [], limit: 100 }); UI.periods.rec = newPeriod('all'); UI.msOpen = {}; saveFilters(); render(); };
 ACT.rcpclear = () => { Object.assign(UI.rcp, { q: '', limit: 60 }); UI.periods.rcp = newPeriod('all'); render(); };
 const bdyFiltersOn = () => ['mon', 'year', 'sign'].filter(k => UI.bdy[k].length).length;
-ACT.bdyclear = () => { Object.assign(UI.bdy, { mon: [], year: [], sign: [] }); for (const k of Object.keys(UI.msOpen)) if (k.startsWith('by.')) delete UI.msOpen[k]; saveFilters(); render(); };
+ACT.bdyclear = () => { Object.assign(UI.bdy, { mon: [], year: [], sign: [] }); for (const k of Object.keys(UI.msOpen)) if (k.startsWith('by.')) delete UI.msOpen[k]; saveFilters(); render(); bdayToTop(); };
 ACT.bdyfilt = () => { UI.bdy.fopen = !UI.bdy.fopen; render(); };
 ACT.bdclear = () => { Object.assign(UI.bd, { kind: ['expense'], cat: [], sub: [], payee: [], acc: [] }); UI.msOpen = {}; saveFilters(); render(); };
 function recList() {
@@ -3340,7 +3348,7 @@ function bindRecords() { const q = $('#rq'); if (q) searchInput(q, v => { UI.rec
 const sclearBtn = q => `<button type="button" class="sclear" data-act="sclear" aria-label="Clear search" ${q ? '' : 'hidden'}>${ic('close', 18)}</button>`;
 document.addEventListener('input', e => { const b = e.target.closest && e.target.closest('.searchbar'); const x = b && b.querySelector('.sclear'); if (x) x.hidden = !e.target.value; });
 document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.sclear')) e.preventDefault(); });
-ACT.sclear = t => { const i = t.parentNode.querySelector('input'); if (!i) return; i.value = ''; sugMute = true; i.dispatchEvent(new Event('input', { bubbles: true })); sugMute = false; sugHide(); };
+ACT.sclear = t => { const i = t.parentNode.querySelector('input'); if (!i) return; i.value = ''; sugMute = true; i.dispatchEvent(new Event('input', { bubbles: true })); sugMute = false; sugHide(); if (i.id === 'bq') i.blur(); };
 function recSelBar() {
   const n = RSEL.ids.size, all = RSEL.vis.length > 0 && RSEL.vis.every(id => RSEL.ids.has(id));
   return `<div class="selbar" id="selbar"><button class="hbtn" data-act="rselx" aria-label="Stop selecting">${ic('close')}</button><b>${n} selected</b>`
@@ -4175,9 +4183,10 @@ const bdayAvatar = (r, cls = '') => r.photo && /^data:image\/(jpeg|png|webp);bas
 // Western zodiac sign from the birth month and day: each entry is a sign and the last day it covers.
 const ZODIAC = [['Capricorn', '\u2651', 1, 19], ['Aquarius', '\u2652', 2, 18], ['Pisces', '\u2653', 3, 20], ['Aries', '\u2648', 4, 19], ['Taurus', '\u2649', 5, 20], ['Gemini', '\u264A', 6, 20], ['Cancer', '\u264B', 7, 22], ['Leo', '\u264C', 8, 22], ['Virgo', '\u264D', 9, 22], ['Libra', '\u264E', 10, 22], ['Scorpio', '\u264F', 11, 21], ['Sagittarius', '\u2650', 12, 21], ['Capricorn', '\u2651', 12, 31]];
 const zodiacOf = (m, d) => { m = Math.round(num(m)); d = Math.round(num(d)); if (!(m >= 1 && m <= 12 && d >= 1)) return null; const z = ZODIAC.find(([, , mm, dd]) => m < mm || (m === mm && d <= dd)); return z ? { name: z[0], sym: z[1], label: z[1] + '\uFE0E ' + z[0] } : null; };
-function vBirthdays() {
+// Every birthday with its next date, soonest first.
+function bdayList() {
   const now = Date.now(), day = today();
-  const list = reminders().filter(isBirthday).map(r => {
+  return reminders().filter(isBirthday).map(r => {
     const pend = remPendingDue(r), m = Math.round(num(r.bMonth)), d = Math.round(num(r.bDay));
     // While a birthday that has come isn't marked done, it counts as the next one.
     let nextB = pend || (m && d ? bdayNext(m, d, day) : r.due);
@@ -4185,35 +4194,92 @@ function vBirthdays() {
     if (!pend && m && d && nextB <= remDoneThrough(r)) nextB = bdayNext(m, d, addDays(nextB, 1));
     return { r, pend, nextB, next: remUpcoming(r, now), z: zodiacOf(m, d), y: Math.round(num(r.bYear)) || 0, m };
   }).sort((a, b) => String(a.nextB).localeCompare(String(b.nextB)) || String(a.r.name).localeCompare(String(b.r.name)));
+}
+/* Birthday search: every word must be in the name, notes, zodiac sign or date ("Feb 6", "6 February", "2/6", 1987,
+ * today). A number has to match a whole number, so 6 doesn't find the 16th; a year also matches its first three digits. */
+const bdayTerms = q => searchTerms(String(q || '').replace(/,/g, ' ')).map(t => t.replace(/^(\d+)(st|nd|rd|th)$/, '$1').replace(/(^|\/)0+(?=\d)/g, '$1'));
+const isNumTerm = t => /^\d[\d/]*$/.test(t);
+const bdayWordHas = (text, t) => isNumTerm(t) ? new RegExp('(^|[^\\d/])' + t + (/^\d{3}$/.test(t) ? '' : '(?![\\d/])')).test(text) : text.includes(t);
+function bdayMatch({ r, nextB, z, y, m }, terms) {
+  if (!terms.length) return true;
+  const d = Math.round(num(r.bDay)), k = daysBetween(today(), nextB);
+  const text = normText([r.name, r.note, z ? z.name : '', MONTHS[m - 1] || '', fmtDS(nextB), d, m + '/' + d, y ? y + ' ' + m + '/' + d + '/' + y : '', k === 0 ? 'today' : k === 1 ? 'tomorrow' : ''].join(' | '));
+  return terms.every(t => bdayWordHas(text, t));
+}
+// The part of the notes around the first search word, for a card found by its notes.
+function bdayNoteHit(note, terms) {
+  const s = String(note || '').replace(/\s+/g, ' ').trim(), h = normText(s), t = terms.find(x => bdayWordHas(h, x)); if (!t) return '';
+  const at = Math.max(0, h.indexOf(t) - 18), cut = s.slice(at, at + 70);
+  return `<span class="bday-hit">Notes: ${at ? '…' : ''}${hiText(cut, [t])}${at + 70 < s.length ? '…' : ''}</span>`;
+}
+function bdayShown(list) {
+  const fb = UI.bdy, terms = bdayTerms(fb.q);
+  return list.filter(x => msHas(fb.mon, String(x.m)) && msHas(fb.year, x.y ? String(x.y) : 'none') && msHas(fb.sign, x.z ? x.z.name : '') && bdayMatch(x, terms));
+}
+const bdayCount = (list, shown) => list.length ? (bdyFiltersOn() || UI.bdy.q.trim() ? shown.length + ' of ' : '') + plural(list.length, 'birthday', 'birthdays') : 'Birthdays';
+// The part of the tab that scrolls under the frozen top.
+function bdayBody(list, shown) {
+  const day = today(), terms = bdayTerms(UI.bdy.q), words = terms.filter(t => !isNumTerm(t));
   const card = ({ r, pend, nextB, next, z }) => {
     const k = daysBetween(day, nextB), turns = bdayTurns(r, nextB), y = Math.round(num(r.bYear));
     const isToday = k === 0, when = isToday ? 'today' : k < 0 ? daysText(-k) + ' ago' : 'in ' + daysText(k);
     const month = MONTHS[r.bMonth - 1] || '', dateLabel = `${month} ${r.bDay}`;
-    const summary = pend ? `<span class="neg">Birthday ${isToday ? 'today' : esc(fmtDS(pend)) + ' · ' + when}${turns > 0 ? ' · turns ' + turns : ''}${z ? ' · <span class="zod">' + z.label + '</span>' : ''}</span>`
-      : `${esc(fmtDS(nextB))} · ${when}${turns > 0 ? ' · turns ' + turns : ''}${z ? ' · <span class="zod">' + z.label + '</span>' : ''}`;
+    const summary = pend ? `<span class="neg">Birthday ${isToday ? 'today' : esc(fmtDS(pend)) + ' · ' + when}${turns > 0 ? ' · turns ' + turns : ''}${z ? ' · <span class="zod">' + hiText(z.label, words) + '</span>' : ''}</span>`
+      : `${hiText(fmtDS(nextB), terms)} · ${when}${turns > 0 ? ' · turns ' + turns : ''}${z ? ' · <span class="zod">' + hiText(z.label, words) + '</span>' : ''}`;
     const age = y ? (k <= 0 ? `Turns ${turns} ${isToday ? 'today' : 'on ' + fmtD(nextB)}` : `${turns - 1} now · turns ${turns} on ${fmtD(nextB)}`) : '';
     const rows = [['Birthday', esc(dateLabel + (y ? ', ' + y : ''))], z ? ['Zodiac', esc(z.label)] : null, y ? ['Age', esc(age)] : ['Next birthday', esc(fmtD(nextB))], ['Alerts', esc(remTimingLabel(r)) + (r.channel === 'email' ? ' · Email' : '')], next ? ['Next alert', esc(fmtWhen(next.when))] : null].filter(Boolean);
     const pics = picSrcs(picList(r.pics));
-    return foldCard(REM_PREFIX + r.id, bdayAvatar(r), esc(r.name), summary, `
+    return foldCard(REM_PREFIX + r.id, bdayAvatar(r), hiText(r.name, words), summary + (terms.length ? bdayNoteHit(r.note, terms) : ''), `
       ${r.photo ? `<div class="bday-photo">${bdayAvatar(r, 'lg')}</div>` : ''}
       ${rows.map(([kk, v]) => `<div class="subrow" style="padding-left:0"><span class="mut">${kk}</span><span style="text-align:right;max-width:65%">${v}</span></div>`).join('')}
       ${r.note ? `<div class="bday-note"><small class="mut">Notes</small><div>${nl2br(r.note)}</div></div>` : ''}${picStrip('set|' + REM_PREFIX + r.id, pics)}
       <div class="row" style="margin-top:12px">${pend ? `<button class="btn sm pri" data-act="remdone" data-id="${esc(r.id)}">${ic('check', 18)}Mark as done</button>` : ''}<button class="btn sm" data-act="remedit" data-id="${esc(r.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="remdel" data-id="${esc(r.id)}" aria-label="Delete ${esc(r.name)}'s birthday">${ic('trash', 18)}</button></div>`, 'bday-card' + (pend ? ' rem-card due' : ''), pics, r.name);
   };
-  const fb = UI.bdy, on = bdyFiltersOn();
-  const shown = list.filter(x => msHas(fb.mon, String(x.m)) && msHas(fb.year, x.y ? String(x.y) : 'none') && msHas(fb.sign, x.z ? x.z.name : ''));
+  if (!list.length) return remWarn([]) + '<div class="empty">No birthdays yet.<br>Add the people you want to remember.</div>';
+  const q = UI.bdy.q.trim();
+  return `<div class="pad bdy-sort mut">Sorted by the next birthday.</div>${remWarn(list.map(x => x.r))}${shown.length ? shown.map(card).join('')
+    : `<div class="empty">No birthdays match ${q ? '“' + esc(q) + '”' : 'these filters'}.${q && bdyFiltersOn() ? '<br>Filters are on too.' : ''}</div>`}`;
+}
+function vBirthdays() {
+  const list = bdayList(), shown = bdayShown(list), fb = UI.bdy, on = bdyFiltersOn();
   // Each filter offers only what the birthdays have, plus anything still ticked.
   const months = [...new Set(list.map(x => x.m).filter(Boolean).concat(fb.mon.map(Number)))].filter(m => m >= 1 && m <= 12).sort((a, b) => a - b).map(m => [String(m), MONTHS[m - 1]]);
   const years = [...new Set(list.map(x => x.y).filter(Boolean).map(String).concat(fb.year.filter(v => v !== 'none')))].sort((a, b) => b - a).map(v => [v, v]);
   if (list.some(x => !x.y) || fb.year.includes('none')) years.push(['none', 'No year']);
   const signs = ZODIAC.slice(0, 12).filter(([n]) => list.some(x => x.z && x.z.name === n) || fb.sign.includes(n)).map(([n, sym]) => [n, sym + '\uFE0E ' + n]);
   const filt = list.length && fb.fopen ? `<div class="filters bdy-filters">${msel('by.mon', 'All months', months)}${msel('by.year', 'All years', years)}${msel('by.sign', 'All signs', signs)}</div>` : '';
-  return `${remTabs()}<div class="sec"><h2>${list.length ? (on ? shown.length + ' of ' : '') + plural(list.length, 'birthday', 'birthdays') : 'Birthdays'}</h2><button class="btn sm pri" data-act="bdaynew">${ic('plus', 18)}Add birthday</button></div>
-  <div class="pad bdy-tools"><span class="mut">Sorted by the next birthday.</span>${list.length ? `<button type="button" class="btn sm${on ? ' has' : ''}" data-act="bdyfilt" aria-expanded="${!!fb.fopen}">${ic('filter', 18)}Filter${on ? ` (${on})` : ''}</button>` : ''}</div>
-  ${filt}${list.length ? `<div class="bdy-clear">${clearBar(on, 'bdyclear')}</div>` : ''}
-  ${remWarn(list.map(x => x.r))}
-  ${!list.length ? '<div class="empty">No birthdays yet.<br>Add the people you want to remember.</div>' : shown.length ? shown.map(card).join('') : '<div class="empty">No birthdays match these filters.</div>'}`;
+  return `<div class="bdy-top" id="bdytop">${remTabs()}<div class="sec"><h2 id="bcount" aria-live="polite">${bdayCount(list, shown)}</h2><button class="btn sm pri" data-act="bdaynew">${ic('plus', 18)}Add birthday</button></div>
+  ${list.length ? `<div class="pad bdy-find" id="bdyfind"><div class="searchbar">${ic('search', 22, 'mut')}<input id="bq" type="text" enterkeyhint="search" placeholder="Search birthdays…" aria-label="Search by name, notes, zodiac sign or date" value="${esc(fb.q)}" autocomplete="off">${sclearBtn(fb.q)}</div><button type="button" class="btn sm${on ? ' has' : ''}" data-act="bdyfilt" aria-expanded="${!!fb.fopen}">${ic('filter', 18)}Filter${on ? ` (${on})` : ''}</button></div>` : ''}
+  ${filt}${list.length ? `<div class="bdy-clear">${clearBar(on, 'bdyclear')}</div>` : ''}</div>
+  <div id="blist">${bdayBody(list, shown)}</div>`;
 }
+/* The top of the Birthdays tab (sub-tabs, count, search and filters) is frozen under the app header. On a short screen,
+ * such as with the phone keypad open, only the search and filters stay, so the list keeps some room. */
+function bdayFreeze() {
+  const top = $('#bdytop'), hdr = $('#hdr'); if (!top || !hdr) return 0;
+  const find = $('#bdyfind'), short = !!find && Math.min(innerHeight, window.visualViewport?.height || innerHeight) < 620;
+  const cut = short ? Math.max(0, find.offsetTop - 10) : 0;
+  top.style.top = hdr.offsetHeight - cut - 1 + 'px';
+  top.style.maxHeight = `calc(100dvh - ${hdr.offsetHeight - cut + ($('#nav')?.offsetHeight || 0) + 24}px)`;
+  document.body.classList.toggle('bdy-short', short);
+  return cut;
+}
+// Shows the list from its first birthday, right under the frozen part.
+function bdayToTop() { const y = bdayFreeze(); if (scrollLockY === null && (scrollY > y || y)) window.scrollTo(0, y); }
+let bdayScroll = [];
+const bdayScrollers = () => [...document.querySelectorAll('#bdytop, #bdytop .mspanel')];
+function bindBirthdays() {
+  bdayFreeze();
+  bdayScrollers().forEach((el, i) => { if (bdayScroll[i]) el.scrollTop = bdayScroll[i]; }); bdayScroll = [];
+  const q = $('#bq'); if (!q) return;
+  searchInput(q, v => { UI.bdy.q = v; }, () => { const list = bdayList(), shown = bdayShown(list); $('#bcount').textContent = bdayCount(list, shown); $('#blist').innerHTML = bdayBody(list, shown); bdayToTop(); });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') q.blur(); });
+  // Opening a result closes the phone keypad.
+  $('#blist').addEventListener('click', () => { if (document.activeElement === q) q.blur(); });
+}
+window.addEventListener('resize', bdayFreeze);
+window.visualViewport?.addEventListener('resize', bdayFreeze);
+document.fonts?.ready.then(bdayFreeze);
 ACT.bdaynew = () => birthdaySheet();
 function birthdaySheet(id) {
   const x = id ? reminders().find(r => r.id === id && isBirthday(r)) : null;
@@ -6898,6 +6964,7 @@ function installKeyboardScrolling() {
       document.documentElement.style.setProperty('--keyboard-inset', inset + 'px');
       const field = document.activeElement;
       if (!narrow.matches || !field?.matches('textarea,select,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=password],input[type=number],input[type=date],input[type=time]')) return;
+      if (field.id === 'bq') return; // the birthday search is frozen at the top
       const rect = field.getBoundingClientRect();
       const modal = field.closest('.layer');
       const scroller = field.closest('.sh-b,.rec-body');
