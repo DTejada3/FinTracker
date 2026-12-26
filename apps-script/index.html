@@ -760,6 +760,11 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .debt-fold .ic{transition:transform .18s}
 .debt-card.open .debt-fold .ic{transform:rotate(180deg)}
 
+/* what editing a debt does to the balances */
+.debt-prev{border:1px solid var(--line);background:var(--card2);border-radius:14px;padding:10px 12px;margin:0 0 12px;font-size:calc(15px*var(--fz,1))}
+.debt-prev p{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin:4px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.debt-prev small{display:block;margin-top:4px}
+
 /* split payment rows */
 .splitbox #f-splits{display:grid;gap:8px;margin-bottom:10px}
 .splitrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
@@ -4709,12 +4714,14 @@ function debtHistory(person, dir) {
 function vDebts() {
   const groups = { owe: debtGroups('owe'), lent: debtGroups('lent') }, tab = UI.debtTab, opened = debtOpenSet();
   const sum = dir => groups[dir].reduce((s, group) => s + group.left, 0);
+  const loans = new Map(DB.records.filter(r => r.debtId && r.accountId && r.type === (tab === 'owe' ? 'income' : 'expense')).map(r => [r.debtId, r.accountId]));
+  const inAcc = d => { const a = accById(loans.get(d.id)); return a ? (tab === 'owe' ? 'Added to ' : 'Taken from ') + esc(a.name) : 'Not in an account'; };
   const cards = groups[tab].map(g => {
     const pct = Math.min(100, g.total ? (g.total - g.left) / g.total * 100 : 0), over = g.due && g.due < today();
     const key = debtKey(tab, g.person), open = opened.has(key), bodyId = 'debt-' + uid();
     return `<div class="card debt-card${open ? ' open' : ''}" style="margin-top:0"><div class="row"><div style="min-width:0"><div class="debt-name"><b style="font-size:calc(19px*var(--fz,1))">${esc(g.person)}</b><button class="hbtn debt-hist" data-act="debthistory" data-p="${esc(g.person)}" data-dir="${tab}" title="Payment history" aria-label="Payment history for ${esc(g.person)}">${ic('clock', 20)}</button>${g.items.length > 1 ? `<span class="tag">${g.items.length} debts</span>` : ''}${over ? '<span class="tag red">OVERDUE</span>' : ''}</div><small>${g.due ? 'Next due ' + fmtD(g.due) : 'No due date'}</small></div><div style="text-align:right;flex:none"><b style="font-size:calc(22px*var(--fz,1))">${fmt(g.left)}</b><br><small>of ${fmt(g.total)}</small></div><button class="hbtn debt-fold" data-act="debtfold" data-k="${esc(key)}" data-p="${esc(g.person)}" aria-expanded="${open}" aria-controls="${bodyId}" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(g.person)}">${ic('down', 26)}</button></div>
      <div class="pbar" style="margin:12px 0 4px"><i style="width:${pct}%"></i></div>
-     <div class="debt-body" id="${bodyId}">${g.items.map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${fmtDS(d.date)}${d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div><button class="hbtn" style="width:38px;height:38px;color:var(--green)" data-act="debtpay" data-id="${esc(d.id)}" title="Record payment for this debt">${ic('check', 22)}</button><button class="hbtn" style="width:38px;height:38px" data-act="debtedit" data-id="${esc(d.id)}" title="Edit">${ic('edit', 20)}</button></div>`).join('')}
+     <div class="debt-body" id="${bodyId}">${g.items.map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${fmtDS(d.date)}${d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small><small style="display:block">${inAcc(d)}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div><button class="hbtn" style="width:38px;height:38px;color:var(--green)" data-act="debtpay" data-id="${esc(d.id)}" title="Record payment for this debt">${ic('check', 22)}</button><button class="hbtn" style="width:38px;height:38px" data-act="debtedit" data-id="${esc(d.id)}" title="Edit">${ic('edit', 20)}</button></div>`).join('')}
      <div class="row" style="margin-top:12px"><button class="btn sm pri" data-act="debtpayall" data-p="${esc(g.person)}" data-dir="${tab}">${tab === 'owe' ? 'I paid' : 'They paid'}${g.items.length > 1 ? ' (all)' : ''}</button><button class="btn sm" data-act="debtadd" data-p="${esc(g.person)}" data-dir="${tab}">${ic('plus', 18)}Add debt</button></div></div></div>`;
   }).join('');
   return `<div class="sec debt-heading"><h2>Debts</h2><div class="debt-actions"><button class="btn sm pri" data-act="debtnew">${ic('plus', 18)}Record debt</button><button class="btn sm" data-act="debtsettled">View settled debt</button></div></div>
@@ -5949,32 +5956,72 @@ function planConfirm(id) {
   $('#pc-skip', d).onclick = () => { closeLayer(d); planSkip(p.id); };
 }
 
+// The money a debt moved when it was made is a record linked by debtId: income when I borrowed, an expense when I lent (the
+// opposite type of its payments). That record alone decides whether "Add to an account" is on; without one the debt changed no balance.
+const isDebtLoan = (r, x) => r.debtId === x.id && r.type === (x.direction === 'owe' ? 'income' : 'expense');
+const debtLoans = x => DB.records.filter(r => isDebtLoan(r, x));
+const debtLoanName = x => `Loan ${x.direction === 'owe' ? 'from' : 'to'} ${x.person}` + (x.note ? ` (${x.note})` : '');
+// Makes a debt's linked record match the debt: accountId is where the money goes, '' for none. was is the debt before the
+// edit; a name, payee, note or date the person changed on the record itself is kept. The one record is updated in place and
+// any extra one is removed, so the amount never counts twice.
+function saveDebtLoan(x, accountId, was = x) {
+  const [r, ...extra] = debtLoans(x).sort((a, b) => !!b.accountId - !!a.accountId);
+  const drop = y => { dropItems(y); dropPics(picsKey(y)); del('Records', y.id); };
+  if (!accountId) return [r, ...extra].forEach(y => { if (y?.accountId) drop(y); });
+  extra.forEach(drop); ensureDebtCat();
+  const amount = r2(num(x.amount));
+  if (!r) return void up('Records', { id: 'loan_' + x.id, date: x.date || today(), type: x.direction === 'owe' ? 'income' : 'expense', accountId, toAccountId: '', qty: 1, item: debtLoanName(x), categoryId: 'cat_debt', subCategoryId: '', unitAmount: amount, amount, payee: x.person, note: x.note, image: '', plannedId: '', debtId: x.id, createdAt: new Date().toISOString() });
+  const moved = Math.abs(num(r.amount) - amount) > 0.004;
+  if (moved) writeItems(itemsKey(r), null, null);
+  up('Records', { ...r, accountId, ...(moved && { amount, unitAmount: amount, qty: 1 }), item: r.item === debtLoanName(was) ? debtLoanName(x) : r.item,
+    payee: r.payee === was.person ? x.person : r.payee, note: (r.note || '') === (was.note || '') ? x.note : r.note, date: r.date === was.date ? x.date || r.date : r.date });
+}
 function debtSheet(id, o = {}) {
   const x = id ? DB.debts.find(d => d.id === id) : null, dir = x ? x.direction : (o.direction || UI.debtTab || 'owe'), addOn = !x && !!o.person;
+  const loan = x ? debtLoans(x).find(r => r.accountId) : null, usedAcc = x && (loan ? loan.accountId : accById(x.accountId) ? x.accountId : '');
   const people = [...new Set(DB.debts.map(d => d.person.trim()))].sort((a, b) => a.localeCompare(b));
   const body = `<datalist id="dl-people">${people.map(p => `<option value="${esc(p)}">`).join('')}</datalist>`
     + fld('Type', `<select id="d-dir" ${x || addOn ? 'disabled' : ''}><option value="owe" ${dir === 'owe' ? 'selected' : ''}>I owe someone (I borrowed)</option><option value="lent" ${dir === 'lent' ? 'selected' : ''}>Someone owes me (I lent)</option></select>`)
     + fld(addOn ? 'Adding another debt for' : 'Person / company', `<input type="text" id="d-person" data-sug="person" value="${esc(x ? x.person : (o.person || ''))}" ${addOn ? 'readonly' : ''} placeholder="Pick an existing name or type a new one" autocomplete="off">`, 1)
     + fld('Reason (what is this debt for?)', noteArea('id="d-note" data-sug="reason"', x ? x.note : '', 'e.g. Tuition, lunch, repair'))
-    + fld('Amount', `<input type="number" id="d-amt" data-sug="damt" inputmode="decimal" step="any" min="0" value="${x ? x.amount : ''}" placeholder="0.00">`, 1)
+    + fld('Amount', `<input type="number" id="d-amt" data-sug="damt" inputmode="decimal" step="any" min="0" value="${x ? num(x.amount).toFixed(2) : ''}" placeholder="0.00">`, 1)
     + `<div class="two">${fld('Date', `<input type="date" id="d-date" value="${x ? x.date : today()}">`)}${fld('Due date (optional)', `<input type="date" id="d-due" value="${x ? x.dueDate : ''}">`)}</div>`
-    + (x ? `<label class="chk"><input type="checkbox" role="switch" id="d-settled" ${x.status === 'settled' ? 'checked' : ''}><div>Mark as settled</div></label>`
-      : `<label class="chk"><input type="checkbox" role="switch" id="d-rec" checked><div>Add to an account<small>Borrowed money is added to the account as income, lent money is deducted as an expense.</small></div></label><div id="d-accw">${fld('Account', `<select id="d-acc">${accOpts(defaultAccount())}</select>`)}</div>`);
+    + (x ? `<label class="chk"><input type="checkbox" role="switch" id="d-settled" ${x.status === 'settled' ? 'checked' : ''}><div>Mark as settled</div></label>` : '')
+    + `<label class="chk"><input type="checkbox" role="switch" id="d-rec" ${!x || loan ? 'checked' : ''}><div>Add to an account<small>Borrowed money is added to the account as income, lent money is deducted as an expense.</small></div></label><div id="d-accw" ${!x || loan ? '' : 'hidden'}>${fld('Account', `<select id="d-acc">${loan && !accById(usedAcc) ? '<option value="" selected>Choose account</option>' : ''}${accOpts(usedAcc || defaultAccount())}</select>`)}</div>${x ? '<div class="debt-prev" id="d-prev" aria-live="polite"></div>' : ''}`;
   const d = sheet(x ? 'Edit debt' : addOn ? `Add debt · ${esc(o.person)}` : 'Record debt', body, `${x ? `<button class="btn danger" id="d-del" style="flex:none">${ic('del', 18)}</button>` : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="d-save">Save</button>`);
-  if (!x) $('#d-rec', d).onchange = e => { $('#d-accw', d).style.display = e.target.checked ? 'block' : 'none'; };
+  // What saving does to each balance: the linked record as it is now is taken out, then the new amount goes in.
+  const preview = () => {
+    const on = $('#d-rec', d).checked, to = on ? $('#d-acc', d).value : '', amt = r2(num($('#d-amt', d).value)), sign = dir === 'owe' ? 1 : -1, b = balances(), diff = {};
+    const add = (a, v) => { if (accById(a)) diff[a] = r2((diff[a] || 0) + v); };
+    debtLoans(x).forEach(r => add(r.accountId, -sign * num(r.amount))); if (to && amt > 0) add(to, sign * amt);
+    const rows = Object.keys(diff).filter(a => Math.abs(diff[a]) > 0.004).map(a => { const ac = accById(a), v = n => fmt(r2(isCredit(ac) ? -n : n) || 0); return `<p><span>${esc(ac.name)}${isCredit(ac) ? ' (owed)' : ''}</span><span>${v(num(b[a]))} → <b>${v(num(b[a]) + diff[a])}</b></span></p>`; });
+    $('#d-prev', d).innerHTML = (rows.length ? '<b>After saving</b>' + rows.join('') : 'Account balances stay the same.')
+      + (on && !loan ? '<small>If you already recorded this money yourself, leave this off so it isn’t counted twice.</small>' : '')
+      + (!on && loan ? `<small>The linked transaction “${esc(loan.item || debtLoanName(x))}” will be removed.</small>` : '')
+      + (on && loan && Math.abs(num(loan.amount) - num(x.amount)) > 0.004 ? `<small>The linked transaction is ${fmt(num(loan.amount))} now. Saving makes it match the debt.</small>` : '');
+  };
+  $('#d-rec', d).onchange = e => { $('#d-accw', d).hidden = !e.target.checked; if (x) preview(); };
+  if (x) { $('#d-acc', d).onchange = preview; $('#d-amt', d).addEventListener('input', preview); preview(); }
   if (x) $('#d-del', d).onclick = () => { closeLayer(d); confirmDlg(`Delete this debt (${esc(x.note || 'no reason')}) for <b>${esc(x.person)}</b>? Related transactions stay in your records.`, 'Delete', () => { del('Debts', x.id); render(); }); };
   $('#d-save', d).onclick = () => {
-    let person = $('#d-person', d).value.trim(), amt = num($('#d-amt', d).value); if (!person) return toast('Enter who it is'); if (!(amt > 0)) return toast('Enter the amount');
+    let person = $('#d-person', d).value.trim(), amt = r2(num($('#d-amt', d).value)); if (!person) return toast('Enter who it is'); if (!(amt > 0)) return toast('Enter the amount');
     const dirV = x ? x.direction : $('#d-dir', d).value;
     const same = DB.debts.find(z => z.direction === dirV && z.person.trim().toLowerCase() === person.toLowerCase()); if (same && (!x || same.id !== x.id)) person = same.person.trim();
     const note = $('#d-note', d).value.trim();
-    const row = x ? { ...x, person, amount: amt, date: $('#d-date', d).value, dueDate: $('#d-due', d).value, note, status: $('#d-settled', d).checked ? 'settled' : 'open' }
-      : { id: uid(), person, direction: dirV, amount: amt, paid: 0, date: $('#d-date', d).value || today(), dueDate: $('#d-due', d).value, note, accountId: '', status: 'open' };
-    if (!x && $('#d-rec', d).checked && $('#d-acc', d).value) {
-      ensureDebtCat(); row.accountId = $('#d-acc', d).value; const borrowed = row.direction === 'owe';
-      up('Records', { id: uid(), date: row.date, type: borrowed ? 'income' : 'expense', accountId: row.accountId, toAccountId: '', qty: 1, item: (borrowed ? `Loan from ${person}` : `Loan to ${person}`) + (note ? ` (${note})` : ''), categoryId: 'cat_debt', subCategoryId: '', unitAmount: amt, amount: amt, payee: person, note, image: '', plannedId: '', debtId: row.id, createdAt: new Date().toISOString() });
-    }
-    UI.debtTab = row.direction; up('Debts', row); closeLayer(d); render(); toast(x ? 'Saved' : 'Debt added');
+    const on = $('#d-rec', d).checked, accountId = on ? $('#d-acc', d).value : '';
+    if (x && on && !accById(accountId)) return toast('Select an account');
+    // The latest copies: a sync may have brought in a payment or another change while the form was open.
+    const now = x && (DB.debts.find(z => z.id === x.id) || x), had = x ? debtLoans(x).filter(r => r.accountId) : [];
+    const row = x ? { ...now, person, amount: amt, date: $('#d-date', d).value, dueDate: $('#d-due', d).value, note, accountId, status: $('#d-settled', d).checked === (x.status === 'settled') ? now.status : $('#d-settled', d).checked ? 'settled' : 'open' }
+      : { id: uid(), person, direction: dirV, amount: amt, paid: 0, date: $('#d-date', d).value || today(), dueDate: $('#d-due', d).value, note, accountId, status: 'open' };
+    const save = () => {
+      batchOps(() => { if (x || accountId) saveDebtLoan(row, accountId, x || row); up('Debts', row); });
+      UI.debtTab = row.direction; closeLayer(d); render();
+      toast(!x ? 'Debt added' : had.length && !on ? 'Saved · linked transaction removed' : on && !had.length ? 'Saved · linked transaction added' : 'Saved');
+    };
+    if (!had.length || on) return save();
+    const r = had[0], pics = had.some(y => recPics(y).some(p => p.src && !p.rc));
+    confirmDlg(`Remove this debt from <b>${esc(accById(r.accountId)?.name || 'the account')}</b>? The linked transaction “${esc(r.item || debtLoanName(x))}” of ${fmt(num(r.amount))}${pics ? ' and its images are' : ' is'} deleted, and the balance goes back. The debt stays.`, 'Remove and save', save);
   };
 }
 // Settling a debt: "Add to account" (on by default) records the payment against an account and counts it
