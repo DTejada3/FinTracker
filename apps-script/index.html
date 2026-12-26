@@ -1465,7 +1465,7 @@ function settlePlanned(p, o = {}) {
     if (!DB.records.some(r => r.id === id)) {
       const amt = o.amount != null ? o.amount : num(p.amount);
       const tr = p.type === 'transfer', ru = o.noRules ? null : planRules(p), k = ru || p;
-      up('Records', { id, date: o.date || p.nextDue, type: p.type, accountId: o.accountId || p.accountId, toAccountId: tr ? (o.toAccountId || p.toAccountId || '') : '', qty: 1, item: tr ? 'Transfer' : ru ? ru.item : p.name, categoryId: tr ? '' : (k.categoryId || ''), subCategoryId: tr ? '' : (k.subCategoryId || ''), unitAmount: amt, amount: amt, payee: tr ? '' : (p.payee || ''), note: tr ? [p.name, p.note].filter(Boolean).join(' · ') : (p.note || ''), image: '', plannedId: p.id, debtId: '', createdAt: new Date().toISOString() });
+      up('Records', { id, date: o.date || p.nextDue, type: p.type, accountId: o.accountId || p.accountId, toAccountId: tr ? (o.toAccountId || p.toAccountId || '') : '', qty: 1, item: tr ? 'Transfer' : ru ? ru.item : p.name, categoryId: tr ? '' : (k.categoryId || ''), subCategoryId: tr ? '' : (k.subCategoryId || ''), unitAmount: amt, amount: amt, payee: tr ? '' : (k.payee || ''), note: tr ? [p.name, p.note].filter(Boolean).join(' · ') : (k.note || ''), image: '', plannedId: p.id, debtId: '', createdAt: new Date().toISOString() });
       if (o.noRules) keepNew({ id }, planRules(p));
     }
   }
@@ -2993,6 +2993,7 @@ function chatSheet(saved) {
   });
   // Fills in what earlier records already tell: the category last used for this payee or item.
   const fill = () => {
+    if (R.type === 'expense' && !R.payee && !R.noRules && (R.item || R.items)) { const ru = chatRules(R); if (ru && ru.payee) R.payee = R.rulePayee = ru.payee; }
     if (R.type !== 'expense' || R.categoryId) return;
     const p = chNorm(R.payee), i = chNorm(R.item || (R.items && R.items[0].n));
     const r = (p && i && before().find(x => x.categoryId && chNorm(x.payee) === p && chNorm(x.item) === i)) || (p && hist.find(x => chNorm(x.payee) === p)) || (i && before().find(x => x.categoryId && chNorm(x.item) === i)), c = r && catById(r.categoryId);
@@ -3179,9 +3180,10 @@ function chatSheet(saved) {
       const other = e.target.closest('[data-acc]');
       if (other && R) { me(other.textContent); c.remove(); R[other.dataset.key] = other.dataset.acc; delete R.guess[other.dataset.key]; return next(); }
       if (R && e.target.closest('[data-act="ruleskip"]')) { e.stopPropagation(); R.noRules = !R.noRules;
-        // Skipping also takes back a category that came only from the rule, so it is asked for.
-        if (R.noRules && R.ruleCat && R.ruleCat === R.categoryId) { R.categoryId = R.subCategoryId = ''; c.remove(); popBot(); return next(); }
-        return redraw(); }
+        // Skipping also takes back a payee or category that came only from the rule, so it is asked for.
+        const lost = R.noRules && R.rulePayee && R.rulePayee === R.payee; if (lost) R.payee = '';
+        if (R.noRules && R.ruleCat && R.ruleCat === R.categoryId) R.categoryId = R.subCategoryId = ''; else if (!lost) return redraw();
+        c.remove(); popBot(); return next(); }
       const k = e.target.closest('[data-c]')?.dataset.c; if (!k || !R || (CP && k !== 'cancel' && picsBusy(CP))) return;
       if (k === 'edit') return edit();
       if (k === 'undo') { R.ed = null; return redraw(); }
@@ -3306,7 +3308,7 @@ function chatCopy(R) {
 function saveChat(R) {
   const T = R.type, amount = chTotal(R), ru = R.noRules ? null : chatRules(R), its = ru && ru.items || R.items, p = T === 'expense' && !R.items ? { ...chPriced(R), ...(ru && { item: ru.item }) } : null, k = ru || R;
   const rec = { id: uid(), date: R.date, type: T, accountId: R.accountId, toAccountId: T === 'transfer' ? R.toAccountId : '', qty: p ? p.qty : 1, item: T === 'transfer' ? 'Transfer' : T === 'income' ? catName({ categoryId: R.categoryId }) : R.items ? itemsAutoName(its) : p.item,
-    categoryId: k.categoryId || '', subCategoryId: k.subCategoryId || '', unitAmount: p ? p.unit : amount, amount, payee: T === 'transfer' ? '' : R.payee || '', note: R.note || '', image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
+    categoryId: k.categoryId || '', subCategoryId: k.subCategoryId || '', unitAmount: p ? p.unit : amount, amount, payee: T === 'transfer' ? '' : k.payee || '', note: k.note || '', image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   if (T === 'transfer' && canSetReportExclusion()) rec.excludeFromReport = true;
   if (R.pics) rec.image = writePics(null, picsKey(rec), R.pics.filter(p => !p.rc), rec.item);
   if (R.items) writeItems(null, itemsKey(rec), its.map(x => ({ ...x, a: itemSub(x) })), R.disc || null);
@@ -3542,8 +3544,8 @@ ACT.rseledit = () => {
           if (nmode === 'clear') y.note = ''; else if (nmode === 'replace') y.note = note; else if (nmode === 'add') y.note = x.note ? x.note + '\n' + note : note;
           if (Object.keys(y).some(k => y[k] !== x[k])) { up('Records', y); changed++; }
         });
-        // The category picked here stays, even when a rule would set another one at the next sync.
-        const r = catRecs.size && DB.records.find(x => x.id === u.head.id); if (r) { const l = ruleHitsOf(r, rules); if (l.length) markKept(r, l); }
+        // The category or note picked here stays, even when a rule would set another one at the next sync.
+        const r = (catRecs.size || nmode) && DB.records.find(x => x.id === u.head.id); if (r) { const l = ruleHitsOf(r, rules).filter(x => catRecs.size || x.to.t !== x.from.t); if (l.length) markKept(r, l); }
       }));
       recSelExit(false); render(); toast(changed ? `Updated ${n} record${n > 1 ? 's' : ''}` : 'Nothing needed changing');
     }, false);
@@ -3564,9 +3566,10 @@ ACT.recmore = () => { UI.rec.limit += 100; $('#rlist').innerHTML = recBody(); };
 /* ---------- Automatic rules ----------
  * Each rule is a Settings row "rule:<id>" whose value is JSON, so it syncs through every connection:
  *   { k: keyword, ren: new name or '', mode: 'word' (only the keyword) | 'all' (the whole name),
- *     c: category id or '', s: sub category id or '', on, o: place in the list, createdAt }
+ *     c: category id or '', s: sub category id or '', p: payee or '', t: note or '', on, o: place in the list, createdAt }
  * A rule matches when the keyword is in the item name, in any letter case. The highest matching rule with a new name
- * renames the item, and the highest one with a category of the record's type sets it. Rules run when an expense, or
+ * renames the item, and the highest one with a category of the record's type sets it. Payee and note belong to the whole
+ * record: the highest rule with one that matches any of its items replaces it, and a blank one changes nothing. Rules run when an expense, or
  * income with named line items, is saved in the form, from Chat, or from a planned payment, and at every sync (syncRules). They never touch
  * transfers, balance adjustments, card payments or debt records. */
 const RULE_PREFIX = 'rule:';
@@ -3580,14 +3583,27 @@ function rulesList() {
     if (!key.startsWith(RULE_PREFIX) || !v) continue;
     try {
       const x = JSON.parse(v), k = String(x.k || '').trim(); if (!k) continue;
-      out.push({ id: key.slice(RULE_PREFIX.length), k, ren: String(x.ren || '').trim(), mode: x.mode === 'all' ? 'all' : 'word', c: String(x.c || ''), s: String(x.s || ''), on: x.on !== false, o: num(x.o), createdAt: x.createdAt || '', rx: ruleRx(k) });
+      out.push({ id: key.slice(RULE_PREFIX.length), k, ren: String(x.ren || '').trim(), mode: x.mode === 'all' ? 'all' : 'word', c: String(x.c || ''), s: String(x.s || ''), p: String(x.p || '').trim(), t: String(x.t || '').trim(), on: x.on !== false, o: num(x.o), createdAt: x.createdAt || '', rx: ruleRx(k) });
     } catch (e) { }
   }
   _rules = out.sort((a, b) => a.o - b.o || String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id)); _rulesVer = ver; return _rules;
 }
 const saveRule = ({ id, rx, ...x }) => setSetting(RULE_PREFIX + id, JSON.stringify(x));
-// What the rules make of one item: { n, c, s, by: [keywords used] }, or null when nothing changes.
-function ruleItem(type, n, c, s, rules) {
+// The payee (p) and note (t) the rules set on a record with these item names: { p, t, by }. An undefined one stays as it is.
+function ruleExtra(names, rules, now) {
+  const o = { by: [] }, same = (a, b) => String(a || '').trim() === b;
+  for (const r of rules) {
+    if (!r.on || !(r.p && o.p === undefined || r.t && o.t === undefined) || !names.some(n => ruleFits(r.rx, n))) continue;
+    let used = false;
+    for (const k of ['p', 't']) if (r[k] && o[k] === undefined) { o[k] = r[k]; if (!same(now[k], r[k])) used = true; }
+    if (used) o.by.push(r.k);
+  }
+  for (const k of ['p', 't']) if (o[k] === undefined || same(now[k], o[k])) o[k] = now[k];
+  return o;
+}
+// What the rules make of one item: { n, c, s, by: [keywords used] }, or null when nothing changes. x is the payee and note
+// { p, t } of a record with this one item, and they are then in the answer too.
+function ruleItem(type, n, c, s, rules, x) {
   const o = { n, c: c || '', s: s || '', by: [] }; let named = false, filed = false;
   for (const r of rules) {
     if (!r.on || !ruleFits(r.rx, n)) continue;
@@ -3600,44 +3616,56 @@ function ruleItem(type, n, c, s, rules) {
     }
     if (used) o.by.push(r.k);
   }
+  if (x) { const e = ruleExtra([n], rules, x); o.p = e.p; o.t = e.t; o.by = [...new Set(o.by.concat(e.by))]; }
   return o.by.length ? o : null;
 }
 // The rules on a whole record. its are its line items (two or more), or empty. Returns the new values, or null:
-// { item, categoryId, subCategoryId, items, by, list: [{ i, from: { n, c, s }, to: { n, c, s } }] }.
+// { item, categoryId, subCategoryId, payee, note, items, by, list: [{ i, from: { n, c, s }, to: { n, c, s } }] }.
+// i is the line item, -1 for a record with one item (from and to then have p and t too), or RULE_REC for the payee and note
+// of a record with several.
+const RULE_REC = -2;
 function ruleRecord(type, rec, its, rules = rulesList()) {
   const many = !!its && its.length > 1; if (!rules.length || (type !== 'expense' && !(type === 'income' && many))) return null;
-  const list = [], at = (i, n, c, s) => { const to = ruleItem(type, n, c, s, rules); if (to) list.push({ i, from: { n, c: c || '', s: s || '' }, to }); return to; };
-  const out = { item: rec.item, categoryId: rec.categoryId || '', subCategoryId: rec.subCategoryId || '', items: null, list };
-  if (many) out.items = its.map((x, i) => {
-    const n = String(x.n || '').trim(), k = itemCat({ type, ...out }, x), to = n && at(i, n, k.categoryId, k.subCategoryId);
-    return to ? { ...x, n: to.n, ...(to.c !== k.categoryId || to.s !== k.subCategoryId ? { c: to.c, s: to.s } : {}) } : x;
-  });
-  else { const to = at(-1, String(rec.item || '').trim(), rec.categoryId, rec.subCategoryId); if (to) { out.item = to.n; out.categoryId = to.c; out.subCategoryId = to.s; } }
+  const now = { p: rec.payee || '', t: rec.note || '' };
+  const list = [], at = (i, n, c, s, x) => { const to = ruleItem(type, n, c, s, rules, x); if (to) list.push({ i, from: { n, c: c || '', s: s || '', ...x }, to }); return to; };
+  const out = { item: rec.item, categoryId: rec.categoryId || '', subCategoryId: rec.subCategoryId || '', payee: now.p, note: now.t, items: null, list };
+  if (many) {
+    out.items = its.map((x, i) => {
+      const n = String(x.n || '').trim(), k = itemCat({ type, ...out }, x), to = n && at(i, n, k.categoryId, k.subCategoryId);
+      return to ? { ...x, n: to.n, ...(to.c !== k.categoryId || to.s !== k.subCategoryId ? { c: to.c, s: to.s } : {}) } : x;
+    });
+    const e = ruleExtra(its.map(x => String(x.n || '').trim()), rules, now); out.payee = e.p; out.note = e.t;
+    if (e.by.length) list.push({ i: RULE_REC, from: { n: rec.item || '', c: '', s: '', ...now }, to: { n: rec.item || '', c: '', s: '', ...e } });
+  } else { const to = at(-1, String(rec.item || '').trim(), rec.categoryId, rec.subCategoryId, now); if (to) { out.item = to.n; out.categoryId = to.c; out.subCategoryId = to.s; out.payee = to.p; out.note = to.t; } }
   if (!list.length) return null;
   out.by = [...new Set(list.flatMap(x => x.to.by))]; return out;
 }
 const ruleNames = by => `Rule${by.length > 1 ? 's' : ''} ${by.map(k => `“${k}”`).join(', ')}`;
 const ruleSaid = ru => ru ? ` · ${ruleNames(ru.by)} applied` : '';
 const catPath = (c, s) => { const x = catById(c), y = subById(s); return (x ? x.name : 'Uncategorized') + (y && y.categoryId === c ? ' › ' + y.name : ''); };
+// The payee and note a rule changes, as lines of text. p and t are undefined when the rules left them alone.
+const extraSaid = (a, b) => [['Payee', 'p'], ['Note', 't']].filter(([, k]) => b[k] !== undefined && b[k] !== a[k]).map(([l, k]) => `${l}: ${a[k] ? esc(chCut(a[k])) + ' → ' : ''}<b>${esc(chCut(b[k]))}</b>`);
+const chCut = t => { const v = String(t).replace(/\s+/g, ' ').trim(); return v.length > 80 ? v.slice(0, 79) + '…' : v; };
 // The note on a form: what the rules will change, with a way to leave this record alone.
 function ruleText(ru, skip) {
   if (!ru) return '';
-  const line = x => `${esc(x.from.n)}${x.to.n !== x.from.n ? ` → <b>${esc(x.to.n)}</b>` : ''}${x.to.c !== x.from.c || x.to.s !== x.from.s ? `${x.to.n !== x.from.n ? ' ·' : ' →'} ${esc(catPath(x.to.c, x.to.s))}` : ''}`;
-  const more = ru.list.length - 5;
-  return `<b>${esc(ruleNames(ru.by))}</b> ${skip ? 'won’t change this record.' : `will change this when you save:<br>${ru.list.slice(0, 5).map(line).join('<br>')}${more > 0 ? `<br>and ${more} more item${more > 1 ? 's' : ''}` : ''}`}<br><button type="button" class="link" data-act="ruleskip">${skip ? 'Use the rule' : 'Skip for this record'}</button>`;
+  const main = x => x.to.n === x.from.n && x.to.c === x.from.c && x.to.s === x.from.s ? '' : `${esc(x.from.n)}${x.to.n !== x.from.n ? ` → <b>${esc(x.to.n)}</b>` : ''}${x.to.c !== x.from.c || x.to.s !== x.from.s ? `${x.to.n !== x.from.n ? ' ·' : ' →'} ${esc(catPath(x.to.c, x.to.s))}` : ''}`;
+  const line = x => [main(x), ...extraSaid(x.from, x.to)].filter(Boolean).join('<br>');
+  const l = ru.list.filter(x => x.i !== RULE_REC), rec = ru.list.filter(x => x.i === RULE_REC), more = l.length - 5;
+  return `<b>${esc(ruleNames(ru.by))}</b> ${skip ? 'won’t change this record.' : `will change this when you save:<br>${l.slice(0, 5).map(line).concat(more > 0 ? `and ${more} more item${more > 1 ? 's' : ''}` : [], rec.map(line)).join('<br>')}`}<br><button type="button" class="link" data-act="ruleskip">${skip ? 'Use the rule' : 'Skip for this record'}</button>`;
 }
 const RULE_HINT = '<div class="rulebox" id="f-rule" role="status"></div>';
-const formRuled = its => F.debtId || F.type === 'transfer' ? null : ruleRecord(F.type, { item: String(F.item || '').trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId }, its || F.items);
+const formRuled = its => F.debtId || F.type === 'transfer' ? null : ruleRecord(F.type, { item: String(F.item || '').trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId, payee: String(F.payee || '').trim(), note: String(F.note || '').trim() }, its || F.items);
 const formRules = its => F.noRules ? null : formRuled(its);
 function ruleHint() { const el = F && FL && FL.isConnected && g('f-rule'); if (!el) return; const h = ruleText(formRuled(), F.noRules); if (el._h !== h) { el._h = h; el.innerHTML = h; } }
 ACT.ruleskip = () => { if (!F || !g('f-rule')) return; F.noRules = !F.noRules; ruleHint(); };
-const planRules = p => p.type === 'expense' ? ruleRecord('expense', { item: p.name, categoryId: p.categoryId, subCategoryId: p.subCategoryId }) : null;
-const chatRules = R => R.type === 'transfer' ? null : ruleRecord(R.type, { item: R.items || R.type === 'income' ? '' : chPriced(R).item, categoryId: R.categoryId, subCategoryId: R.subCategoryId }, R.items);
+const planRules = p => p.type === 'expense' ? ruleRecord('expense', { item: p.name, categoryId: p.categoryId, subCategoryId: p.subCategoryId, payee: p.payee, note: p.note }) : null;
+const chatRules = R => R.type === 'transfer' ? null : ruleRecord(R.type, { item: R.items || R.type === 'income' ? '' : chPriced(R).item, categoryId: R.categoryId, subCategoryId: R.subCategoryId, payee: R.payee, note: R.note }, R.items);
 // ----- Settings → Automatic Rules
 function rulesSection() {
-  const l = rulesList(), does = r => { const c = catById(r.c); return [r.ren && `${r.mode === 'all' ? 'Rename the whole item to' : 'Replace it with'} “${esc(r.ren)}”`, r.c && (c ? 'Category: ' + esc(catPath(r.c, r.s)) : '<span class="neg">Its category was deleted</span>')].filter(Boolean).join('<br>'); };
+  const l = rulesList(), does = r => { const c = catById(r.c); return [r.ren && `${r.mode === 'all' ? 'Rename the whole item to' : 'Replace it with'} “${esc(r.ren)}”`, r.c && (c ? 'Category: ' + esc(catPath(r.c, r.s)) : '<span class="neg">Its category was deleted</span>'), r.p && 'Payee: ' + esc(r.p), r.t && 'Note: ' + esc(chCut(r.t))].filter(Boolean).join('<br>'); };
   return `<div class="row set-act"><button class="btn sm pri" data-act="rulenew">${ic('plus', 18)}Rule</button></div>
-  <div class="card" style="margin-top:0"><small>When an item name has your keyword, the app renames it or sets its category. Capital letters don’t matter. If two rules match, the higher one wins.</small>${hasConnection() ? `<label class="chk" style="padding:12px 0 4px"><input type="checkbox" role="switch" data-chg="rulesync" ${ruleSyncOn() ? 'checked' : ''}><div><b>Run rules at every sync</b><small>Also updates older records that match. When off, rules run only as you save a record.</small></div></label>` : ''}<div style="margin-top:6px">${l.map((r, i) => `<div class="rulerow"><label class="chk"><input type="checkbox" role="switch" data-chg="ruletog" data-id="${esc(r.id)}" ${r.on ? 'checked' : ''} aria-label="Rule ${esc(r.k)}"><div><b>“${esc(r.k)}”</b><small>${does(r)}</small></div></label><div class="row"><button class="btn sm" data-act="ruleedit" data-id="${esc(r.id)}">Edit</button>${i ? `<button class="btn sm" data-act="ruleup" data-id="${esc(r.id)}">Move up</button>` : ''}<button class="btn sm danger" data-act="ruledel" data-id="${esc(r.id)}">Delete</button></div></div>`).join('') || '<div class="empty" style="padding:18px">No rules yet.</div>'}</div>${l.length ? '<button class="btn full" style="margin-top:12px" data-act="rulerun">Run on existing records</button>' : ''}${l.length || LS.get(devicePrefKey('rulelog'), []).length ? '<button class="btn full" style="margin-top:10px" data-act="rulelast">Last automatic changes</button>' : ''}</div>`;
+  <div class="card" style="margin-top:0"><small>When an item name has your keyword, the app renames it or sets its category, payee or note. Capital letters don’t matter. If two rules match, the higher one wins.</small>${hasConnection() ? `<label class="chk" style="padding:12px 0 4px"><input type="checkbox" role="switch" data-chg="rulesync" ${ruleSyncOn() ? 'checked' : ''}><div><b>Run rules at every sync</b><small>Also updates older records that match. When off, rules run only as you save a record.</small></div></label>` : ''}<div style="margin-top:6px">${l.map((r, i) => `<div class="rulerow"><label class="chk"><input type="checkbox" role="switch" data-chg="ruletog" data-id="${esc(r.id)}" ${r.on ? 'checked' : ''} aria-label="Rule ${esc(r.k)}"><div><b>“${esc(r.k)}”</b><small>${does(r)}</small></div></label><div class="row"><button class="btn sm" data-act="ruleedit" data-id="${esc(r.id)}">Edit</button>${i ? `<button class="btn sm" data-act="ruleup" data-id="${esc(r.id)}">Move up</button>` : ''}<button class="btn sm danger" data-act="ruledel" data-id="${esc(r.id)}">Delete</button></div></div>`).join('') || '<div class="empty" style="padding:18px">No rules yet.</div>'}</div>${l.length ? '<button class="btn full" style="margin-top:12px" data-act="rulerun">Run on existing records</button>' : ''}${l.length || LS.get(devicePrefKey('rulelog'), []).length ? '<button class="btn full" style="margin-top:10px" data-act="rulelast">Last automatic changes</button>' : ''}</div>`;
 }
 ACT.rulenew = () => ruleSheet();
 ACT.ruleedit = t => ruleSheet(t.dataset.id);
@@ -3659,7 +3687,10 @@ function ruleSheet(id) {
     + fld('What to replace', `<select id="ru-mode"><option value="word">Only the keyword, keep the rest</option><option value="all" ${r && r.mode === 'all' ? 'selected' : ''}>The whole item name</option></select>`)
     + '<div class="rulebox" id="ru-ex"></div>'
     + `<div class="two">${fld('Category (optional)', `<select id="ru-c"><option value="">Don’t change</option>${grp('expense', 'Expense')}${grp('income', 'Income')}</select>`)}${fld('Sub category', `<select id="ru-s"></select>`)}</div>
-    <small>A category is set only on records of its own type, expense or income.</small>`,
+    <small style="display:block;margin-bottom:14px">A category is set only on records of its own type, expense or income.</small>`
+    + fld('Set payee to (optional)', `<input type="text" id="ru-p" data-sug="payee" value="${esc(r ? r.p : '')}" maxlength="80" placeholder="Don’t change" autocomplete="off">`)
+    + fld('Set note to (optional)', noteArea('id="ru-t" data-sug="note" maxlength="500"', r ? r.t : '', 'Don’t change'))
+    + '<small>A filled-in payee or note replaces the one on the record. Leave it blank to keep what’s there.</small>',
     `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="ru-ok">Save rule</button>`);
   const v = k => $('#ru-' + k, d).value.trim();
   const subs = sel => { const c = v('c'), s = $('#ru-s', d); s.innerHTML = c ? subOpts(c, sel).replace('>None<', '>Don’t set<') : '<option value="">Don’t change</option>'; s.disabled = !c || !subsOf(c).length; };
@@ -3670,18 +3701,18 @@ function ruleSheet(id) {
   };
   ['k', 'ren', 'mode'].forEach(k => $('#ru-' + k, d).addEventListener('input', example)); $('#ru-c', d).onchange = () => subs(''); subs(r ? r.s : ''); example();
   $('#ru-ok', d).onclick = () => {
-    const k = v('k'), ren = v('ren'), mode = v('mode'), c = v('c');
+    const k = v('k'), ren = v('ren'), mode = v('mode'), c = v('c'), p = v('p'), t = v('t');
     if (!k) return toast('Enter a keyword');
-    if (!ren && !c) return toast('Choose a new name, a category, or both');
+    if (!ren && !c && !p && !t) return toast('Fill in at least one change: name, category, payee or note');
     if (ren && mode === 'word' && ruleFits(ruleRx(k), ren)) return toast('The new name can’t contain the keyword, or it would be added again at every save');
     const now = r && rulesList().find(x => x.id === r.id);
-    saveRule({ id: r ? r.id : uid(), k, ren, mode, c, s: c ? v('s') : '', on: now ? now.on : true, o: now ? now.o : Math.max(-1, ...rulesList().map(x => x.o)) + 1, createdAt: r ? r.createdAt : new Date().toISOString() });
+    saveRule({ id: r ? r.id : uid(), k, ren, mode, c, s: c ? v('s') : '', p, t, on: now ? now.on : true, o: now ? now.o : Math.max(-1, ...rulesList().map(x => x.o)) + 1, createdAt: r ? r.createdAt : new Date().toISOString() });
     closeLayer(d); render(); toast(now && !now.on ? 'Rule saved. It is turned off.' : hasConnection() && ruleSyncOn() ? 'Rule saved. It also runs at every sync.' : 'Rule saved. It runs on records you save from now on.');
   };
 }
 // ----- Older records: on every sync, or when asked in Settings
 // Items a person chose to leave alone are listed in a Settings row "norule:<record id>" (or sp_<group> for a split payment):
-// a JSON list of item names in lower case, or ["*"] for the whole record. Rules never change them again unless asked.
+// a JSON list of item names in lower case, or ["*"] for the whole record. "*payee" is the payee and note of a record with several items. Rules never change them again unless asked.
 // "ruleSync" is 'off' when rules should not run at every sync. "ruleSeen" is '1' once the first list of older records was answered.
 const KEEP_PREFIX = 'norule:', keepName = n => String(n || '').trim().toLowerCase();
 const keepKey = r => KEEP_PREFIX + itemsKey(r).slice(ITEMS_PREFIX.length);
@@ -3692,19 +3723,20 @@ function setKept(key, names) {
   const now = (DB.settings || {})[key], v = names.size ? JSON.stringify([...names]) : '';
   if (v ? now !== v : now) v ? setSetting(key, v) : del('Settings', key);
 }
-const isKept = (names, x) => names.has('*') || (x.i >= 0 && names.has(keepName(x.from.n)));
-const markKept = (r, l) => { const s = keptNames(r); l.forEach(x => s.add(x.i < 0 ? '*' : keepName(x.from.n))); setKept(keepKey(r), s); };
+const keepOf = x => x.i === RULE_REC ? '*payee' : x.i < 0 ? '*' : keepName(x.from.n);
+const isKept = (names, x) => names.has('*') || names.has(keepOf(x));
+const markKept = (r, l) => { const s = keptNames(r); l.forEach(x => s.add(keepOf(x))); setKept(keepKey(r), s); };
 // A whole record that was kept keeps its other items when only some of them are chosen again.
 function clearKept(r, l) {
   const s = keptNames(r); if (!s.size) return;
-  if (s.delete('*')) itemsOf(r).forEach(x => s.add(keepName(x.n)));
-  l.forEach(x => s.delete(keepName(x.from.n))); if (l.some(x => x.i < 0)) s.clear();
+  if (s.delete('*')) { itemsOf(r).forEach(x => s.add(keepName(x.n))); s.add('*payee'); }
+  l.forEach(x => s.delete(keepOf(x))); if (l.some(x => x.i === -1)) s.clear();
   setKept(keepKey(r), s);
 }
 // After the form saves: remembers Skip for this record, and forgets it when the rules were used.
 function keepSaved(rec) {
   const old = F.edit ? keepKey({ id: F.id }) : '', names = F.noRules ? (F.edit ? keptNames({ id: F.id }) : new Set()) : new Set();
-  if (F.keep) F.keep.list.forEach(x => names.add(x.i < 0 ? '*' : keepName(x.from.n)));
+  if (F.keep) F.keep.list.forEach(x => names.add(keepOf(x)));
   if (old && old !== keepKey(rec)) setKept(old, new Set());
   setKept(keepKey(rec), names);
 }
@@ -3715,21 +3747,29 @@ const canRule = r => (r.type === 'expense' || r.type === 'income') && !r.debtId 
 // such as two that undo each other, are left out, or the record would change at every sync.
 function ruleHitsOf(r, rules = rulesList()) {
   const ru = canRule(r) && ruleRecord(r.type, r, itemsOf(r), rules); if (!ru) return [];
-  const kept = keptNames(r);
-  return ru.list.map(x => {
-    let to = x.to, by = x.to.by, n = 0;
-    for (let t; (t = ruleItem(r.type, to.n.trim(), to.c, to.s, rules)); to = t) { by = by.concat(t.by); if (++n > 8) return null; }
-    if (to.n === x.from.n && to.c === x.from.c && to.s === x.from.s) return null;
+  const kept = keptNames(r), its = itemsOf(r), same = (a, b) => ['n', 'c', 's', 'p', 't'].every(k => a[k] === b[k]);
+  // The names each line item goes through, for the payee and note. A kept item doesn't set them, nor one that never settles.
+  const many = its.length > 1, names = many ? its.map(x => kept.has(keepName(x.n)) ? [] : [String(x.n || '').trim()]) : [];
+  const out = ru.list.filter(x => x.i !== RULE_REC).map(x => {
+    const one = x.i < 0, path = names[x.i] || [], go = path.length > 0; let to = x.to, by = x.to.by, n = 0; if (go) path.push(to.n.trim());
+    for (let t; (t = ruleItem(r.type, to.n.trim(), to.c, to.s, rules, one ? { p: to.p, t: to.t } : null)); to = t) { by = by.concat(t.by); if (go) path.push(t.n.trim()); if (++n > 8) { path.length = 0; return null; } }
+    if (same(to, x.from)) return null;
     return { ...x, to: { ...to, by: [...new Set(by)] }, r, kept: isKept(kept, x) };
   }).filter(Boolean);
+  if (many) {
+    const from = { n: r.item || '', c: '', s: '', p: r.payee || '', t: r.note || '' }; let to = from, by = [];
+    for (let i = 0, end = Math.max(...names.map(a => a.length)); i < end; i++) { const e = ruleExtra(names.filter(a => a.length).map(a => a[Math.min(i, a.length - 1)]), rules, to); by = by.concat(e.by); to = { ...to, p: e.p, t: e.t }; }
+    if (!same(to, from)) { const x = { i: RULE_REC, from, to: { ...to, by: [...new Set(by)] }, r }; out.push({ ...x, kept: isKept(kept, x) }); }
+  }
+  return out;
 }
 // Everything the rules would change now, newest first: one entry per item, with the record it is in.
 function ruleHits() {
   const rules = rulesList(); if (!rules.some(r => r.on)) return [];
   return sortRecs(DB.records.filter(canRule)).flatMap(r => ruleHitsOf(r, rules));
 }
-const ruleHitKey = x => JSON.stringify([x.r.id, x.i, x.from, [x.to.n, x.to.c, x.to.s]]);
-const ruleLine = (x, r) => `<div>${esc(x.from.n)}${x.to.n !== x.from.n ? ` → <b>${esc(x.to.n)}</b>` : ''}${x.to.c !== x.from.c || x.to.s !== x.from.s ? `<small>${esc(catPath(x.from.c, x.from.s))} → ${esc(catPath(x.to.c, x.to.s))}</small>` : ''}<small>${[r.payee, fmtD(r.date)].filter(Boolean).map(esc).join(' · ')}</small></div>`;
+const ruleHitKey = x => JSON.stringify([x.r.id, x.i, x.from, [x.to.n, x.to.c, x.to.s, x.to.p, x.to.t]]);
+const ruleLine = (x, r) => `<div>${esc(x.from.n)}${x.to.n !== x.from.n ? ` → <b>${esc(x.to.n)}</b>` : ''}${x.to.c !== x.from.c || x.to.s !== x.from.s ? `<small>${esc(catPath(x.from.c, x.from.s))} → ${esc(catPath(x.to.c, x.to.s))}</small>` : ''}${extraSaid(x.from, x.to).map(y => `<small>${y}</small>`).join('')}<small>${[r.payee, fmtD(r.date)].filter(Boolean).map(esc).join(' · ')}</small></div>`;
 ACT.rulerun = () => {
   if (!rulesList().some(r => r.on)) return toast('Turn on a rule first');
   const hits = ruleHits();
@@ -3770,18 +3810,24 @@ function applyHits(chosen) {
   const byId = new Map(DB.records.map(r => [r.id, r]));
   new Set(chosen.map(x => x.r.id)).forEach(id => { const r = byId.get(id); if (r) ruleHitsOf(r, rules).forEach(x => now.set(ruleHitKey(x), x)); });
   chosen.forEach(x => { const y = now.get(ruleHitKey(x)); if (y) { if (!by.has(y.r.id)) by.set(y.r.id, []); by.get(y.r.id).push(y); } });
-  const side = ({ n, c, s }) => ({ n, c, s });
+  // The payee and note are noted only when they changed, so putting a change back never touches the others.
+  const side = (v, x) => ({ n: v.n, c: v.c, s: v.s, ...(x.from.p !== x.to.p && { p: v.p }), ...(x.from.t !== x.to.t && { t: v.t }) });
   batchOps(() => by.forEach(l => {
     const r = l[0].r, its = itemsOf(r);
     if (l.some(x => x.kept)) clearKept(r, l);
-    l.forEach(x => log.push({ id: r.id, i: x.i, from: side(x.from), to: side(x.to), ...(x.i < 0 ? {} : { raw: { c: its[x.i].c, s: its[x.i].s } }), at }));
-    if (l[0].i < 0) putRule(r, l[0].to);
-    else putItems(r, its, its.map((x, i) => { const h = l.find(y => y.i === i); return !h ? x : { ...x, n: h.to.n, ...(h.to.c !== h.from.c || h.to.s !== h.from.s ? { c: h.to.c, s: h.to.s } : {}) }; }));
+    l.forEach(x => log.push({ id: r.id, i: x.i, from: side(x.from, x), to: side(x.to, x), ...(x.i < 0 ? {} : { raw: { c: its[x.i].c, s: its[x.i].s } }), at }));
+    const one = l.find(x => x.i === -1), rec = l.find(x => x.i === RULE_REC);
+    if (one) putRule(r, one.to);
+    else if (l.some(x => x.i >= 0)) putItems(r, its, its.map((x, i) => { const h = l.find(y => y.i === i); return !h ? x : { ...x, n: h.to.n, ...(h.to.c !== h.from.c || h.to.s !== h.from.s ? { c: h.to.c, s: h.to.s } : {}) }; }));
+    if (rec) putExtra(r, rec.to);
   }));
   if (log.length) { const old = LS.get(devicePrefKey('rulelog'), []); LS.set(devicePrefKey('rulelog'), log.concat(Array.isArray(old) ? old : []).slice(0, Math.max(200, Math.min(1000, log.length)))); }
   return log;
 }
-const putRule = (r, v) => splitPartsOf(r).forEach(x => up('Records', { ...x, item: v.n, categoryId: v.c || '', subCategoryId: v.s || '' }));
+const extraOf = v => ({ ...(v.p !== undefined && { payee: v.p }), ...(v.t !== undefined && { note: v.t }) });
+const putRule = (r, v) => splitPartsOf(r).forEach(x => up('Records', { ...x, item: v.n, categoryId: v.c || '', subCategoryId: v.s || '', ...extraOf(v) }));
+// Read again first: the line items may just have renamed the record.
+const putExtra = (r, v) => splitPartsOf(DB.records.find(x => x.id === r.id) || r).forEach(x => up('Records', { ...x, ...extraOf(v) }));
 // New names or categories for line items. A record name made from the items follows them.
 function putItems(r, its, next) {
   const key = itemsKey(r); writeItems(key, key, next, discOf(r), taxOf(r));
@@ -3792,7 +3838,9 @@ function rulesBack(list) {
   let left = 0; const gone = new Set(list.map(x => JSON.stringify(x)));
   batchOps(() => list.forEach(x => {
     const r = DB.records.find(y => y.id === x.id), its = r ? itemsOf(r) : [], same = (n, c, s) => n === x.to.n && (c || '') === x.to.c && (s || '') === x.to.s;
-    if (r && x.i < 0 && its.length < 2 && same(r.item, r.categoryId, r.subCategoryId)) { putRule(r, x.from); return markKept(r, [x]); }
+    const sameX = r && (x.to.p === undefined || (r.payee || '') === x.to.p) && (x.to.t === undefined || (r.note || '') === x.to.t);
+    if (x.i === RULE_REC) { if (!sameX) { left++; return; } putExtra(r, x.from); return markKept(r, [its.length > 1 ? x : { ...x, i: -1 }]); }
+    if (r && x.i < 0 && its.length < 2 && sameX && same(r.item, r.categoryId, r.subCategoryId)) { putRule(r, x.from); return markKept(r, [x]); }
     const fit = y => { const k = itemCat(r, y); return same(y.n.trim(), k.categoryId, k.subCategoryId); };
     const i = !r || x.i < 0 || its.length < 2 ? -1 : its[x.i] && fit(its[x.i]) ? x.i : its.findIndex(fit);
     if (i < 0) { left++; return; }
@@ -5516,7 +5564,7 @@ function updTotal() {
 function bindForm() {
   const bi = (id, key, after) => { const e = g(id); if (e) e.addEventListener('input', () => { F[key] = e.value; if (after) after(); }); };
   bi('f-acc', 'accountId'); bi('f-to', 'toAccountId'); bi('f-item', 'item'); bi('f-qty', 'qty', updTotal); bi('f-unit', 'unit', updTotal);
-  bi('f-amount', 'amount', updTotal); bi('f-payee', 'payee'); bi('f-date', 'date'); bi('f-note', 'note'); bi('f-exp', 'expiryDate');
+  bi('f-amount', 'amount', updTotal); bi('f-payee', 'payee', ruleHint); bi('f-date', 'date'); bi('f-note', 'note', ruleHint); bi('f-exp', 'expiryDate');
   const sp = g('f-split');
   if (sp) sp.addEventListener('change', () => {
     F.splitOn = sp.checked;
@@ -5588,7 +5636,7 @@ function bindForm() {
     if (!F.payee && l.payee) { F.payee = l.payee; g('f-payee').value = F.payee; }
     updTotal();
   });
-  const py = g('f-payee'); if (py) attachSuggest(py, payeeSug, p => { F.payee = p.v; py.value = p.v; });
+  const py = g('f-payee'); if (py) attachSuggest(py, payeeSug, p => { F.payee = p.v; py.value = p.v; ruleHint(); });
   const pb = g('f-pics'); if (pb) picBox(pb, F.P, { max: 1000, q: 0.75, label: 'Take or choose pictures' });
 }
 ACT.expclear = () => { F.expiryDate = ''; const e = g('f-exp'); if (e) e.value = ''; };
@@ -5606,6 +5654,7 @@ ACT.rsave = () => {
   const ru = formRules(its), catId = ru ? ru.categoryId : F.categoryId, subId = (ru ? ru.subCategoryId : F.subCategoryId) || '', said = ruleSaid(ru);
   F.keep = F.noRules ? formRuled(its) : null;
   if (ru && its) its = ru.items;
+  if (ru) { rec.payee = ru.payee; rec.note = ru.note; }
   const itTotal = its ? formSums(its).total : 0;
   if (t === 'expense') {
     if (!its && !F.item.trim()) return bad('Enter the item name');
