@@ -564,7 +564,6 @@ b,strong{font-weight:700}
 html[data-theme="dark"] .ch-log,html[data-theme="dark"] .ch-form{background:#1E293B}html[data-theme="dark"] .ch-m:not(.me){background:#334155}
 .scanmsg{border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:calc(14px*var(--fz,1));line-height:1.45;border:1px solid var(--line);background:var(--card2);display:flex;gap:10px;align-items:center}
 .scanmsg.warn{border-color:var(--orange)}.scanmsg.warn b{color:var(--orange)}.scanmsg.ok b{color:var(--green)}
-.scanmsg button{width:48px;height:48px;border-radius:10px;overflow:hidden;padding:0;flex:none}.scanmsg img{width:100%;height:100%;object-fit:cover;display:block}
 .ch-m.ch-pic{padding:5px;line-height:0}.ch-pic img{width:150px;max-height:210px;object-fit:cover;border-radius:12px}
 .ch-prev{width:100%;border:1px solid var(--line);border-radius:16px;padding:11px 13px;background:var(--card2);font-size:calc(15px*var(--fz,1));overflow-wrap:anywhere}.ch-prev b{display:flex;justify-content:space-between;gap:12px}.ch-prev b span:last-child{white-space:nowrap}.ch-prev p{margin:2px 0 9px;color:var(--mut);font-size:calc(14px*var(--fz,1))}
 .ch-cam{flex:none;width:48px;height:48px;border-radius:24px;border:1px solid var(--line);display:grid;place-items:center;color:var(--blue)}.ch-cam[hidden]{display:none}
@@ -786,9 +785,9 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .idisc b,.tdisc b{text-align:right;color:var(--green);overflow-wrap:anywhere}
 .irow .iopts{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px;margin-bottom:6px}
 .irow .iadd{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:4px 6px;font-size:calc(13px*var(--fz,1));cursor:pointer}
-.iclip{position:relative;display:inline-grid;place-items:center;width:44px;height:44px;color:var(--blue);border-radius:50%;flex:none}.itl .iclip{margin:-12px 0 -12px 2px;vertical-align:middle}
+.iclip{position:relative;display:inline-grid;place-items:center;width:44px;height:44px;color:var(--blue);border-radius:50%;flex:none}.iclip.rclip{margin:-10px 0 -10px 2px;vertical-align:middle}.itl .iclip{margin:-12px 0 -12px 2px;vertical-align:middle}
 .pcnt{position:absolute;right:1px;top:1px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#1d4ed8;color:#fff;font:600 11px/18px inherit;font-family:inherit;text-align:center;text-shadow:none}
-.dot.sq{position:relative}.dot.sq .pcnt{right:0;top:auto;bottom:0;border-radius:7px 0 0 0;pointer-events:none}.rimg{position:relative}.rimg .pcnt{right:8px;top:8px;height:22px;line-height:22px;min-width:22px;border-radius:11px;font-size:12.5px}
+.dot.sq{position:relative}.dot.sq .pcnt{right:0;top:auto;bottom:0;border-radius:7px 0 0 0;pointer-events:none}.pcnt.pclip{display:inline-flex;align-items:center;justify-content:center;gap:1px;padding:0 3px}.rimg{position:relative}.rimg .pcnt{right:8px;top:8px;height:22px;line-height:22px;min-width:22px;border-radius:11px;font-size:12.5px}
 .pics{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:8px}.ptile{position:relative;width:84px;text-align:center}.pth{display:grid;place-items:center;width:84px;height:84px;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card2);color:var(--mut);font-size:12px}.pth img{width:100%;height:100%;object-fit:cover;display:block}
 .pdel{position:absolute;top:0;right:0;width:36px;height:36px;padding:0;display:grid;place-items:center;color:#fff}.pdel span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#000b}.prep{display:grid;place-items:center;min-height:36px;color:var(--blue);font-size:calc(13.5px*var(--fz,1));cursor:pointer}
 .iopts [data-ipics]{flex:1 1 100%}
@@ -2246,7 +2245,7 @@ const isItemPic = x => String(x.id).startsWith('ipic_');
  *  - records, card payments and receipts: their first picture stays in the image column, as before, and the
  *    others are listed in a Settings row "pics:<key>" (record id, sp_<group>, cp_<group> or receipt id).
  * A list in memory holds { id, src }; a new picture has no id yet. src is '' when its row hasn't synced here. */
-const PICS_PREFIX = 'pics:', PIC_MAX = 10;
+const PICS_PREFIX = 'pics:', PIC_MAX = 10, PAGE_MAX = 5;   // PAGE_MAX: pages of one receipt in one scan (also in Code.gs)
 const picsKey = r => { const c = cardPayInfo(r), i = splitInfo(r); return PICS_PREFIX + (c ? 'cp_' + c.group : i ? 'sp_' + i.group : r.id); };
 const cleanIds = a => Array.isArray(a) ? a.filter(x => typeof x === 'string' && x.startsWith('ipic_')) : [];
 function picIds(key) { try { return cleanIds(JSON.parse((DB.settings || {})[key] || '[]')); } catch (e) { return []; } }
@@ -2254,10 +2253,23 @@ const picList = ids => cleanIds(ids).map(id => ({ id, src: (DB.receipts.find(y =
 const picSrcs = list => list.map(p => p.src).filter(Boolean);
 const itemPics = x => x.P ? x.P.list : x.pics || picList([x.p, ...(x.ps || [])]);
 const withMain = (image, key) => [...(image ? [{ src: image }] : []), ...picList(picIds(key))];
-function recPics(r) {
-  const cp = cardPayInfo(r), main = cp ? DB.records.find(x => x.id === `cp_${cp.group}_x`) : splitInfo(r) ? splitPartsOf(r)[0] : r;
-  return withMain(main?.image, picsKey(r));
+// The receipts linked to a record (recordId), also through any part of a split payment or side of a card payment.
+let _links = null, _linksVer = -1, _linksOf = null;
+const linkKey = id => { const c = cardPayInfo({ id }), i = splitInfo({ id }); return c ? 'cp_' + c.group : i ? 'sp_' + i.group : id; };
+function linkedReceipts(r) {
+  if (_linksVer !== ver || _linksOf !== DB.receipts) {
+    _links = new Map(); _linksVer = ver; _linksOf = DB.receipts;
+    for (const x of DB.receipts) if (x.recordId) { const k = linkKey(x.recordId); if (_links.has(k)) _links.get(k).push(x); else _links.set(k, [x]); }
+  }
+  return _links.size && _links.get(linkKey(r.id)) || [];
 }
+// A record's own pictures, then those of its linked receipts. A receipt's pictures are stored once, on the receipt: rc is
+// its id and m marks the one in its image column. A scan that isn't saved yet has rc 'scan'.
+function recPics(r) {
+  const cp = cardPayInfo(r), main = cp ? DB.records.find(x => x.id === `cp_${cp.group}_x`) : isSplitTail(r) ? splitPartsOf(r)[0] : r;
+  return [...withMain(main?.image, picsKey(r)), ...linkedReceipts(r).flatMap(x => withMain(x.image, PICS_PREFIX + x.id).map(p => ({ ...p, rc: x.id, m: !p.id })))];
+}
+const scanPics = list => list.filter(p => p.rc === 'scan' && p.src).map(p => ({ src: p.src }));
 // The pictures behind a data-ref: "set|<settings key>", "rec|<id>", "rcp|<id>" or "itm|<record id>|<item number>".
 function picsOf(ref) {
   const [kind, id, n] = String(ref).split('|');
@@ -2290,14 +2302,29 @@ function writePics(oldKey, newKey, list, title) {
   if (oldKey && oldKey !== newKey && has(oldKey)) del('Settings', oldKey);
   return k < 0 ? '' : list[k].src;
 }
+// Saves the pictures of a record's form or card payment (P). Changes to a linked receipt's pictures go to that receipt, and a
+// receipt left without pictures is deleted. Returns the picture for the record's image column.
+function writeRecPics(oldKey, newKey, P, title) {
+  new Set(P.was.map(p => p.rc).filter(Boolean)).forEach(id => {
+    const x = DB.receipts.find(y => y.id === id), was = P.was.filter(p => p.rc === id), now = P.list.filter(p => p.rc === id), key = PICS_PREFIX + id;
+    if (!x || (was.length === now.length && was.every((p, i) => p === now[i]))) return;
+    if (!now.length) { dropPics(key); return del('Receipts', id); }
+    // The first picture may have been uploaded while the form was open, so its current link is used.
+    up('Receipts', { ...x, image: writePics(key, key, now.map(p => p.m ? { src: x.image } : p), x.title) });
+  });
+  return writePics(oldKey, newKey, P.list.filter(p => !p.rc), title);
+}
 const dropPics = key => writePics(key, null, []);
 const picCount = n => n > 1 ? `<span class="pcnt">${n}</span>` : '';
 const clipBtn = (ref, n, name, cls = '') => n ? `<button type="button" class="iclip ${cls}" data-act="picview" data-ref="${esc(ref)}" aria-label="View ${n > 1 ? n + ' images' : 'the image'} of ${esc(name)}">${ic('clip', 22)}${picCount(n)}</button>` : '';
 // Small pictures in a full view. from leaves out the first ones when they already show larger above.
 const picStrip = (ref, srcs, from = 0) => srcs.length > from ? `<div class="pstrip${srcs.length === 1 ? ' one' : ''}">${srcs.slice(from).map((s, i) => `<button type="button" data-act="picview" data-ref="${esc(ref)}" data-i="${i + from}" aria-label="View image ${i + from + 1} of ${srcs.length}"><img loading="lazy" src="${esc(thumb(s, srcs.length === 1 ? 1000 : 400))}" alt=""></button>`).join('')}</div>` : '';
 // The picture field of a form: a tile per picture with remove and Replace, and a button that adds more.
-// P is the form's state { list, busy }; it outlives redraws of the form.
-const newPics = (list = []) => ({ list, busy: 0, el: null, o: {} });
+// P is the form's state { list, busy }; it outlives redraws of the form. Options: cap (most pictures), more (text of the add
+// button), rc (mark for new pictures) and on (runs after every change).
+// was is the list as it was opened.
+const newPics = (list = []) => ({ list, was: list.slice(), busy: 0, el: null, o: {} });
+const picHint = P => P.was.some(p => p.rc && p.rc !== 'scan') ? '<small style="display:block;margin-top:6px">Pictures of the linked receipt are also in the Receipts tab. Removing one here removes it there too.</small>' : '';
 function picBox(el, P, o = {}) {
   P.el = el; P.o = { max: 1600, q: 0.8, label: 'Add images', ...o };
   el.onclick = e => {
@@ -2309,25 +2336,26 @@ function picBox(el, P, o = {}) {
   drawPics(P);
 }
 function drawPics(P) {
-  const total = P.list.filter(p => p.src).length, left = PIC_MAX - total - P.busy; let k = 0;
+  const total = P.list.filter(p => p.src).length, cap = P.o.cap || PIC_MAX, left = cap - total - P.busy; let k = 0;
   const tiles = P.list.map((p, i) => p.src ? `<div class="ptile"><button type="button" class="pth" data-pv="${i}" aria-label="View image ${++k} of ${total}"><img src="${esc(thumb(p.src, 400))}" alt=""></button><button type="button" class="pdel" data-px="${i}" aria-label="Remove image ${k}"><span>${ic('close', 18)}</span></button><label class="prep">Replace<input type="file" data-pr="${i}" accept="image\x2f*" aria-label="Replace image ${k}" hidden></label></div>` : '').join('')
     + '<div class="ptile"><span class="pth" role="status">Loading…</span></div>'.repeat(P.busy);
-  const input = '<input type="file" accept="image\x2f*" multiple hidden>', text = total ? 'Add more' : P.o.label;
+  const input = '<input type="file" accept="image\x2f*" multiple hidden>', text = total ? P.o.more || 'Add more' : P.o.label;
   P.el.innerHTML = (tiles ? `<div class="pics">${tiles}</div>` : '') + (left > 0
     ? P.o.link ? `<label class="link iadd">${ic('clip', 18)}${text}${input}</label>` : `<label class="filebtn">${ic('camera', 24)}${text}${input}</label>`
-    : `<small>This holds up to ${PIC_MAX} images.</small>`);
+    : `<small>This holds up to ${cap} images.</small>`);
+  if (P.o.on) P.o.on();
 }
 // Shrinks the picked files one at a time (large camera photos use a lot of memory) and adds them, or replaces one.
 async function addPics(P, files, old) {
   files = [...files];
-  const room = old ? 1 : PIC_MAX - P.list.filter(p => p.src).length - P.busy, extra = files.length - room;
-  if (extra > 0) { files = files.slice(0, Math.max(0, room)); if (!old) toast(`Up to ${PIC_MAX} images fit here. ${extra} ${extra === 1 ? 'was' : 'were'} left out.`); }
+  const cap = P.o.cap || PIC_MAX, room = old ? 1 : cap - P.list.filter(p => p.src).length - P.busy, extra = files.length - room;
+  if (extra > 0) { files = files.slice(0, Math.max(0, room)); if (!old) toast(`Up to ${cap} images fit here. ${extra} ${extra === 1 ? 'was' : 'were'} left out.`); }
   P.busy += files.length; drawPics(P);
   let bad = 0;
   for (const file of files) {
     try {
       const src = await compressImage(file, P.o.max, P.o.q), i = old ? P.list.indexOf(old) : -1;
-      if (i >= 0) P.list[i] = { src }; else P.list.push({ src });
+      if (i >= 0) P.list[i] = { src, ...(old.rc && { rc: old.rc }) }; else P.list.push({ src, ...(P.o.rc && { rc: P.o.rc }) });
     } catch (e) { bad++; }
     P.busy--; drawPics(P);
   }
@@ -2453,7 +2481,7 @@ function recRow(r, terms) {
     if (r._splitAccounts) bg = `conic-gradient(${r._splitAccounts.map((id, i, a) => `${accColor(id)} ${i / a.length * 360}deg ${(i + 1) / a.length * 360}deg`).join(', ')})`;
     cls = r.type === 'income' ? 'inc' : 'exp'; sign = r.type === 'income' ? '+' : '-';
   }
-  const lead = r.image ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(r.image)}" data-act="picview" data-ref="rec|${esc(r.id)}" alt="">${picCount(1 + picIds(picsKey(r)).length)}</div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
+  const pics = recPics(r).filter(p => p.src), lead = pics.length ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(thumb(pics[0].src, 400))}" data-act="picview" data-ref="rec|${esc(r.id)}" alt="View ${pics.length > 1 ? pics.length + ' images' : 'the image'}"><span class="pcnt pclip">${ic('clip', 13)}${pics.length > 1 ? pics.length : ''}</span></div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
   const nIt = itemsOf(r).length, badge = (nIt > 1 ? `<span class="report-badge split-badge">${nIt} items</span>` : '') + (cardPayInfo(r) ? '<span class="report-badge split-badge">Card payment</span>' : '') + (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
     + (excludedFromReport(r) && r.type !== 'transfer' && r.type !== 'adjust' ? '<span class="report-badge">Excluded from report</span>' : '');
   const hits = itemHits(r, terms), more = hits.length - HITS_MAX;
@@ -2605,9 +2633,10 @@ function scannedItems(rc) {
   if (rc.charges > 0) items.push({ ...newItem(), n: 'Service charge or tax', u: r2(rc.charges) });
   return items;
 }
-// The expense made from a receipt: rc is what was read, or null when only the picture is kept.
-function scannedCopy(rc, image) {
-  const copy = { scan: { image, total: rc ? r2(rc.total) : 0, read: !!rc, ok: 0 }, item: '' };
+// The expense made from a receipt: rc is what was read, or null when only the pictures are kept. The pictures are in the
+// record's pics, each marked rc 'scan'.
+function scannedCopy(rc) {
+  const copy = { scan: { total: rc ? r2(rc.total) : 0, read: !!rc, ok: 0 }, item: '' };
   if (rc) {
     const items = scannedItems(rc), store = rc.store, low = store.toLowerCase();
     const past = DB.records.filter(r => r.type === 'expense' && !r.debtId && low && String(r.payee || '').trim().toLowerCase() === low).sort((a, b) => a.date < b.date ? 1 : -1)[0];
@@ -2632,12 +2661,12 @@ function scannedCopy(rc, image) {
 const scanOff = () => F.scan && F.scan.total > 0 && F.type === 'expense' ? r2(formTotal() - F.scan.total) : 0;
 function scanMsg(s = F.scan, total = formTotal(), off = scanOff()) {
   const more = (s.noDate ? ' The date could not be read, so today is filled in.' : '') + (s.unsure ? ' Some of it was hard to read.' : '');
-  if (!s.read) return ['', 'The receipt picture will be saved with this record.'];
+  if (!s.read) return ['', 'Fill in the details from the receipt.'];
   if (!s.total) return ['warn', '<b>The printed total could not be read.</b> Check every amount.' + more];
   if (off) return ['warn', `<b>The total here is ${fmtRaw(total)}, but the receipt says ${fmtRaw(s.total)}</b> (${fmtRaw(Math.abs(off))} ${off > 0 ? 'too much' : 'missing'}). Check the prices.${more}`];
   return ['ok', `<b>Matches the printed total of ${fmtRaw(s.total)}.</b> Check the details, then save.${more}`];
 }
-const scanBox = () => `<div class="scanmsg" id="f-scan"><button type="button" data-act="imgview" data-src="${esc(F.scan.image)}" aria-label="View the receipt"><img src="${esc(F.scan.image)}" alt=""></button><span role="status"></span></div>`;
+const scanBox = () => `<div class="scanmsg" id="f-scan"><span role="status"></span></div>`;
 function updScan() {
   const el = F.scan && g('f-scan'); if (!el) return;
   const [cls, html] = scanMsg(), text = $('span', el);
@@ -2915,11 +2944,11 @@ function chatSheet(saved) {
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   const d = openLayer(`<div class="rec chat"><div class="rec-top"><span style="width:96px"></span><span>Chat</span><div style="display:flex"><button class="hbtn" data-act="chatmin" aria-label="Minimize chat" title="Minimize">${ic('minus', 28)}</button><button class="hbtn" data-act="chatend" aria-label="End chat" title="End chat">${ic('close', 28)}</button></div></div>
     <div class="ch-log" role="log" aria-live="polite"></div>
-    <form class="ch-form"><button type="button" class="ch-cam"${canScan ? '' : ' hidden'} aria-label="Add a receipt picture">${ic('camera', 24)}</button><input type="file" class="ch-shot" accept="image\x2f*" capture="environment" hidden><input type="file" class="ch-file" accept="image\x2f*" hidden><input type="text" class="ch-in" autocomplete="off" maxlength="300" aria-label="Message" placeholder="Yumburger from Jollibee for 75"><button class="btn pri">Send</button></form></div>`, 'full t-transfer');
+    <form class="ch-form"><button type="button" class="ch-cam"${canScan ? '' : ' hidden'} aria-label="Add a receipt picture">${ic('camera', 24)}</button><input type="file" class="ch-shot" accept="image\x2f*" capture="environment" hidden><input type="file" class="ch-file" accept="image\x2f*" multiple hidden><input type="text" class="ch-in" autocomplete="off" maxlength="300" aria-label="Message" placeholder="Yumburger from Jollibee for 75"><button class="btn pri">Send</button></form></div>`, 'full t-transfer');
   const log = $('.ch-log', d), input = $('.ch-in', d);
   const askKey = devicePrefKey('askGemini');
-  // pend is what waits for a choice or a reply when there is no record yet: a receipt picture { image } or a sentence { t, type }.
-  let hist = chHistory(), bought = null, R = null, ask = '', stage = '', run = 0, pend = null;
+  // pend is what waits for a choice or a reply when there is no record yet: a receipt's pictures { pics } or a sentence { t, type }.
+  let hist = chHistory(), bought = null, R = null, ask = '', stage = '', run = 0, pend = null, CP = null;
   const C = CHAT = {
     d, min: false, at: Date.now(), timer: 0, key: devicePrefKey('chat'), form: null,
     busy: () => !!(R || pend || stage === 'wait' || input.value.trim()), waiting: () => stage === 'wait', stop: () => { run++; },
@@ -3031,6 +3060,7 @@ function chatSheet(saved) {
   // A receipt picture: Gemini reads it on the server, and the record card opens with what it found.
   function picture() {
     if (stage === 'wait') return;
+    if (stage === 'pages') { cardOf().scrollIntoView({ block: 'nearest' }); return toast('Add more pages in the box, or tap Read receipt'); }
     dropChips(); pend = null;
     if (R) { if (stage === 'confirm') cardOf().remove(); bot('Let’s finish this record first, or type “cancel”. Then add the picture.'); return next(); }
     stage = '';
@@ -3040,31 +3070,48 @@ function chatSheet(saved) {
     chips(inAndroidWebView ? [['Take or choose a picture', file, 1]] : [['Take a picture', shot, 1], ['Choose a picture', file]], true);
   }
   async function gotPicture(e) {
-    const f = e.target.files[0]; e.target.value = ''; if (!f || stage === 'wait' || R) return;
-    stage = 'wait'; dropChips(); let image = '';
-    try { image = await compressImage(f, 1600, 0.8); } catch (x) { }
-    if (CHAT !== C) return;
-    stage = '';
-    if (!image) { bot('That picture could not be opened. Try another one.'); return picture(); }
-    add('ch-m me ch-pic', `<button type="button" data-act="imgview" data-src="${esc(image)}" aria-label="View the receipt"><img src="${esc(image)}" alt=""></button>`);
-    scan(image);
+    const files = [...e.target.files]; e.target.value = ''; if (!files.length || stage === 'wait' || stage === 'pages' || R) return;
+    if (files.length > PAGE_MAX) toast(`Up to ${PAGE_MAX} pages can be read together. ${files.length - PAGE_MAX} ${files.length - PAGE_MAX === 1 ? 'was' : 'were'} left out.`);
+    stage = 'wait'; dropChips(); const list = [], some = files.slice(0, PAGE_MAX), wait = bot('Opening…'); wait.classList.add('tmp');
+    for (const f of some) { try { list.push({ src: await compressImage(f, 1600, 0.8), rc: 'scan' }); } catch (x) { } if (CHAT !== C) return; }
+    stage = ''; wait.remove();
+    if (!list.length) { bot('That picture could not be opened. Try another one.'); return picture(); }
+    if (list.length < some.length) toast(some.length - list.length === 1 ? 'One picture could not be opened' : `${some.length - list.length} pictures could not be opened`);
+    pages(list);
   }
-  function scanFailed(msg, image) {
-    stage = ''; pend = { image }; C.touch(); if (msg) bot(esc(msg));
-    chips([['Try again', () => scan(image), 1], ['Enter step by step', () => { R = { type: 'expense', scan: scannedCopy(null, image).scan }; next(); }], ['Use another picture', () => { pend = null; picture(); }]]);
+  // The pages of one receipt, before they are read. Nothing is sent until Read receipt is tapped.
+  function pages(list) {
+    stage = 'pages'; pend = { pics: list }; dropChips();
+    const c = add('ch-card', '<b>Receipt pages</b><p class="mut" style="margin:2px 0 10px">Is the receipt longer? Add its other pages in order.</p><div class="picbox"></div><div class="ch-chips"><button type="button" class="btn sm pri" data-c="read">Read receipt</button><button type="button" class="btn sm" data-c="cancel">Cancel</button></div>');
+    const P = newPics(list), read = $('[data-c="read"]', c);
+    picBox($('.picbox', c), P, { cap: PAGE_MAX, rc: 'scan', label: 'Take or choose pictures', more: 'Add another page', on: () => {
+      read.disabled = !list.length || P.busy > 0; read.textContent = 'Read receipt' + (list.length > 1 ? ` (${list.length} pages)` : ''); C.touch();
+    } });
+    c.onclick = e => {
+      const k = e.target.closest('[data-c]')?.dataset.c; if (!k || picsBusy(P)) return;
+      c.remove();
+      if (k === 'cancel') return menu('Cancelled. Nothing was saved.');
+      list.forEach((p, i) => add('ch-m me ch-pic', `<button type="button" data-act="imgview" data-src="${esc(p.src)}" aria-label="View page ${i + 1}"><img src="${esc(p.src)}" alt=""></button>`));
+      scan(list);
+    };
+    log.scrollTop = log.scrollHeight;
   }
-  async function scan(image) {
-    const failed = msg => scanFailed(msg, image);
-    pend = { image };
+  function scanFailed(msg, list) {
+    stage = ''; pend = { pics: list }; C.touch(); if (msg) bot(esc(msg));
+    chips([['Try again', () => scan(list), 1], ['Enter step by step', () => { R = { type: 'expense', scan: scannedCopy(null).scan, pics: list }; next(); }], ['Change pictures', () => pages(list)]]);
+  }
+  async function scan(list) {
+    const failed = msg => scanFailed(msg, list), srcs = picSrcs(list);
+    pend = { pics: list };
     if (isOffline()) return failed('You are offline. Reading a receipt needs an internet connection.');
     const mine = ++run, wait = bot('Reading the receipt… This can take up to a minute.'); wait.classList.add('tmp'); stage = 'wait'; C.touch();
     chips([['Cancel', () => { run++; wait.remove(); stage = ''; menu('Cancelled. Nothing was saved.'); }]]);
     let rc = null, err = '';
-    try { rc = (await api('scanReceipt', { image })).receipt; } catch (x) { err = x instanceof ConnError && x.kind !== 'managedauth' ? 'The receipt reader could not be reached.' : x.message; }
+    try { rc = (await api('scanReceipt', srcs.length > 1 ? { images: srcs } : { image: srcs[0] })).receipt; } catch (x) { err = x instanceof ConnError && x.kind !== 'managedauth' ? 'The receipt reader could not be reached.' : x.message; }
     if (mine !== run || CHAT !== C) return;
     wait.remove(); dropChips();
     if (!rc) return failed(err);
-    R = { type: 'expense', ...scannedCopy(rc, image), asked: true }; next();
+    R = { type: 'expense', ...scannedCopy(rc), pics: list, asked: true }; next();
   }
   const accChips = (key, list, more) => chips([...list.filter(a => a.id !== R[key === 'toAccountId' ? 'accountId' : 'toAccountId']).map(a => [a.name, () => { R[key] = a.id; next(); }]), ...(more ? [['Another account', () => { delete R.opts[key]; next(); }]] : [])]);
   function answer(t) {
@@ -3102,7 +3149,7 @@ function chatSheet(saved) {
     };
   }
   function card() {
-    stage = 'confirm'; R.subCategoryId = subFit(R.categoryId, R.subCategoryId);
+    stage = 'confirm'; CP = R.pics && !R.ed ? CP && CP.list === R.pics ? CP : newPics(R.pics) : null; R.subCategoryId = subFit(R.categoryId, R.subCategoryId);
     const T = R.type, p = R.items || T !== 'expense' ? null : chPriced(R), row = (k, v) => v ? `<div class="subrow" style="padding-left:0"><span class="mut">${k}</span><span style="text-align:right;max-width:65%">${v}</span></div>` : '';
     const cat = catById(R.categoryId), sub = subById(R.subCategoryId), acc = accById(R.accountId), to = accById(R.toAccountId);
     const s = R.scan, off = s && s.total > 0 ? r2(chTotal(R) - s.total) : 0, broken = chBroken(R), note = s && scanMsg(s, chTotal(R), off);
@@ -3110,9 +3157,10 @@ function chatSheet(saved) {
     const c = add('ch-card', `<div class="ch-top"><b>${esc(T === 'transfer' ? 'Transfer' : T === 'income' ? cat.name : R.items ? itemsAutoName(R.items) : p.item)}</b><b class="${T === 'income' ? 'pos' : T === 'expense' ? 'neg' : ''}">${T === 'income' ? '+' : T === 'expense' ? '-' : ''}${fmtRaw(chTotal(R))}</b></div>
       ${R.items ? R.items.map(x => row(esc(x.n) + (x.unsure ? ' <b class="neg">(check)</b>' : ''), `${num(x.q)} × ${fmtRaw(num(x.u))}` + (num(x.d) > 0 ? ' less ' + fmtRaw(r2(itemGross(x) - itemSub(x))) : ''))).join('') + (R.disc && num(R.disc.v) > 0 ? row('Discount', '-' + fmtRaw(itemSums(R.items, R.disc).off)) : '') : p && p.qty > 1 ? row('Quantity', `${p.qty} × ${fmtRaw(p.unit)}`) : ''}
       ${row(T === 'income' ? 'Received from' : 'Payee', esc(R.payee || ''))}${T !== 'expense' ? '' : s && !R.ed ? `<div class="two ch-cats">${fld('Category', `<select data-k="cat">${catOpts('expense', cat.id)}</select>`)}${fld('Sub category', `<select data-k="sub" ${subsOf(cat.id).length ? '' : 'disabled'}>${subPick(cat.id, R.subCategoryId)}</select>`)}</div>` : row('Category', esc(cat.name + (sub ? ' › ' + sub.name : '')))}
-      ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}${note ? `<div class="scanmsg ${note[0]}" style="margin:10px 0 0"><span>${note[1]}${broken ? ' <b>Tap Edit to fix the marked items before saving.</b>' : ''}</span></div>` : ''}
+      ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}${CP ? '<p style="margin:12px 0 8px"><b>Receipt pictures</b></p><div class="picbox"></div>' : ''}${note ? `<div class="scanmsg ${note[0]}" style="margin:10px 0 0"><span>${note[1]}${broken ? ' <b>Tap Edit to fix the marked items before saving.</b>' : ''}</span></div>` : ''}
       ${Object.entries(R.guess || {}).filter(([k]) => R[k]).map(([k, ids]) => `<div class="ch-guess"><p class="mut" style="margin:10px 0 6px;font-size:calc(13px * var(--fz))">I used ${esc(accById(R[k]).name)} because of your last record like this. Change it to:</p><div class="ch-chips">${ids.map(id => `<button type="button" class="btn sm" data-key="${k}" data-acc="${esc(id)}">${esc(accById(id).name)}</button>`).join('')}</div></div>`).join('')}
       ${R.ed ? '' : `<div class="rulebox" style="margin:10px 0 0">${ruleText(chatRules(R), R.noRules)}</div>`}${R.ed ? '<div class="scanmsg warn" style="margin:10px 0 0"><span><b>You have unsaved edits.</b> Tap Continue editing to finish them.</span></div>' : ''}<div class="ch-chips">${R.ed ? '<button type="button" class="btn sm pri" data-c="edit">Continue editing</button><button type="button" class="btn sm" data-c="undo">Discard edits</button>' : `${broken ? '' : `<button type="button" class="btn sm pri" data-c="save">${off ? 'Save anyway' : 'Save'}</button>`}<button type="button" class="btn sm" data-c="edit">Edit</button>`}<button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
+    if (CP) picBox($('.picbox', c), CP, { label: 'Take or choose pictures', on: () => C.touch() });
     // A scanned receipt's category and sub category can be changed on the card. The main category can't be emptied.
     c.onchange = e => {
       const el = e.target.closest('[data-k]'); if (!el || !R) return;
@@ -3129,7 +3177,7 @@ function chatSheet(saved) {
         // Skipping also takes back a category that came only from the rule, so it is asked for.
         if (R.noRules && R.ruleCat && R.ruleCat === R.categoryId) { R.categoryId = R.subCategoryId = ''; c.remove(); popBot(); return next(); }
         return redraw(); }
-      const k = e.target.closest('[data-c]')?.dataset.c; if (!k || !R) return;
+      const k = e.target.closest('[data-c]')?.dataset.c; if (!k || !R || (CP && k !== 'cancel' && picsBusy(CP))) return;
       if (k === 'edit') return edit();
       if (k === 'undo') { R.ed = null; return redraw(); }
       c.querySelectorAll('.ch-chips, .ch-guess, .rulebox').forEach(x => x.remove());
@@ -3196,14 +3244,18 @@ function chatSheet(saved) {
     const t = input.value.trim(); if (!t || stage === 'wait') return;
     input.value = ''; dropChips(); me(t);
     if (/^(cancel|stop|start over)$/i.test(t)) { log.querySelectorAll('.ch-card').forEach(c => { if ($('.ch-chips', c)) c.remove(); }); return menu('Cancelled. Nothing was saved.'); }
-    if (stage === 'ask') answer(t); else if (stage === 'prev') choose(t); else if (stage === 'confirm') correct(t); else say(t);
+    if (stage === 'ask') answer(t); else if (stage === 'prev') choose(t); else if (stage === 'confirm') correct(t); else if (stage === 'pages') { bot('Tap Read receipt in the box above, or Cancel.'); log.append(cardOf()); log.scrollTop = log.scrollHeight; } else say(t);
   };
   $('.ch-cam', d).onclick = picture; $('.ch-shot', d).onchange = $('.ch-file', d).onchange = gotPicture;
   if (saved) {
     // The app was closed with this chat. Ask the open question again, but send nothing to Gemini without a new tap.
     ({ R, pend, stage } = saved); const was = stage; input.value = saved.text || '';
     saved.log.forEach(([cls, html]) => add(cls, html));
-    if (pend && pend.image) scanFailed(was === 'wait' ? 'The app was closed before the receipt was read.' : '', pend.image);
+    // Chats kept by an older version have one picture, in image.
+    const old = x => x && x.image ? [{ src: x.image, rc: 'scan' }] : [];
+    if (pend && pend.image) pend = { pics: old(pend) };
+    if (R && R.scan && !R.pics) { R.pics = old(R.scan); if (R.ed) R.ed.pics = [...old(R.scan), ...(R.ed.pics || [])]; }
+    if (pend && pend.pics) { if (was === 'pages') pages(pend.pics); else scanFailed(was === 'wait' ? 'The app was closed before the receipt was read.' : '', pend.pics); }
     else if (pend) { if (was === 'unsure') popBot(); if (pend.pay) say(pend.t); else if (canChat) offer(pend.t, pend.type); else { bot('Your last sentence wasn’t finished, so let’s go step by step.'); start(pend.type); } }
     else if (R) { popBot(); stale(); next(); }
     else menu();
@@ -3240,7 +3292,7 @@ function chatCopy(R) {
   const base = { noRules: !!R.noRules, date: R.date, accountId: R.accountId, payee: R.payee || '', note: R.note || '', categoryId: R.categoryId || '', subCategoryId: R.subCategoryId || '' };
   if (R.type === 'transfer') return { ...base, toAccountId: R.toAccountId, amount: chTotal(R) };
   if (R.type === 'income') return { ...base, amount: chTotal(R) };
-  if (R.scan) base.scan = R.scan;
+  if (R.scan) { base.scan = R.scan; base.pics = (R.pics || []).slice(); }
   if (R.items) return { ...base, items: R.items, disc: R.disc };
   const p = chPriced(R);
   return { ...base, item: p.item, qty: p.qty, unit: p.unit };
@@ -3251,16 +3303,21 @@ function saveChat(R) {
   const rec = { id: uid(), date: R.date, type: T, accountId: R.accountId, toAccountId: T === 'transfer' ? R.toAccountId : '', qty: p ? p.qty : 1, item: T === 'transfer' ? 'Transfer' : T === 'income' ? catName({ categoryId: R.categoryId }) : R.items ? itemsAutoName(its) : p.item,
     categoryId: k.categoryId || '', subCategoryId: k.subCategoryId || '', unitAmount: p ? p.unit : amount, amount, payee: T === 'transfer' ? '' : R.payee || '', note: R.note || '', image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   if (T === 'transfer' && canSetReportExclusion()) rec.excludeFromReport = true;
+  if (R.pics) rec.image = writePics(null, picsKey(rec), R.pics.filter(p => !p.rc), rec.item);
   if (R.items) writeItems(null, itemsKey(rec), its.map(x => ({ ...x, a: itemSub(x) })), R.disc || null);
   up('Records', rec); if (R.noRules) keepNew(rec, chatRules(R));
-  if (R.scan) addScan(rec.id, rec, R.scan.image);
+  if (R.scan) addScan(rec.id, rec, R.pics);
   return rec;
 }
-// The scanned picture is kept as a receipt linked to the saved record.
+// The scanned pictures are kept as one receipt linked to the saved record (recPics shows them on the record too).
 function saveScan(recordId, rec) {
-  if (F.scan && !F.edit) addScan(recordId, rec, F.scan.image);
+  if (F.scan && !F.edit) addScan(recordId, rec, F.P.list);
 }
-const addScan = (recordId, rec, image) => up('Receipts', { id: uid(), title: rec.payee || rec.item, date: rec.date, amount: rec.amount, note: '', image, recordId, createdAt: new Date().toISOString() });
+function addScan(recordId, rec, list) {
+  const pages = scanPics(list || []); if (!pages.length) return;
+  const id = uid(), title = rec.payee || rec.item;
+  up('Receipts', { id, title, date: rec.date, amount: rec.amount, note: '', image: writePics(null, PICS_PREFIX + id, pages, title), recordId, createdAt: new Date().toISOString() });
+}
 ACT.addincome = () => openRecord({ type: 'income', accountId: UI.selAcc || undefined });
 ACT.addexpense = () => openRecord({ type: 'expense', accountId: UI.selAcc || undefined });
 ACT.addacc = () => accountSheet();
@@ -5252,7 +5309,7 @@ function cardPaySheet(cardId, group, copy) {
   const d = sheet(group ? 'Edit card payment' : 'Pay ' + esc(card.name), body, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="cp-ok">${group ? 'Save changes' : 'Pay'}</button>`);
   const full = $('#cp-full', d); if (full) full.onclick = () => { $('#cp-amt', d).value = owed; };
   // Receipt pictures: the first is kept on the payment's expense record (cp_<group>_x). A duplicated payment starts without any.
-  const P = newPics(ox ? recPics(ox) : []); picBox($('.picbox', d), P, { label: 'Take or choose pictures' });
+  const P = newPics(ox ? recPics(ox) : []); picBox($('.picbox', d), P, { label: 'Take or choose pictures' }); $('.picbox', d).insertAdjacentHTML('afterend', picHint(P));
   $('#cp-ok', d).onclick = () => {
     if (picsBusy(P)) return;
     const amt = r2(num($('#cp-amt', d).value)), from = accById($('#cp-from', d).value);
@@ -5261,7 +5318,7 @@ function cardPaySheet(cardId, group, copy) {
     if (!from) return toast('Select the account to pay from');
     const [catId, subId] = $('#cp-cat', d).value.split('|'), g = group || uid(), now = new Date().toISOString();
     const base = { date: $('#cp-date', d).value || today(), toAccountId: '', qty: 1, unitAmount: amt, amount: amt, note: $('#cp-note', d).value.trim(), plannedId: '', debtId: '', expiryDate: '', expiryStatus: '', remindOn: '' };
-    const receipt = writePics(null, PICS_PREFIX + 'cp_' + g, P.list, `Payment to ${card.name}`);
+    const receipt = writeRecPics(null, PICS_PREFIX + 'cp_' + g, P, `Payment to ${card.name}`);
     up('Records', { ...(ox || {}), ...base, id: `cp_${g}_x`, type: 'expense', accountId: from.id, item: `Payment to ${card.name}`, categoryId: catId, subCategoryId: subId || '', payee: card.name, image: receipt, createdAt: ox?.createdAt || now });
     up('Records', { ...(oc || {}), ...base, id: `cp_${g}_c`, type: 'income', accountId: card.id, item: `Payment from ${from.name}`, categoryId: incCat, subCategoryId: '', payee: from.name, image: '', createdAt: oc?.createdAt || now });
     d.saved = true; closeLayer(d); toast(group ? 'Card payment updated' : `Paid ${fmt(amt)} to ${card.name}`); render();
@@ -5305,7 +5362,8 @@ function renderForm() {
   const pickAcc = F.scan && !F.accountId ? '<option value="" selected hidden>Choose account</option>' : '';
   if (t === 'expense') {
     const canSplit = !F.debtId && activeAccounts().length > 1;
-    h = (F.scan ? scanBox() : '') + (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${pickAcc}${accOpts(F.accountId)}</select>`, 1))
+    const picFld = `<div class="fld"><span>${F.scan ? 'Receipt pictures' : 'Images (optional)'}</span><div id="f-pics"></div>${picHint(F.P)}</div>`;
+    h = (F.scan ? scanBox() + picFld : '') + (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${pickAcc}${accOpts(F.accountId)}</select>`, 1))
       + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? esc(itemsAutoName(F.items)) : 'What did you buy?'}" autocomplete="off"><div class="sug"></div></div></div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub" ${F.categoryId ? '' : 'disabled'}>${subPick(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + (F.items ? itemsField() + RULE_HINT : RULE_HINT + `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
@@ -5313,7 +5371,7 @@ function renderForm() {
       + `<div class="fld"><span>Payee <i>*</i></span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" placeholder="Store, person or company" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`)
       + `<div class="fld"><span>Expiry date (optional)</span><div class="row"><input type="date" id="f-exp" value="${esc(F.expiryDate || '')}"><button type="button" class="btn sm" style="flex:none" data-act="expclear">Clear</button></div><small style="display:block;margin-top:5px">You will get a reminder on the Home screen 30 days before.</small></div>`
-      + `<div class="fld"><span>Images (optional)</span><div id="f-pics"></div></div>`
+      + (F.scan ? '' : picFld)
       + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   } else if (t === 'income') {
     h = fld('Deposit to account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
@@ -5584,8 +5642,8 @@ ACT.rsave = () => {
     moveReceipt(F.id, rec.id);
   }
   writeItems(F.edit ? itemsKey({ id: F.id }) : null, itemsKey(rec), its || (t === 'expense' ? [{ q: F.qty, u: F.unit }] : null), formDisc(), formTax());
-  rec.image = writePics(F.edit ? picsKey({ id: F.id }) : null, picsKey(rec), F.P.list, rec.item);
-  up('Records', rec); keepSaved(rec); if (t === 'expense') saveScan(rec.id, rec);
+  rec.image = writeRecPics(F.edit ? picsKey({ id: F.id }) : null, picsKey(rec), F.P, rec.item);
+  up('Records', rec); keepSaved(rec); saveScan(rec.id, rec);
   FL.saved = true; closeLayer(FL); toast((F.edit ? 'Record updated' : 'Saved') + said); render();
 };
 // Saves a split payment as one record per account. The amounts must add up to the exact total.
@@ -5602,7 +5660,7 @@ function saveSplit(rec, its, said = '') {
   const info = F.edit ? splitInfo({ id: F.id }) : null, group = info ? info.group : uid();
   const before = !F.edit ? [] : info ? splitParts(info.group) : DB.records.filter(r => r.id === F.id);
   const ids = parts.map((_, i) => splitId(group, i));
-  rec.image = writePics(F.edit ? picsKey({ id: F.id }) : null, PICS_PREFIX + 'sp_' + group, F.P.list, rec.item);
+  rec.image = writeRecPics(F.edit ? picsKey({ id: F.id }) : null, PICS_PREFIX + 'sp_' + group, F.P, rec.item);
   parts.forEach((x, i) => up('Records', { ...rec, id: ids[i], accountId: x.accountId, amount: x.amount,
     ...(i ? { image: '', expiryDate: '', expiryStatus: '', remindOn: '' } : {}) }));
   before.filter(r => !ids.includes(r.id)).forEach(r => del('Records', r.id));
@@ -5671,9 +5729,9 @@ function recDetail(id, hit = -1) {
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
   add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', nl2br(r.note));
   // A card payment's receipt is on its expense record; both sides show it.
-  const pics = picSrcs(recPics(r)), pic = pics[0];
-  const body = `${pic ? `<img src="${esc(pic)}" data-act="picview" data-ref="rec|${esc(r.id)}" style="width:100%;max-height:300px;object-fit:${cp ? 'contain;background:#000' : 'cover'};border-radius:14px;margin-bottom:12px" alt="${cp ? 'Receipt' : ''}">` : ''}${picStrip('rec|' + r.id, pics, 1)}
-   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b><br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${itemsBlock(r, its, hit)}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
+  const all = recPics(r).filter(p => p.src), pics = picSrcs(all), pic = pics[0], whole = cp || all[0]?.rc;
+  const body = `${pic ? `<img src="${esc(pic)}" data-act="picview" data-ref="rec|${esc(r.id)}" style="width:100%;max-height:300px;object-fit:${whole ? 'contain;background:#000' : 'cover'};border-radius:14px;margin-bottom:12px" alt="${whole ? 'Receipt' : ''}">` : ''}${picStrip('rec|' + r.id, pics, 1)}
+   <div style="text-align:center;margin:4px 0 8px"><b style="font-size:calc(20px*var(--fz,1));font-weight:500">${esc(r.type === 'transfer' ? 'Transfer' : r.type === 'adjust' ? 'Balance adjustment' : r.item)}</b>${clipBtn('rec|' + r.id, pics.length, r.item || catName(r), 'rclip')}<br><b style="font-size:calc(30px*var(--fz,1));color:${tcol === 'inherit' ? 'var(--txt)' : tcol}">${fmt(shownAmount)}</b>${split ? `<br><span class="report-badge split-badge">Split across ${parts.length} accounts</span>` : ''}${cp ? '<br><span class="report-badge split-badge">Card payment</span>' : ''}</div>${rows.join('')}${itemsBlock(r, its, hit)}${r.type === 'adjust' ? reportExclusionField(r) : ''}`;
   const rc = DB.receipts.find(x => x.recordId === r.id);
   const d = sheet('Record', body, `<button class="btn danger" id="rd-del" style="flex:none" title="Delete">${ic('del', 18)}</button>${r.type === 'adjust' ? `<button class="btn pri" data-act="lclose">Close</button>` : `<button class="btn" id="rd-rc">${ic('receipt', 18)}${rc ? 'View receipt' : 'Add receipt'}</button><button class="btn" id="rd-dup">${ic('copy', 18)}Duplicate</button><button class="btn pri" id="rd-edit">${ic('edit', 18)}Edit</button>`}`);
   const on = $('.itl.on', d), box = on && on.closest('.sh-b'); if (on) box.scrollTop += on.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3;

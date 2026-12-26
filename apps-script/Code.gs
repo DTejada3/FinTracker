@@ -139,7 +139,7 @@ function handle_(req) {
         authUser = session.user;
         who = session.user.sheetId;
       }
-      return finish(req.action === 'chatRead' ? readChat_(props, who, req.text) : scanReceipt_(props, who, req.image));
+      return finish(req.action === 'chatRead' ? readChat_(props, who, req.text) : scanReceipt_(props, who, Array.isArray(req.images) ? req.images : [req.image]));
     } catch (err) {
       return finish({ ok: false, error: String(err && err.message || err) });
     }
@@ -2174,6 +2174,8 @@ function reminderAlertsDue_(r, tz, now) {
 const RECEIPT_MODEL = 'gemini-helium';
 const RECEIPT_API = 'https://generativelanguage.googleapis.com/v1beta/';
 const RECEIPT_DAILY_CAP = 20; // scans per person per day, because everyone shares one key
+const RECEIPT_PAGES = 5; // pictures of one receipt in one scan (PAGE_MAX in the app)
+const RECEIPT_MORE = ' The pictures are parts of one receipt, in order. Read them as a single receipt. When the pictures overlap, list an item shown in both only once.';
 const RECEIPT_PROMPT = 'Read this store receipt. Copy only what is printed and never invent an item or a price. '
   + 'List every item bought, in order. quantity is 1 when none is printed, and can be a weight. line_total is the amount printed for that line before any discount on it. '
   + 'item_discount is a discount that belongs to that one item, else 0. order_discount is the sum of discounts on the whole receipt, such as senior, member or coupon discounts, else 0. Write discounts as positive numbers. '
@@ -2195,17 +2197,20 @@ const RECEIPT_SCHEMA = {
   required: ['is_receipt', 'store', 'date', 'items', 'order_discount', 'extra_charges', 'total']
 };
 
-function scanReceipt_(props, who, image) {
+// images are the pages of one receipt, in order. They are read together and count as one scan.
+function scanReceipt_(props, who, images) {
   if (!props.getProperty('GEMINI_API_KEY')) return { ok: false, error: 'Receipt scanning is not set up yet.' };
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(image || ''));
-  if (!m || m[2].length > 6000000) return { ok: false, error: 'That picture could not be used. Try another one.' };
+  if (images.length > RECEIPT_PAGES) return { ok: false, error: 'Up to ' + RECEIPT_PAGES + ' pages can be read together.' };
+  const pages = images.map(x => /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(x || '')));
+  if (!pages.length || pages.some(m => !m || m[2].length > 6000000)) return { ok: false, error: pages.length > 1 ? 'One of the pictures could not be used. Try another one.' : 'That picture could not be used. Try another one.' };
+  if (pages.reduce((t, m) => t + m[2].length, 0) > 15000000) return { ok: false, error: 'The pictures are too large together. Use fewer pages.' };
   const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   if (geminiCount_(props, 'RECEIPT_SCAN_COUNT', day).n[who] >= RECEIPT_DAILY_CAP) return { ok: false, error: 'You have used today\'s ' + RECEIPT_DAILY_CAP + ' scans. Try again tomorrow, or enter this one by hand.' };
-  const read = askGemini_(props, 'RECEIPT_SCAN_COUNT', who, day, 'The receipt reader', [{ type: 'text', text: RECEIPT_PROMPT }, { type: 'image', mime_type: m[1], data: m[2], resolution: 'high' }], RECEIPT_SCHEMA);
+  const read = askGemini_(props, 'RECEIPT_SCAN_COUNT', who, day, 'The receipt reader', [{ type: 'text', text: RECEIPT_PROMPT + (pages.length > 1 ? RECEIPT_MORE : '') }].concat(pages.map(m => ({ type: 'image', mime_type: m[1], data: m[2], resolution: 'high' }))), RECEIPT_SCHEMA);
   if (read.error) return { ok: false, error: read.error };
   if (!read.data) return { ok: false, error: 'The receipt could not be read. Try a clearer picture.' };
   const receipt = cleanReceipt_(read.data);
-  if (read.data.is_receipt === false || (!receipt.items.length && !receipt.total)) return { ok: false, error: 'No receipt was found in that picture. Try a clearer one.' };
+  if (read.data.is_receipt === false || (!receipt.items.length && !receipt.total)) return { ok: false, error: pages.length > 1 ? 'No receipt was found in those pictures. Try clearer ones.' : 'No receipt was found in that picture. Try a clearer one.' };
   return { ok: true, receipt };
 }
 
@@ -2263,7 +2268,7 @@ function cleanReceipt_(read) {
   const amount = v => { const n = Math.abs(Number(v)); return isFinite(n) && n < 1e9 ? n : 0; };
   return {
     store: text(read.store, 80), date: /^\d{4}-\d{2}-\d{2}$/.test(read.date) ? read.date : '',
-    items: (Array.isArray(read.items) ? read.items : []).slice(0, 80).map(x => ({
+    items: (Array.isArray(read.items) ? read.items : []).slice(0, 150).map(x => ({
       name: text(x && x.name, 80), quantity: amount(x && x.quantity) || 1, unitPrice: amount(x && x.unit_price), lineTotal: amount(x && x.line_total),
       discount: amount(x && x.item_discount), unsure: !!(x && x.unsure)
     })).filter(x => x.name || x.unitPrice || x.lineTotal),
