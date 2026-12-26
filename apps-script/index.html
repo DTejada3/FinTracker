@@ -558,7 +558,7 @@ b,strong{font-weight:700}
 .ch-m{align-self:flex-start;max-width:88%;padding:10px 13px;border-radius:16px 16px 16px 5px;background:#EEF2F8;font-size:calc(15.5px*var(--fz,1));line-height:1.45;overflow-wrap:anywhere}
 .ch-m.me{align-self:flex-end;border-radius:16px 16px 5px 16px;background:var(--blue2);color:#fff}.ch-m small{display:block;margin-top:4px;color:var(--mut)}
 .ch-chips{display:flex;flex-wrap:wrap;gap:8px}.ch-chips .btn{min-height:44px;white-space:normal;text-align:left;padding:8px 15px;font-size:calc(15px*var(--fz,1))}
-.ch-card{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:var(--card2);font-size:calc(15px*var(--fz,1));overflow-wrap:anywhere}.ch-card .ch-chips{margin-top:12px}
+.ch-card{border:1px solid var(--line);border-radius:16px;padding:12px 14px;background:var(--card2);font-size:calc(15px*var(--fz,1));overflow-wrap:anywhere}.ch-card .ch-chips{margin-top:12px}.ch-cats{margin:8px 0 4px}.ch-cats .fld{margin:0}.ch-cats{gap:8px}.ch-cats select{font-size:calc(15px*var(--fz,1));padding:9px 26px 9px 10px;min-height:44px;background-position:right 4px center}select:disabled{opacity:.6}
 .ch-top{display:flex;justify-content:space-between;gap:12px;font-size:calc(17px*var(--fz,1));margin-bottom:4px}.ch-top b:last-child{white-space:nowrap}
 .ch-form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}.ch-form input{flex:1;min-width:0;min-height:48px;border-radius:24px;padding:0 17px}.ch-form .btn{flex:none}
 html[data-theme="dark"] .ch-log,html[data-theme="dark"] .ch-form{background:#1E293B}html[data-theme="dark"] .ch-m:not(.me){background:#334155}
@@ -2591,7 +2591,7 @@ function scannedCopy(rc, image) {
     const items = scannedItems(rc), store = rc.store, low = store.toLowerCase();
     const past = DB.records.filter(r => r.type === 'expense' && !r.debtId && low && String(r.payee || '').trim().toLowerCase() === low).sort((a, b) => a.date < b.date ? 1 : -1)[0];
     copy.payee = past ? past.payee : store;
-    if (past && catById(past.categoryId)) { copy.categoryId = past.categoryId; copy.subCategoryId = subById(past.subCategoryId) ? past.subCategoryId : ''; }
+    if (past && (catById(past.categoryId) || {}).type === 'expense') { copy.categoryId = past.categoryId; copy.subCategoryId = subFit(past.categoryId, past.subCategoryId); }
     const day = new Date(rc.date + 'T00:00:00'), dated = rc.date && !isNaN(day) && day.getDate() === +rc.date.slice(8) && rc.date <= today();
     if (dated) copy.date = rc.date; else copy.scan.noDate = true;
     if (items.length > 1) { copy.items = items; copy.disc = { v: rc.discount > 0 ? r2(rc.discount) : '', t: 'f' }; }
@@ -3081,17 +3081,26 @@ function chatSheet(saved) {
     };
   }
   function card() {
-    stage = 'confirm';
+    stage = 'confirm'; R.subCategoryId = subFit(R.categoryId, R.subCategoryId);
     const T = R.type, p = R.items || T !== 'expense' ? null : chPriced(R), row = (k, v) => v ? `<div class="subrow" style="padding-left:0"><span class="mut">${k}</span><span style="text-align:right;max-width:65%">${v}</span></div>` : '';
     const cat = catById(R.categoryId), sub = subById(R.subCategoryId), acc = accById(R.accountId), to = accById(R.toAccountId);
     const s = R.scan, off = s && s.total > 0 ? r2(chTotal(R) - s.total) : 0, broken = chBroken(R), note = s && scanMsg(s, chTotal(R), off);
     bot('Here is your record. Is it right?' + (R.warn ? `<br><b>${esc(R.warn)}</b>` : ''));
     const c = add('ch-card', `<div class="ch-top"><b>${esc(T === 'transfer' ? 'Transfer' : T === 'income' ? cat.name : R.items ? itemsAutoName(R.items) : p.item)}</b><b class="${T === 'income' ? 'pos' : T === 'expense' ? 'neg' : ''}">${T === 'income' ? '+' : T === 'expense' ? '-' : ''}${fmtRaw(chTotal(R))}</b></div>
       ${R.items ? R.items.map(x => row(esc(x.n) + (x.unsure ? ' <b class="neg">(check)</b>' : ''), `${num(x.q)} × ${fmtRaw(num(x.u))}` + (num(x.d) > 0 ? ' less ' + fmtRaw(r2(itemGross(x) - itemSub(x))) : ''))).join('') + (R.disc && num(R.disc.v) > 0 ? row('Discount', '-' + fmtRaw(itemSums(R.items, R.disc).off)) : '') : p && p.qty > 1 ? row('Quantity', `${p.qty} × ${fmtRaw(p.unit)}`) : ''}
-      ${row(T === 'income' ? 'Received from' : 'Payee', esc(R.payee || ''))}${T === 'expense' ? row('Category', esc(cat.name + (sub ? ' › ' + sub.name : ''))) : ''}
+      ${row(T === 'income' ? 'Received from' : 'Payee', esc(R.payee || ''))}${T !== 'expense' ? '' : s && !R.ed ? `<div class="two ch-cats">${fld('Category', `<select data-k="cat">${catOpts('expense', cat.id)}</select>`)}${fld('Sub category', `<select data-k="sub" ${subsOf(cat.id).length ? '' : 'disabled'}>${subPick(cat.id, R.subCategoryId)}</select>`)}</div>` : row('Category', esc(cat.name + (sub ? ' › ' + sub.name : '')))}
       ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}${note ? `<div class="scanmsg ${note[0]}" style="margin:10px 0 0"><span>${note[1]}${broken ? ' <b>Tap Edit to fix the marked items before saving.</b>' : ''}</span></div>` : ''}
       ${Object.entries(R.guess || {}).filter(([k]) => R[k]).map(([k, ids]) => `<div class="ch-guess"><p class="mut" style="margin:10px 0 6px;font-size:calc(13px * var(--fz))">I used ${esc(accById(R[k]).name)} because of your last record like this. Change it to:</p><div class="ch-chips">${ids.map(id => `<button type="button" class="btn sm" data-key="${k}" data-acc="${esc(id)}">${esc(accById(id).name)}</button>`).join('')}</div></div>`).join('')}
       ${R.ed ? '' : `<div class="rulebox" style="margin:10px 0 0">${ruleText(chatRules(R), R.noRules)}</div>`}${R.ed ? '<div class="scanmsg warn" style="margin:10px 0 0"><span><b>You have unsaved edits.</b> Tap Continue editing to finish them.</span></div>' : ''}<div class="ch-chips">${R.ed ? '<button type="button" class="btn sm pri" data-c="edit">Continue editing</button><button type="button" class="btn sm" data-c="undo">Discard edits</button>' : `${broken ? '' : `<button type="button" class="btn sm pri" data-c="save">${off ? 'Save anyway' : 'Save'}</button>`}<button type="button" class="btn sm" data-c="edit">Edit</button>`}<button type="button" class="btn sm" data-c="cancel">Cancel</button></div>`);
+    // A scanned receipt's category and sub category can be changed on the card. The main category can't be emptied.
+    c.onchange = e => {
+      const el = e.target.closest('[data-k]'); if (!el || !R) return;
+      const ss = $('[data-k="sub"]', c);
+      if (el.dataset.k === 'sub') R.subCategoryId = el.value;
+      else if (!el.value) el.value = R.categoryId;
+      else { R.categoryId = el.value; R.subCategoryId = ''; delete R.ruleCat; ss.innerHTML = subPick(R.categoryId, ''); ss.disabled = !subsOf(R.categoryId).length; }
+      const box = $('.rulebox', c); if (box) box.innerHTML = ruleText(chatRules(R), R.noRules);
+    };
     c.onclick = e => {
       const other = e.target.closest('[data-acc]');
       if (other && R) { me(other.textContent); c.remove(); R[other.dataset.key] = other.dataset.acc; delete R.guess[other.dataset.key]; return next(); }
@@ -4791,6 +4800,17 @@ const accOpts = (sel, exclude) => DB.accounts.filter(a => a.id !== exclude && (!
 const catOpts = (type, sel, allowNew) => `<option value="">Select category</option>` + userCats(type).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + (allowNew ? `<option value="__new">＋ New category…</option>` : '');
 const subsOf = catId => DB.subcategories.filter(s => s.categoryId === catId).sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
 const subOpts = (catId, sel, allowNew) => `<option value="">None</option>` + subsOf(catId).map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('') + (allowNew && catId ? `<option value="__new">＋ New sub category…</option>` : '');
+// A sub category that belongs to the category: the same id, or one with the same name under it. '' when there is none.
+const subFit = (catId, subId) => {
+  const x = subId && subById(subId); if (!x || !catId) return '';
+  if (x.categoryId === catId) return x.id;
+  const same = subsOf(catId).find(y => chNorm(y.name) === chNorm(x.name)); return same ? same.id : '';
+};
+// Sub category choices of the record form and the receipt card. The first line says what to do, or why there is nothing to pick.
+const subPick = (catId, sel, allowNew) => subOpts(catId, sel, allowNew).replace('>None<', '>' + (!catId ? 'Select a category first' : subsOf(catId).length ? 'Select sub category' : 'No sub categories') + '<');
+// An item without its own category follows the record's, so it offers that category's sub categories.
+const itemSubCat = x => x.c || F.categoryId || '';
+const itemSubs = x => { const c = itemSubCat(x); return x.c ? subPick(c, x.s) : !c || !subsOf(c).length ? `<option value="">${c ? 'No sub categories' : 'Same as record'}</option>` : subOpts(c, '').replace('>None<', '>Same as record<'); };
 // A note field: a multi-line box that grows with its text (field-sizing where supported, script elsewhere).
 const noteArea = (attrs, value, placeholder) => `<textarea class="note-ta" rows="2" ${attrs} placeholder="${esc(placeholder)}" autocomplete="off">${esc(value || '')}</textarea>`;
 // Web addresses in text a person typed become links. Only http(s) and www. addresses count, so
@@ -5021,7 +5041,7 @@ function openRecord(o = {}) {
   if (ex && ex.type === 'adjust') return accountSheet(ex.accountId);
   if (!activeAccounts().length) { toast('Add an account first'); return accountSheet(); }
   F = ex ? { ...ex, unit: ex.unitAmount || '', qty: ex.qty || 1, edit: true, expiryDate: ex.expiryDate || '', origExpiry: ex.expiryDate || '' } : { type: o.type || 'expense', accountId: o.accountId || defaultAccount(), toAccountId: '', qty: 1, item: '', categoryId: '', subCategoryId: '', unit: '', amount: '', payee: '', date: today(), note: '', image: '', expiryDate: '', origExpiry: '' };
-  if (!ex && o.copy) Object.assign(F, o.copy);
+  if (!ex && o.copy) { Object.assign(F, o.copy); F.subCategoryId = subFit(F.categoryId, F.subCategoryId); }
   F.P = newPics(ex ? recPics(ex) : (F.pics || []).slice());
   { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; F.disc = { ...((ex ? discOf(ex) : F.disc) || { v: '', t: 'f' }) }; F.tax = { ...((ex ? taxOf(ex) : F.tax) || { v: '', t: 'f' }) }; }
   // A name made from the items ("Milk + 2 more") stays automatic, so it follows later item changes.
@@ -5052,7 +5072,7 @@ function renderForm() {
     const canSplit = !F.debtId && activeAccounts().length > 1;
     h = (F.scan ? scanBox() : '') + (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${pickAcc}${accOpts(F.accountId)}</select>`, 1))
       + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? esc(itemsAutoName(F.items)) : 'What did you buy?'}" autocomplete="off"><div class="sug"></div></div></div>`
-      + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
+      + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub" ${F.categoryId ? '' : 'disabled'}>${subPick(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + (F.items ? itemsField() + RULE_HINT : RULE_HINT + `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
       + (F.items || !taxable() ? '' : discField()) + (taxable() ? taxField() : '') + fld(taxable() ? 'Total amount (after discount and tax)' : F.items ? 'Total amount (after discounts)' : 'Total amount (auto)', `<input type="text" id="f-total" readonly>`) + itemAddBtn()
       + `<div class="fld"><span>Payee <i>*</i></span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" placeholder="Store, person or company" autocomplete="off"><div class="sug"></div></div></div>`
@@ -5062,7 +5082,7 @@ function renderForm() {
       + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   } else if (t === 'income') {
     h = fld('Deposit to account', `<select id="f-acc">${noAccOpt}${accOpts(F.accountId)}</select>`, 1)
-      + `<div class="two">${fld('Source name', `<select id="f-cat">${catOpts('income', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub">${subOpts(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
+      + `<div class="two">${fld('Source name', `<select id="f-cat">${catOpts('income', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub" ${F.categoryId ? '' : 'disabled'}>${subPick(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + (F.items ? itemsField() + RULE_HINT + fld('Amount (after discounts)', `<input type="text" id="f-total" readonly>`) : fld('Amount', `<input type="number" id="f-amount" data-sug="incamt" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.amount)}">`, 1)) + itemAddBtn()
       + `<div class="fld"><span>Received from (optional)</span><div class="sugwrap"><input type="text" id="f-payee" value="${esc(F.payee)}" autocomplete="off"><div class="sug"></div></div></div>`
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
@@ -5098,8 +5118,8 @@ function itemsField() {
   const t = F.type === 'income' ? 'income' : 'expense';
   const rows = F.items.map((x, i) => {
     const cats = '<option value="">Same as record</option>' + userCats(t).map(c => `<option value="${esc(c.id)}" ${c.id === x.c ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
-    const subs = x.c ? subOpts(x.c, x.s) : '<option value="">Same as record</option>';
-    return `<div class="irow${x.unsure ? ' unsure' : ''}">${x.unsure ? '<div class="ichk">Hard to read on the receipt. Please check this item.</div>' : ''}<div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : ''}<div class="iopts">${x.d || x.dOn ? '' : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}<div data-ipics="${i}"></div></div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${x.c && subsOf(x.c).length ? '' : 'disabled'}>${subs}</select></div></div>`;
+    const subs = itemSubs(x);
+    return `<div class="irow${x.unsure ? ' unsure' : ''}">${x.unsure ? '<div class="ichk">Hard to read on the receipt. Please check this item.</div>' : ''}<div class="itop"><input type="text" data-item="n" data-i="${i}" value="${esc(x.n)}" placeholder="Item ${i + 1}" autocomplete="off" aria-label="Item ${i + 1} name"><button type="button" class="hbtn" data-act="itemdel" data-i="${i}" aria-label="Remove item ${i + 1}">${ic('close', 20)}</button></div><div class="iqty"><label>Qty<input type="number" data-item="q" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.q)}" aria-label="Item ${i + 1} quantity"></label><span class="x">×</span><label>Unit price<input type="number" data-item="u" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}" aria-label="Item ${i + 1} unit price"></label><div class="isub">Subtotal<b data-isub="${i}">${fmt(itemSub(x))}</b></div></div>${x.d || x.dOn ? `<div class="idisc"><span>Discount</span><input type="number" data-item="d" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.d)}" aria-label="Item ${i + 1} discount">${discType(`data-item="dt" data-i="${i}"`, x.dt)}<b data-ioff="${i}"></b></div>` : ''}<div class="iopts">${x.d || x.dOn ? '' : `<button type="button" class="link iadd" data-act="itemdisc" data-i="${i}">+ Discount</button>`}<div data-ipics="${i}"></div></div><div class="two"><select data-item="c" data-i="${i}" aria-label="Item ${i + 1} category">${cats}</select><select data-item="s" data-i="${i}" aria-label="Item ${i + 1} sub category" ${subsOf(itemSubCat(x)).length ? '' : 'disabled'}>${subs}</select></div></div>`;
   }).join('');
   return `<div class="fld itembox"><span>Items <i>*</i></span><div id="f-items">${rows}</div><div class="isum"><span>${F.items.length} items</span><span>Subtotal <b id="f-igross"></b></span></div><div class="isum off" id="f-ioff" hidden><span>Item discounts</span><b></b></div></div>
    ${discField()}`;
@@ -5174,7 +5194,9 @@ ACT.splitdel = t => { if (F.split.length <= 2) return; F.split.splice(+t.dataset
 function refreshCats() {
   const c = g('f-cat'), s = g('f-sub');
   if (c) c.innerHTML = catOpts(F.type === 'income' ? 'income' : 'expense', F.categoryId, true);
-  if (s) s.innerHTML = subOpts(F.categoryId, F.subCategoryId, true);
+  if (s) { s.innerHTML = subPick(F.categoryId, F.subCategoryId, true); s.disabled = !F.categoryId; }
+  // Items that follow the record's category offer its sub categories too.
+  if (F.items && g('f-items')) g('f-items').querySelectorAll('[data-item="s"]').forEach(el => { const x = F.items[+el.dataset.i]; if (x && !x.c) { el.innerHTML = itemSubs(x); el.disabled = !subsOf(itemSubCat(x)).length; } });
   ruleHint();
 }
 function updTotal() {
@@ -5230,10 +5252,15 @@ function bindForm() {
         if (e.type !== 'change' || x.c === el.value) return;
         x.c = el.value; x.s = '';
         const sub = ib.querySelector(`[data-item="s"][data-i="${el.dataset.i}"]`);
-        sub.innerHTML = x.c ? subOpts(x.c, '') : '<option value="">Same as record</option>'; sub.disabled = !(x.c && subsOf(x.c).length);
+        sub.innerHTML = itemSubs(x); sub.disabled = !subsOf(itemSubCat(x)).length; ruleHint();
         return;
       }
-      if (k === 's') { x.s = el.value; return; }
+      if (k === 's') {
+        if (e.type !== 'change') return;
+        // Picking one for an item that followed the record gives the item the record's category as its own.
+        if (el.value && !x.c && F.categoryId) { x.c = F.categoryId; x.s = el.value; ib.querySelector(`[data-item="c"][data-i="${el.dataset.i}"]`).value = x.c; el.innerHTML = itemSubs(x); }
+        x.s = el.value; ruleHint(); return;
+      }
       x[k] = el.value; if (x.unsure) { x.unsure = false; el.closest('.irow').classList.remove('unsure'); }
       updTotal();
     };
