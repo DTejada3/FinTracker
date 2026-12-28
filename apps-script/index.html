@@ -2530,6 +2530,12 @@ function expandItems(list) {
 // How many records a stats list holds (item entries of one record count once).
 const recCount = list => new Set(list.map(r => r._rec || r.id)).size;
 const recsOnce = list => [...new Map(list.map(r => [r._rec || r.id, r._rec ? (DB.records.find(x => x.id === r._rec) || r) : r])).values()];
+/* The name of an expense with several items when its name box is left empty: the number printed on a scanned receipt,
+ * else the payee. Entries saved before version 99 have names like "Milk + 2 more" (itemsAutoName) and keep that style. */
+const entryName = (items, payee, scan, old) => (!old && (String(scan && scan.ref || '').trim() || String(payee || '').trim())) || itemsAutoName(items);
+const isNumberName = v => /\d{3}/.test(v) && !/\p{L}{4}/u.test(v);   // looks like a receipt number
+// The entry is named after its payee, so the name follows when the payee changes.
+const namedByPayee = r => r.type === 'expense' && !!String(r.payee || '').trim() && String(r.item || '').trim() === String(r.payee).trim() && itemsOf(r).length > 1;
 const itemsAutoName = items => { const n = items.filter(x => String(x.n || '').trim()); return n.length ? String(n[0].n).trim() + (n.length > 1 ? ` + ${n.length - 1} more` : '') : 'Items'; };
 // Shows each split payment once, with its full amount, in place of its per-account parts.
 function collapseSplits(list) {
@@ -2562,7 +2568,7 @@ function recRow(r, terms) {
     title = (r.type === 'expense' && num(r.qty) !== 1 ? `${r.qty}× ` : '') + (r.item || catName(r));
     const s = subById(r.subCategoryId), c = catName(r);
     const accs = r._splitAccounts ? r._splitAccounts.map(accTag).join(' + ') : accTag(r.accountId);
-    subH = [hiText(c + (s ? ' › ' + s.name : ''), terms), r.payee ? hiText(r.payee, terms) : '', accs].filter(Boolean).join(' · ');
+    subH = [hiText(c + (s ? ' › ' + s.name : ''), terms), r.payee && String(r.payee).trim() !== String(r.item || '').trim() ? hiText(r.payee, terms) : '', accs].filter(Boolean).join(' · ');
     if (r._splitAccounts) bg = `conic-gradient(${r._splitAccounts.map((id, i, a) => `${accColor(id)} ${i / a.length * 360}deg ${(i + 1) / a.length * 360}deg`).join(', ')})`;
     cls = r.type === 'income' ? 'inc' : 'exp'; sign = r.type === 'income' ? '+' : '-';
   }
@@ -2769,7 +2775,7 @@ function scannedCopy(rc) {
   if (rc) {
     const items = scannedItems(rc), store = rc.store, low = store.toLowerCase();
     const past = DB.records.filter(r => r.type === 'expense' && !r.debtId && low && String(r.payee || '').trim().toLowerCase() === low).sort((a, b) => a.date < b.date ? 1 : -1)[0];
-    copy.payee = past ? past.payee : store;
+    copy.payee = past ? past.payee : store; copy.scan.ref = rc.reference || '';
     if (past && (catById(past.categoryId) || {}).type === 'expense') { copy.categoryId = past.categoryId; copy.subCategoryId = subFit(past.categoryId, past.subCategoryId); }
     const day = new Date(rc.date + 'T00:00:00'), dated = rc.date && !isNaN(day) && day.getDate() === +rc.date.slice(8) && rc.date <= today();
     if (dated) copy.date = rc.date; else copy.scan.noDate = true;
@@ -3290,7 +3296,7 @@ function chatSheet(saved) {
     const cat = catById(R.categoryId), sub = subById(R.subCategoryId), acc = accById(R.accountId), to = accById(R.toAccountId);
     const s = R.scan, off = s && s.total > 0 ? r2(chTotal(R) - s.total) : 0, broken = chBroken(R), note = s && scanMsg(s, chTotal(R), off);
     bot('Here is your record. Is it right?' + (R.warn ? `<br><b>${esc(R.warn)}</b>` : ''));
-    const c = add('ch-card', `<div class="ch-top"><b>${esc(T === 'transfer' ? 'Transfer' : T === 'income' ? cat.name : R.items ? itemsAutoName(R.items) : p.item)}</b><b class="${T === 'income' ? 'pos' : T === 'expense' ? 'neg' : ''}">${T === 'income' ? '+' : T === 'expense' ? '-' : ''}${fmtRaw(chTotal(R))}</b></div>
+    const c = add('ch-card', `<div class="ch-top"><b>${esc(T === 'transfer' ? 'Transfer' : T === 'income' ? cat.name : R.items ? entryName(R.items, (!R.noRules && chatRules(R) || R).payee, s) : p.item)}</b><b class="${T === 'income' ? 'pos' : T === 'expense' ? 'neg' : ''}">${T === 'income' ? '+' : T === 'expense' ? '-' : ''}${fmtRaw(chTotal(R))}</b></div>
       ${R.items ? R.items.map(x => row(esc(x.n) + (x.unsure ? ' <b class="neg">(check)</b>' : ''), `${num(x.q)} × ${fmtRaw(num(x.u))}` + (num(x.d) > 0 ? ' less ' + fmtRaw(r2(itemGross(x) - itemSub(x))) : ''))).join('') + (R.disc && num(R.disc.v) > 0 ? row('Discount', '-' + fmtRaw(itemSums(R.items, R.disc).off)) : '') : p && p.qty > 1 ? row('Quantity', `${p.qty} × ${fmtRaw(p.unit)}`) : ''}
       ${row(T === 'income' ? 'Received from' : 'Payee', esc(R.payee || ''))}${T !== 'expense' ? '' : s && !R.ed ? `<div class="two ch-cats">${fld('Category', `<select data-k="cat">${catOpts('expense', cat.id)}</select>`)}${fld('Sub category', `<select data-k="sub" ${subsOf(cat.id).length ? '' : 'disabled'}>${subPick(cat.id, R.subCategoryId)}</select>`)}</div>` : row('Category', esc(cat.name + (sub ? ' › ' + sub.name : '')))}
       ${row(T === 'transfer' ? 'From' : 'Account', esc(acc.name))}${to ? row('To', esc(to.name)) : ''}${row('Date', R.date === today() ? 'Today' : R.date === chAgo(1) ? 'Yesterday' : fmtD(R.date))}${row('Note', esc(R.note || ''))}${CP ? '<p style="margin:12px 0 8px"><b>Receipt pictures</b></p><div class="picbox"></div>' : ''}${note ? `<div class="scanmsg ${note[0]}" style="margin:10px 0 0"><span>${note[1]}${broken ? ' <b>Tap Edit to fix the marked items before saving.</b>' : ''}</span></div>` : ''}
@@ -3437,7 +3443,7 @@ function chatCopy(R) {
 // Saves the confirmed record with the same fields as the record form.
 function saveChat(R) {
   const T = R.type, amount = chTotal(R), ru = R.noRules ? null : chatRules(R), its = ru && ru.items || R.items, p = T === 'expense' && !R.items ? { ...chPriced(R), ...(ru && { item: ru.item }) } : null, k = ru || R;
-  const rec = { id: uid(), date: R.date, type: T, accountId: R.accountId, toAccountId: T === 'transfer' ? R.toAccountId : '', qty: p ? p.qty : 1, item: T === 'transfer' ? 'Transfer' : T === 'income' ? catName({ categoryId: R.categoryId }) : R.items ? itemsAutoName(its) : p.item,
+  const rec = { id: uid(), date: R.date, type: T, accountId: R.accountId, toAccountId: T === 'transfer' ? R.toAccountId : '', qty: p ? p.qty : 1, item: T === 'transfer' ? 'Transfer' : T === 'income' ? catName({ categoryId: R.categoryId }) : R.items ? entryName(its, k.payee, R.scan) : p.item,
     categoryId: k.categoryId || '', subCategoryId: k.subCategoryId || '', unitAmount: p ? p.unit : amount, amount, payee: T === 'transfer' ? '' : k.payee || '', note: k.note || '', image: '', plannedId: '', debtId: '', createdAt: new Date().toISOString(), expiryDate: '', expiryStatus: '', remindOn: '' };
   if (T === 'transfer' && canSetReportExclusion()) rec.excludeFromReport = true;
   if (R.pics) rec.image = writePics(null, picsKey(rec), R.pics.filter(p => !p.rc), rec.item);
@@ -3789,7 +3795,7 @@ function ruleText(ru, skip) {
 const RULE_HINT = '<div class="rulebox" id="f-rule" role="status"></div>';
 const formRuled = its => F.debtId || F.type === 'transfer' ? null : ruleRecord(F.type, { item: String(F.item || '').trim(), categoryId: F.categoryId, subCategoryId: F.subCategoryId, payee: String(F.payee || '').trim(), note: String(F.note || '').trim() }, its || F.items);
 const formRules = its => F.noRules ? null : formRuled(its);
-function ruleHint() { const el = F && FL && FL.isConnected && g('f-rule'); if (!el) return; const h = ruleText(formRuled(), F.noRules); if (el._h !== h) { el._h = h; el.innerHTML = h; } }
+function ruleHint() { nameHint(); const el = F && FL && FL.isConnected && g('f-rule'); if (!el) return; const h = ruleText(formRuled(), F.noRules); if (el._h !== h) { el._h = h; el.innerHTML = h; } }
 ACT.ruleskip = () => { if (!F || !g('f-rule')) return; F.noRules = !F.noRules; ruleHint(); };
 const planRules = p => p.type === 'expense' ? ruleRecord('expense', { item: p.name, categoryId: p.categoryId, subCategoryId: p.subCategoryId, payee: p.payee, note: p.note }) : null;
 const chatRules = R => R.type === 'transfer' ? null : ruleRecord(R.type, { item: R.items || R.type === 'income' ? '' : chPriced(R).item, categoryId: R.categoryId, subCategoryId: R.subCategoryId, payee: R.payee, note: R.note }, R.items);
@@ -3959,7 +3965,7 @@ function applyHits(chosen) {
 const extraOf = v => ({ ...(v.p !== undefined && { payee: v.p }), ...(v.t !== undefined && { note: v.t }) });
 const putRule = (r, v) => splitPartsOf(r).forEach(x => up('Records', { ...x, item: v.n, categoryId: v.c || '', subCategoryId: v.s || '', ...extraOf(v) }));
 // Read again first: the line items may just have renamed the record.
-const putExtra = (r, v) => splitPartsOf(DB.records.find(x => x.id === r.id) || r).forEach(x => up('Records', { ...x, ...extraOf(v) }));
+const putExtra = (r, v) => { const now = DB.records.find(x => x.id === r.id) || r, item = v.p && namedByPayee(now) ? { item: v.p } : {}; splitPartsOf(now).forEach(x => up('Records', { ...x, ...extraOf(v), ...item })); };
 // New names or categories for line items. A record name made from the items follows them.
 function putItems(r, its, next) {
   const key = itemsKey(r); writeItems(key, key, next, discOf(r), taxOf(r));
@@ -5559,7 +5565,7 @@ let _ix = null, _ixVer = -1;
 function itemIndex() {
   if (_ixVer === ver && _ix) return _ix;
   const m = new Map();
-  DB.records.filter(r => r.type === 'expense' && r.item && !isSplitTail(r)).sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
+  DB.records.filter(r => r.type === 'expense' && r.item && !isSplitTail(r) && !((isNumberName(r.item) && itemsOf(r).length > 1) || namedByPayee(r))).sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
     const k = r.item.trim().toLowerCase(), e = m.get(k) || { count: 0 }; e.count++; e.last = r; e.name = r.item.trim(); m.set(k, e);
   });
   _ix = [...m.values()]; _ixVer = ver; return _ix;
@@ -5629,6 +5635,7 @@ function duplicateRecord(r) {
   if (reportFlagged(head)) copy.excludeFromReport = true;
   if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
   const its = itemsOf(head), was = linkCopies(head); if (its.length < 2) copy.L0 = was.get(0);
+  if (its.length > 1 && isNumberName(copy.item)) copy.item = '';   // another purchase has another receipt number
   if (its.length > 1) { copy.items = its.map((x, i) => ({ ...x, L0: was.get(i), p: '', ps: [], pics: picSrcs(itemPics(x)).map(src => ({ src })) })); }
   copy.disc = discOf(head); copy.tax = taxOf(head);
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
@@ -5682,7 +5689,7 @@ function duplicateToPlanned(r) {
   const itNote = (many ? 'Items: ' : '') + [...(many ? its.map(x => `${x.n} ${itemCalc(x)}`) : disc || tax ? [`Subtotal ${fmt(sumsOf(head).gross)}`] : []), ...(disc ? [`Discount${discTag(disc.v, disc.t)} -${fmt(disc.a)}`] : []), ...(tax ? [`Tax${discTag(tax.v, tax.t)} +${fmt(tax.a)}`] : [])].join(', ');
   planSheet(null, {
     type: tr ? 'transfer' : head.type === 'income' ? 'income' : 'expense',
-    name: tr ? (to ? 'Transfer to ' + accById(to).name : 'Transfer') : (head.item || head.payee || ''),
+    name: tr ? (to ? 'Transfer to ' + accById(to).name : 'Transfer') : ((!(many && isNumberName(head.item || '')) && head.item) || head.payee || head.item || ''),
     accountId: live(head.accountId) || defaultAccount(), toAccountId: to,
     categoryId: catOk ? head.categoryId : '', subCategoryId: catOk ? (head.subCategoryId || '') : '',
     amount: split ? '' : (num(head.amount) || ''), payee: tr ? '' : (head.payee || ''), note: [head.note || '', itNote].filter(Boolean).join('\n'),
@@ -5749,8 +5756,11 @@ function openRecord(o = {}) {
   { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; F.disc = { ...((ex ? discOf(ex) : F.disc) || { v: '', t: 'f' }) }; F.tax = { ...((ex ? taxOf(ex) : F.tax) || { v: '', t: 'f' }) }; }
   F.newDebts = (F.newDebts || []).slice();
   if (ex) linkForm(ex).forEach((L, i) => { if (F.items) { if (F.items[i]) F.items[i].L = L; } else if (!i) F.L = L; });
-  // A name made from the items ("Milk + 2 more") stays automatic, so it follows later item changes.
-  if (F.items && F.type === 'expense' && String(F.item || '').trim() === itemsAutoName(F.items)) F.item = '';
+  // An automatic name stays automatic: the payee's name follows the payee, and an older "Milk + 2 more" follows its items.
+  if (F.items && F.type === 'expense') {
+    const n = String(F.item || '').trim(), old = n === itemsAutoName(F.items);
+    if (old || n === String(F.payee || '').trim()) { F.item = ''; F.oldName = !!ex && old && n !== String(F.payee || '').trim(); }
+  }
   const copied = !ex && o.copy;
   if (!(copied && o.copy.splitOn)) {
     F.splitOn = parts.length > 1;
@@ -5777,7 +5787,7 @@ function renderForm() {
     const canSplit = !F.debtId && activeAccounts().length > 1;
     const picFld = `<div class="fld"><span>${F.scan ? 'Receipt pictures' : 'Images (optional)'}</span><div id="f-pics"></div>${picHint(F.P)}</div>`;
     h = (F.scan ? scanBox() + picFld : '') + (canSplit ? splitField() : '') + (canSplit && F.splitOn ? '' : fld('Account', `<select id="f-acc">${noAccOpt}${pickAcc}${accOpts(F.accountId)}</select>`, 1))
-      + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="nmrow"><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? esc(itemsAutoName(F.items)) : 'What did you buy?'}" autocomplete="off"><div class="sug"></div></div>${F.items ? '' : linkBtn(-1)}</div>${F.items ? '' : linkPill(-1)}</div>`
+      + `<div class="fld"><span>${F.items ? 'Name (optional)' : 'Item name <i>*</i>'}</span><div class="nmrow"><div class="sugwrap"><input type="text" id="f-item" value="${esc(F.item)}" placeholder="${F.items ? '' : 'What did you buy?'}"${F.items ? ' aria-describedby="f-nmhint"' : ''} autocomplete="off"><div class="sug"></div></div>${F.items ? '' : linkBtn(-1)}</div>${F.items ? '<small class="mut" id="f-nmhint" style="display:block;margin-top:6px;overflow-wrap:anywhere"></small>' : linkPill(-1)}</div>`
       + `<div class="two">${fld('Category', `<select id="f-cat">${catOpts('expense', F.categoryId, true)}</select>`, 1)}${fld('Sub category', `<select id="f-sub" ${F.categoryId ? '' : 'disabled'}>${subPick(F.categoryId, F.subCategoryId, true)}</select>`)}</div>`
       + (F.items ? itemsField() + RULE_HINT : RULE_HINT + `<div class="two"><div class="fld"><span>Quantity <i>*</i></span><div class="combo"><input type="number" id="f-qty" inputmode="decimal" step="any" min="0" value="${esc(F.qty)}"><button type="button" class="cbtn" data-act="qtytoggle">${ic('down')}</button><div class="sug qty">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<div class="si" data-act="qtypick" data-n="${n}">${n}</div>`).join('')}</div></div></div>${fld('Amount / piece', `<input type="number" id="f-unit" data-sug="unit" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(F.unit)}">`, 1)}</div>`)
       + (F.items || !taxable() ? '' : discField()) + (taxable() ? taxField() : '') + fld(taxable() ? 'Total amount (after discount and tax)' : F.items ? 'Total amount (after discounts)' : 'Total amount (auto)', `<input type="text" id="f-total" readonly>`) + itemAddBtn()
@@ -5917,9 +5927,17 @@ function updTotal() {
   }
   const fo = g('f-discoff'), fx = g('f-taxon');
   if (fo || fx) { const s = formSums(); if (fo) fo.textContent = s.off ? '-' + fmt(s.off) : ''; if (fx) fx.textContent = s.tax ? '+' + fmt(s.tax) : ''; }
-  const nm = g('f-item'); if (nm && F.items) nm.placeholder = itemsAutoName(F.items);
+  nameHint();
   $('#rnum', FL).textContent = t ? nf(t) : '0';
   updSplit(); updScan(); linkRecalc();
+}
+// Shows the name an entry with several items gets when its name box is left empty.
+function nameHint() {
+  const nm = F && F.items && FL && FL.isConnected && g('f-item'), el = nm && g('f-nmhint'); if (!el) return;
+  const payee = ((!F.noRules && formRules()) || F).payee, ref = !F.oldName && F.scan && F.scan.ref, name = F.oldName || ref || String(payee || '').trim() ? entryName(F.items, payee, F.scan, F.oldName) : '';
+  nm.placeholder = name || 'Payee’s name';
+  const h = String(F.item || '').trim() ? '' : ref ? `Left empty, it is saved as <b>${esc(name)}</b>, the number on the receipt.` : F.oldName ? '' : name ? `Left empty, it is saved as <b>${esc(name)}</b>, the payee.` : 'Left empty, it is saved as the payee’s name.';
+  if (el._h !== h) { el._h = h; el.innerHTML = h; }
 }
 function bindForm() {
   const bi = (id, key, after) => { const e = g(id); if (e) e.addEventListener('input', () => { F[key] = e.value; if (after) after(); }); };
@@ -6023,7 +6041,7 @@ ACT.rsave = () => {
     if (!its && !(num(F.unit) > 0)) return bad('Enter the amount per piece');
     if (!its && !sumsOk()) return false;
     if (!rec.payee) return bad('Enter the payee');
-    if (its) Object.assign(rec, { item: F.item.trim() || itemsAutoName(its), categoryId: catId, subCategoryId: subId, qty: 1, unitAmount: itTotal, amount: itTotal });
+    if (its) Object.assign(rec, { item: F.item.trim() || entryName(its, rec.payee, F.scan, F.oldName), categoryId: catId, subCategoryId: subId, qty: 1, unitAmount: itTotal, amount: itTotal });
     else Object.assign(rec, { item: ru ? ru.item : F.item.trim(), categoryId: catId, subCategoryId: subId, qty: num(F.qty), unitAmount: num(F.unit), amount: formTotal() });
 
     const ed = (F.expiryDate || '').trim(), keep = ed && ed === (F.origExpiry || '');
@@ -6978,10 +6996,10 @@ function templateSheet(id, seed) {
 ACT.tplnew = () => templateSheet(null);
 ACT.tpledit = t => templateSheet(t.dataset.id);
 ACT.tplsave = () => {
-  const itName = F.items ? itemsAutoName(F.items) : '';
+  const itName = F.items ? entryName(F.items, F.payee, null, F.oldName) : '';
   // A template has no discount or tax, so it keeps the final total instead.
   const s = F.type === 'expense' && !F.items ? formSums() : null, whole = !!F.items || !!(s && (s.off || s.tax));
-  const seed = { type: F.type, name: F.type === 'expense' ? (F.item || itName) : (F.type === 'income' ? catName({ categoryId: F.categoryId }).replace('Uncategorized', '') : ''), accountId: F.accountId, toAccountId: F.toAccountId, item: F.item || itName, categoryId: F.categoryId, subCategoryId: F.subCategoryId, qty: whole ? 1 : F.qty, amount: whole ? formTotal() : F.type === 'expense' ? F.unit : F.amount, payee: F.payee, note: F.note };
+  const seed = { type: F.type, name: F.type === 'expense' ? (String(F.item || '').trim() || itName) : (F.type === 'income' ? catName({ categoryId: F.categoryId }).replace('Uncategorized', '') : ''), accountId: F.accountId, toAccountId: F.toAccountId, item: String(F.item || '').trim() || itName, categoryId: F.categoryId, subCategoryId: F.subCategoryId, qty: whole ? 1 : F.qty, amount: whole ? formTotal() : F.type === 'expense' ? F.unit : F.amount, payee: F.payee, note: F.note };
   templateSheet(null, seed);
 };
 ACT.tplopen = () => {
