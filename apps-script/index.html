@@ -2530,10 +2530,14 @@ function expandItems(list) {
 // How many records a stats list holds (item entries of one record count once).
 const recCount = list => new Set(list.map(r => r._rec || r.id)).size;
 const recsOnce = list => [...new Map(list.map(r => [r._rec || r.id, r._rec ? (DB.records.find(x => x.id === r._rec) || r) : r])).values()];
-/* The name of an expense with several items when its name box is left empty: the number printed on a scanned receipt,
+/* The name of an expense with several items when its name box is left empty: the label and number printed on a scanned receipt ("Invoice No. 0001"),
  * else the payee. Entries saved before version 99 have names like "Milk + 2 more" (itemsAutoName) and keep that style. */
 const entryName = (items, payee, scan, old) => (!old && (String(scan && scan.ref || '').trim() || String(payee || '').trim())) || itemsAutoName(items);
-const isNumberName = v => /\d{3}/.test(v) && !/\p{L}{4}/u.test(v);   // looks like a receipt number
+// Looks like a receipt number, bare or with its label. A name such as "Order for 12 people" doesn't.
+const REF_WORD = '(?:invoice|inv|receipt|rcpt|reference|ref|transaction|trans|txn|trx|trn|order|document|doc|bill|billing|check|slip|ticket|voucher|statement|folio|booking|confirmation|control|or|si|ci|cr|dr|ar|po|so)';
+const REF_NAMES = [new RegExp(`^(?:(?:sales|service|official|charge|cash|purchase|delivery|${REF_WORD})[/ -]?)*${REF_WORD}[ -]?(?:#|No\\. |Number |ID )?\\S*\\d\\S*(?: \\S*\\d\\S*)*$`, 'i'),
+  new RegExp(`^(?=.*\\b${REF_WORD}\\b)[\\p{L}/]+(?: [\\p{L}/]+){0,4} (?:#|No\\. |Number |ID )\\S*\\d\\S*(?: \\S*\\d\\S*)*$`, 'iu')];
+const isNumberName = v => { const t = String(v || '').trim(); return (/\d{3}/.test(t) && !/\p{L}{4}/u.test(t)) || REF_NAMES.some(x => x.test(t)); };
 // The entry is named after its payee, so the name follows when the payee changes.
 const namedByPayee = r => r.type === 'expense' && !!String(r.payee || '').trim() && String(r.item || '').trim() === String(r.payee).trim() && itemsOf(r).length > 1;
 const itemsAutoName = items => { const n = items.filter(x => String(x.n || '').trim()); return n.length ? String(n[0].n).trim() + (n.length > 1 ? ` + ${n.length - 1} more` : '') : 'Items'; };
@@ -5936,7 +5940,7 @@ function nameHint() {
   const nm = F && F.items && FL && FL.isConnected && g('f-item'), el = nm && g('f-nmhint'); if (!el) return;
   const payee = ((!F.noRules && formRules()) || F).payee, ref = !F.oldName && F.scan && F.scan.ref, name = F.oldName || ref || String(payee || '').trim() ? entryName(F.items, payee, F.scan, F.oldName) : '';
   nm.placeholder = name || 'Payee’s name';
-  const h = String(F.item || '').trim() ? '' : ref ? `Left empty, it is saved as <b>${esc(name)}</b>, the number on the receipt.` : F.oldName ? '' : name ? `Left empty, it is saved as <b>${esc(name)}</b>, the payee.` : 'Left empty, it is saved as the payee’s name.';
+  const h = String(F.item || '').trim() ? '' : ref ? `Left empty, it is saved as <b>${esc(name)}</b>, from the receipt.` : F.oldName ? '' : name ? `Left empty, it is saved as <b>${esc(name)}</b>, the payee.` : 'Left empty, it is saved as the payee’s name.';
   if (el._h !== h) { el._h = h; el.innerHTML = h; }
 }
 function bindForm() {
