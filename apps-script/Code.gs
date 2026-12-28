@@ -98,7 +98,7 @@ function handle_(req) {
     // A device that was signed in learns that the account is being deleted, so it can remove its copy.
     const leaving = managed && result.code === 'auth' ? sessionDeleting_(props, req) : 0;
     if (leaving) Object.assign(extra, { deleting: true, deleteAt: leaving });
-    return { ...result, ...extra, capabilities: { syncBatch: true, reportExclusion: true, pinLogin: true, syncUnchanged: true, scan: !!props.getProperty('GEMINI_API_KEY'), chat: !!props.getProperty('GEMINI_API_KEY'), ownDrive: managed && ownDriveReady_(props) }, timings };
+    return { ...result, ...extra, capabilities: { syncBatch: true, reportExclusion: true, pinLogin: true, syncUnchanged: true, scan: !!props.getProperty('GEMINI_API_KEY'), chat: !!props.getProperty('GEMINI_API_KEY'), ownDrive: managed && ownDriveReady_(props), ...(authUser || !managed ? { scanBackup: backupFor_(props, authUser) } : {}) }, timings };
   }
   // Pictures are read without the Sheet lock, so several load at once and never wait behind a sync.
   if (managed && req.action === 'managedImage' && req.sessionToken !== undefined) {
@@ -139,7 +139,9 @@ function handle_(req) {
         authUser = session.user;
         who = session.user.sheetId;
       }
-      return finish(req.action === 'chatRead' ? readChat_(props, who, req.text) : scanReceipt_(props, who, Array.isArray(req.images) ? req.images : [req.image]));
+      if (req.action === 'chatRead') return finish(readChat_(props, who, req.text));
+      const images = Array.isArray(req.images) ? req.images : [req.image];
+      return finish(req.reader === 'backup' ? backupScan_(props, who, authUser, images) : scanReceipt_(props, who, images));
     } catch (err) {
       return finish({ ok: false, error: String(err && err.message || err) });
     }
@@ -2012,6 +2014,8 @@ function purgeAccount_(props, email) {
   if (rest.length) props.setProperty('TRACKER_OLD_COPIES', JSON.stringify(rest)); else props.deleteProperty('TRACKER_OLD_COPIES');
   [trackerSessionsKey_(user), moveKey_(email), trackerBackupKey_(user), 'TRACKER_PROVISION_' + sha_(email), 'LEDGER_REV_' + user.sheetId,
     'REMINDERS_SENT_' + user.sheetId, 'PIN_RESET_' + user.sheetId].forEach(key => props.deleteProperty(key));
+  const scans = readJson_(props, VERYFI_COUNT, null);
+  if (scans && scans.n && scans.n[user.sheetId]) { delete scans.n[user.sheetId]; props.setProperty(VERYFI_COUNT, JSON.stringify(scans)); }
   forgetDriveToken_(props, email);
   if (own && due.folder === 'trash' && !gone && trackerMailAllowed_(props)) {
     // The account is already gone, so a failed email must not stop the rest.
@@ -2056,6 +2060,8 @@ function sendReminderEmails() {
   const props = PropertiesService.getScriptProperties();
   try { if (managedTrackerEnabled_(props)) trashOldCopies_(props); }
   catch (err) { console.warn('Old copies: ' + (err && err.message || err)); }
+  try { const ids = readJson_(props, VERYFI_DELETE, []); if (ids.length && backupReady_(props)) deleteVeryfi_(props, ids); }
+  catch (err) { console.warn('Backup reader: ' + (err && err.message || err)); }
   const ledgers = [];
   if (managedTrackerEnabled_(props)) {
     const users = trackerRegistry_(props, false).users;
@@ -2197,18 +2203,26 @@ const RECEIPT_SCHEMA = {
   required: ['is_receipt', 'store', 'date', 'items', 'order_discount', 'extra_charges', 'total']
 };
 
+// Checks the pictures of one receipt. Returns { pages } (each [, type, base64]) or { error }.
+function receiptPages_(images) {
+  if (images.length > RECEIPT_PAGES) return { error: 'Up to ' + RECEIPT_PAGES + ' pages can be read together.' };
+  const pages = images.map(x => /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(x || '')));
+  if (!pages.length || pages.some(m => !m || m[2].length > 6000000)) return { error: pages.length > 1 ? 'One of the pictures could not be used. Try another one.' : 'That picture could not be used. Try another one.' };
+  if (pages.reduce((t, m) => t + m[2].length, 0) > 15000000) return { error: 'The pictures are too large together. Use fewer pages.' };
+  return { pages };
+}
+
 // images are the pages of one receipt, in order. They are read together and count as one scan.
 function scanReceipt_(props, who, images) {
   if (!props.getProperty('GEMINI_API_KEY')) return { ok: false, error: 'Receipt scanning is not set up yet.' };
-  if (images.length > RECEIPT_PAGES) return { ok: false, error: 'Up to ' + RECEIPT_PAGES + ' pages can be read together.' };
-  const pages = images.map(x => /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+\/=]+)$/.exec(String(x || '')));
-  if (!pages.length || pages.some(m => !m || m[2].length > 6000000)) return { ok: false, error: pages.length > 1 ? 'One of the pictures could not be used. Try another one.' : 'That picture could not be used. Try another one.' };
-  if (pages.reduce((t, m) => t + m[2].length, 0) > 15000000) return { ok: false, error: 'The pictures are too large together. Use fewer pages.' };
+  const found = receiptPages_(images);
+  if (found.error) return { ok: false, error: found.error };
+  const pages = found.pages;
   const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   if (geminiCount_(props, 'RECEIPT_SCAN_COUNT', day).n[who] >= RECEIPT_DAILY_CAP) return { ok: false, error: 'You have used today\'s ' + RECEIPT_DAILY_CAP + ' scans. Try again tomorrow, or enter this one by hand.' };
   const read = askGemini_(props, 'RECEIPT_SCAN_COUNT', who, day, 'The receipt reader', [{ type: 'text', text: RECEIPT_PROMPT + (pages.length > 1 ? RECEIPT_MORE : '') }].concat(pages.map(m => ({ type: 'image', mime_type: m[1], data: m[2], resolution: 'high' }))), RECEIPT_SCHEMA);
-  if (read.error) return { ok: false, error: read.error };
-  if (!read.data) return { ok: false, error: 'The receipt could not be read. Try a clearer picture.' };
+  if (read.error) return { ok: false, error: read.error, why: read.why };
+  if (!read.data) return { ok: false, error: 'The receipt could not be read. Try a clearer picture.', why: 'unread' };
   const receipt = cleanReceipt_(read.data);
   if (read.data.is_receipt === false || (!receipt.items.length && !receipt.total)) return { ok: false, error: pages.length > 1 ? 'No receipt was found in those pictures. Try clearer ones.' : 'No receipt was found in that picture. Try a clearer one.' };
   return { ok: true, receipt };
@@ -2233,7 +2247,7 @@ function askGemini_(props, countKey, who, day, name, input, schema) {
       code = res.getResponseCode(); body = res.getContentText();
     } catch (err) {
       console.error(name + ': ' + (err && err.message || err));
-      return { error: name + ' could not be reached. Try again, or enter it by hand.' };
+      return { error: name + ' could not be reached. Try again, or enter it by hand.', why: 'busy' };
     }
     if (code !== 500 && code !== 503) break;
     if (!attempt) Utilities.sleep(1500);
@@ -2242,7 +2256,7 @@ function askGemini_(props, countKey, who, day, name, input, schema) {
     console.error(name + ': HTTP ' + code + ' ' + body.slice(0, 300));
     return { error: code === 429 ? 'The free Gemini limit has been reached for now. Try again later, or enter this one by hand.'
       : code === 400 || code === 401 || code === 403 || code === 404 ? name + ' needs attention from the tracker owner. Enter this one by hand for now.'
-      : name + ' is busy. Try again in a minute, or enter it by hand.' };
+      : name + ' is busy. Try again in a minute, or enter it by hand.', why: code === 429 ? 'limit' : code >= 500 ? 'busy' : 'setup' };
   }
   const count = geminiCount_(props, countKey, day);
   count.n[who] = (count.n[who] || 0) + 1;
@@ -2274,6 +2288,135 @@ function cleanReceipt_(read) {
     })).filter(x => x.name || x.unitPrice || x.lineTotal),
     discount: amount(read.order_discount), charges: amount(read.extra_charges), total: amount(read.total)
   };
+}
+
+/* The backup reader (Veryfi). The app asks for it only when Gemini is slow or reports a problem.
+ * Script properties: VERYFI_CLIENT_ID and VERYFI_API_KEY. Without both, the app never offers it.
+ * Only the tracker owner's own account may use it, because Veryfi's terms are for the account holder's own use.
+ * Set VERYFI_FOR to "everyone" only after Veryfi agrees to that. */
+const VERYFI_API = 'https://api.veryfi.com/api/v8/partner/documents';
+const VERYFI_MONTHLY_CAP = 100; // receipts a month on the free plan, for everyone together
+const VERYFI_PERSON_CAP = 20; // receipts a month per person, when everyone may use it
+const VERYFI_COUNT = 'VERYFI_SCAN_COUNT'; // { month, total, n: { who: count } }
+const VERYFI_DELETE = 'VERYFI_TO_DELETE'; // ids that could not be deleted yet
+
+function backupReady_(props) {
+  return !!String(props.getProperty('VERYFI_CLIENT_ID') || '').trim() && !!String(props.getProperty('VERYFI_API_KEY') || '').trim();
+}
+
+// user is null for the older connection without accounts, which belongs to the owner.
+function backupFor_(props, user) {
+  return backupReady_(props) && (!user || String(props.getProperty('VERYFI_FOR') || '').trim().toLowerCase() === 'everyone' || trackerProtected_(props, user));
+}
+
+function veryfiHeaders_(props) {
+  const key = String(props.getProperty('VERYFI_API_KEY') || '').trim();
+  // Older Veryfi keys are written as username:key.
+  return { 'CLIENT-ID': String(props.getProperty('VERYFI_CLIENT_ID') || '').trim(), Accept: 'application/json', Authorization: (key.indexOf(':') > 0 ? 'apikey ' : 'Bearer ') + key };
+}
+
+// Changes this month's count by step (1 before a scan, -1 when it failed). Returns false when none are left.
+function veryfiCount_(props, who, step, everyone) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const month = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd').slice(0, 7);
+    let count = readJson_(props, VERYFI_COUNT, null);
+    if (!count || count.month !== month || !count.n) count = { month, total: 0, n: {} };
+    if (step > 0 && (count.total >= VERYFI_MONTHLY_CAP || (everyone && (count.n[who] || 0) >= VERYFI_PERSON_CAP))) return false;
+    count.total = Math.max(0, count.total + step);
+    count.n[who] = Math.max(0, (count.n[who] || 0) + step);
+    props.setProperty(VERYFI_COUNT, JSON.stringify(count));
+    return true;
+  } finally { lock.releaseLock(); }
+}
+
+function backupScan_(props, who, user, images) {
+  if (!backupFor_(props, user)) return { ok: false, error: 'The backup reader is not available for this account.', why: 'setup' };
+  const found = receiptPages_(images);
+  if (found.error) return { ok: false, error: found.error };
+  if (!veryfiCount_(props, who, 1, !!user && !trackerProtected_(props, user))) return { ok: false, error: 'This month\'s free backup scans are used up.', why: 'used' };
+  let doc = null, code = 0;
+  try {
+    // Several pictures go as one zip, which Veryfi reads as the pages of one receipt, in the order of their names.
+    const files = found.pages.map((m, i) => Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], 'page' + (i + 1) + '.' + m[1].slice(6).replace('jpeg', 'jpg')));
+    const res = UrlFetchApp.fetch(VERYFI_API, { method: 'post', muteHttpExceptions: true, headers: veryfiHeaders_(props),
+      payload: { file: files.length > 1 ? Utilities.zip(files, 'receipt.zip') : files[0], country: 'PH', confidence_details: 'true' } });
+    code = res.getResponseCode();
+    if (code === 200 || code === 201) doc = JSON.parse(res.getContentText());
+    else console.error('Backup reader: HTTP ' + code);
+  } catch (err) {
+    console.error('Backup reader: ' + (err && err.message || err));
+  }
+  if (!doc) {
+    veryfiCount_(props, who, -1);
+    return code === 401 || code === 403 ? { ok: false, error: 'The backup reader needs attention from the tracker owner.', why: 'setup' }
+      : code === 400 || code === 413 ? { ok: false, error: 'The receipt could not be read. Try a clearer picture.', why: 'unread' }
+      : { ok: false, error: 'The backup reader is busy.', why: 'busy' };
+  }
+  // Veryfi is asked to delete its copy at once. One that fails is tried again by the reminder trigger.
+  if (doc.id) deleteVeryfi_(props, [doc.id]);
+  const receipt = cleanReceipt_(veryfiReceipt_(doc));
+  if (veryfiValue_(doc.is_document) === false || (!receipt.items.length && !receipt.total)) return { ok: false, error: 'No receipt was found in ' + (images.length > 1 ? 'those pictures. Try clearer ones.' : 'that picture. Try a clearer one.') };
+  return { ok: true, receipt };
+}
+
+function deleteVeryfi_(props, ids) {
+  const left = ids.filter(id => {
+    try {
+      const code = UrlFetchApp.fetch(VERYFI_API + '/' + encodeURIComponent(id), { method: 'delete', muteHttpExceptions: true, headers: veryfiHeaders_(props) }).getResponseCode();
+      return !(code >= 200 && code < 300) && code !== 404;
+    } catch (err) { return true; }
+  });
+  if (left.length) console.warn('Backup reader: ' + left.length + ' receipt(s) not deleted yet');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const rest = readJson_(props, VERYFI_DELETE, []).filter(id => ids.indexOf(id) < 0).concat(left);
+    if (rest.length) props.setProperty(VERYFI_DELETE, JSON.stringify(rest)); else props.deleteProperty(VERYFI_DELETE);
+  } finally { lock.releaseLock(); }
+}
+
+// With confidence details, Veryfi wraps each value as { value, score }.
+function veryfiValue_(x) { return x && typeof x === 'object' && 'value' in x ? x.value : x; }
+
+// Turns Veryfi's reading into the fields Gemini gives, so the app treats both the same.
+function veryfiReceipt_(doc) {
+  const val = veryfiValue_, num = x => { const n = Number(val(x)); return isFinite(n) ? Math.abs(n) : 0; }, cents = n => Math.round(n * 100) / 100;
+  const unsure = x => !!x && typeof x === 'object' && ((typeof x.score === 'number' && x.score < 0.6) || (typeof x.ocr_score === 'number' && x.ocr_score < 0.6));
+  const items = [], extra = [];
+  let off = 0;
+  (Array.isArray(doc.line_items) ? doc.line_items : []).forEach(x => {
+    const type = String(val(x.type) || ''), total = num(x.total), price = num(x.price), quantity = num(x.quantity) || 1, less = num(x.discount);
+    if (type === 'payment') return;
+    if (type === 'discount' || Number(val(x.total)) < 0) { off += total || less || price; return; }
+    if (type === 'tax' || type === 'service' || type === 'fee' || type === 'delivery') { extra.push(total || cents(price * quantity)); return; }
+    // The printed line amount can be before or after the item's discount.
+    const gross = cents(price * quantity), before = less && price && Math.abs(gross - less - total) < 0.05 ? gross : total;
+    items.push({ name: val(x.description) || val(x.text), quantity, unit_price: price, line_total: before, item_discount: less, unsure: unsure(x.description) || unsure(x.total) || unsure(x.price) });
+  });
+  const total = num(doc.total), net = items.reduce((t, x) => t + (x.line_total || x.unit_price * x.quantity) - x.item_discount, 0), discount = off || num(doc.discount);
+  // A tax that the prices already include must not be added again. So only the charges that explain the printed total count.
+  const charges = (extra.length ? extra : [num(doc.tax), num(doc.tip), num(doc.shipping)]).filter(n => n > 0).slice(0, 6);
+  let best = null;
+  [discount, 0].forEach(d => {
+    for (let mask = 0; mask < 1 << charges.length; mask++) {
+      const add = charges.reduce((t, n, i) => t + (mask >> i & 1 ? n : 0), 0), gap = Math.abs(net - d + add - total);
+      if (!best || gap < best.gap - 0.005) best = { gap, d, add };
+    }
+  });
+  const fits = best && total && best.gap < 0.06;
+  return { store: val((doc.vendor || {}).name) || val((doc.vendor || {}).raw_name), date: String(val(doc.date) || '').slice(0, 10), items,
+    order_discount: cents(fits ? best.d : discount), extra_charges: cents(fits ? best.add : extra.reduce((t, n) => t + n, 0)), total };
+}
+
+/** Run once from the Apps Script editor after adding the Veryfi keys: checks them. Sends no receipt. */
+function checkBackupReader() {
+  const props = PropertiesService.getScriptProperties();
+  if (!backupReady_(props)) { console.log('Add VERYFI_CLIENT_ID and VERYFI_API_KEY in Project Settings, then run this again.'); return false; }
+  const code = UrlFetchApp.fetch(VERYFI_API + '?page_size=1', { muteHttpExceptions: true, headers: veryfiHeaders_(props) }).getResponseCode();
+  console.log(code === 200 ? 'The backup reader is ready.' : 'Veryfi refused the request (HTTP ' + code + '). Check the two Veryfi properties.');
+  return code === 200;
 }
 
 /* Chat: reads one typed sentence that the app could not read by itself. Only the sentence and today's date

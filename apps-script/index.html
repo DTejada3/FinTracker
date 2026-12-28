@@ -1579,14 +1579,14 @@ async function api(action, payload = {}, auth = managedSession, timeoutMs = 9000
       const ms = j.timings?.[phase];
       if (Number.isFinite(ms) && ms >= 0) logPerformance(label + ' (' + action + ')', ms, 'measured');
     });
-    if (j.capabilities) { canScan = j.capabilities.scan === true; canChat = j.capabilities.chat === true; canOwnDrive = j.capabilities.ownDrive === true; showScan(); }
+    if (j.capabilities) { canScan = j.capabilities.scan === true; canChat = j.capabilities.chat === true; canOwnDrive = j.capabilities.ownDrive === true; if ('scanBackup' in j.capabilities) canBackup = j.capabilities.scanBackup === true; showScan(); }
     if (auth && j.storage) noteStorage(j);
     if (!j.ok) {
       if (auth && (j.code === 'auth' || (auth.token && (j.code === 'setup' || j.error === 'Unknown action')))) {
         throw Object.assign(new ConnError('managedauth', j.error), { deleting: j.deleting && j.deleteAt });
       }
       if (GAS && j.error === 'Invalid API key') throw new ConnError('badkey', 'That access key was not accepted');
-      throw Object.assign(new Error(j.error || 'Server error'), { deleting: j.code === 'deleting' && j.deleteAt });
+      throw Object.assign(new Error(j.error || 'Server error'), { deleting: j.code === 'deleting' && j.deleteAt, why: j.why });
     }
     if (action === 'getAll' || action === 'ping') combinedSync = j.capabilities?.syncBatch === true;
     if (!auth && CFG.url === url) {
@@ -2605,6 +2605,11 @@ ACT.addtransfer = () => openRecord({ type: 'transfer' });
 const FAB_ITEMS = [['income', 'inc', 'plus', 'Income'], ['expense', 'exp', 'minus', 'Expense'], ['transfer', 'trf', 'swap', 'Transfer'], ['chat', 'cht', 'chat', 'Chat']];
 // Scan receipt shows only while the server says it has a Gemini key.
 let canScan = false, canChat = false;
+// The backup reader (Veryfi) is offered only while the server says this account may use it. canBackup is never stored.
+let canBackup = false;
+const SCAN_WAIT = { backup: 30000, alone: 60000 }; // how long Gemini gets before the backup starts, or before giving up without one
+const backupKey = () => devicePrefKey('scanBackup'), useBackup = () => canBackup && LS.get(backupKey(), true) !== false;
+CHG.scanbackup = t => { LS.set(backupKey(), t.checked); };
 // Scanning is known only after the first reply from the server, so a chat that is already open gets its camera button then.
 const showScan = () => document.querySelectorAll('.ch-cam').forEach(b => { b.hidden = !canScan; });
 function fabMenu(open) {
@@ -2631,7 +2636,45 @@ function paintFab() {
 ACT.fab = () => CHAT && CHAT.min ? chatOpen() : fabMenu();
 ACT.fabclose = () => fabMenu(false);
 ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer, chat: chatSheet })[t.dataset.t](); };
-// Turns a receipt read by Gemini (see picture() in the chat) into items. The printed line amounts win over unit prices.
+/* Reads a receipt's pictures with Gemini, and with the backup when Gemini reports a problem or takes over 30 seconds.
+ * The first good answer wins. Returns { rc, by } or { err } in plain words. onBackup(why) runs when the backup starts,
+ * and live() says whether the person is still waiting: nothing more is sent once they cancelled. */
+function readReceipt(srcs, backup, onBackup, live) {
+  const pics = srcs.length > 1 ? { images: srcs } : { image: srcs[0] }, FINE = ' Your internet is fine.', LATER = ' Try again in a few minutes.';
+  return new Promise(done => {
+    let over = false, waitEnd = 0, gem = null, bk = null, started = false;
+    const finish = x => { if (over) return; over = true; clearTimeout(waitEnd); done(x); };
+    // What went wrong, from an error of api(): busy, slow, limit, setup, unread, used, or '' for a message to show as it is.
+    const reason = x => x instanceof ConnError ? { timeout: 'slow', managedauth: '', network: 'net' }[x.kind] ?? 'busy' : x.why || '';
+    const gemini = w => ({ slow: 'Gemini is taking too long', limit: 'Gemini’s free limit is reached', setup: 'Gemini isn’t working right now', unread: 'Gemini couldn’t read it' })[w] || 'Gemini is busy';
+    const settle = () => {
+      if (!gem || (started && !bk)) return;
+      const w = gem.why;
+      if (w === '') return finish({ err: gem.msg });
+      if (w === 'net' && (!bk || bk.why === 'net')) return finish({ err: isOffline() ? 'You are offline. Reading a receipt needs an internet connection.' : 'The tracker could not be reached. Check your internet connection, then try again.' });
+      const g = gemini(w) + '.';
+      if (!bk) return finish({ err: w === 'unread' ? 'Gemini couldn’t read the receipt. Try a clearer picture.' : w === 'setup' ? g + ' The tracker owner needs to check it. Enter this one by hand for now.' : w === 'limit' ? g + ' Try again later.' : g + FINE + LATER });
+      if (bk.why === '') return finish({ err: bk.msg });
+      if (bk.why === 'used') return finish({ err: g + FINE + ' This month’s free backup scans are used up, so try again in a few minutes.' });
+      if (bk.why === 'unread') return finish({ err: g + ' Veryfi couldn’t read the receipt. Try a clearer picture.' });
+      if (bk.why === 'setup') return finish({ err: g + FINE + ' The backup reader isn’t working either, so the tracker owner needs to check it.' });
+      finish({ err: 'Gemini and Veryfi are both having problems right now.' + FINE + LATER });
+    };
+    const start = why => {
+      if (over || started || !live()) return;
+      started = true; clearTimeout(waitEnd); onBackup(gemini(why));
+      api('scanReceipt', { ...pics, reader: 'backup' }).then(j => finish({ rc: j.receipt, by: 'Veryfi' }), x => { bk = { why: reason(x), msg: x.message }; settle(); });
+    };
+    waitEnd = setTimeout(() => { if (backup) return start('slow'); gem = gem || { why: 'slow' }; settle(); }, backup ? SCAN_WAIT.backup : SCAN_WAIT.alone);
+    api('scanReceipt', pics).then(j => finish({ rc: j.receipt, by: 'Gemini' }), x => {
+      if (gem) return;
+      gem = { why: reason(x), msg: x.message };
+      if (backup && gem.why && gem.why !== 'net') start(gem.why);
+      settle();
+    });
+  });
+}
+// Turns a receipt read by Gemini or the backup into items. The printed line amounts win over unit prices.
 function scannedItems(rc) {
   const items = rc.items.map((x, i) => {
     let q = x.quantity, u = x.unitPrice || r2(x.lineTotal / q), unsure = x.unsure;
@@ -2674,7 +2717,7 @@ function scannedCopy(rc) {
 }
 const scanOff = () => F.scan && F.scan.total > 0 && F.type === 'expense' ? r2(formTotal() - F.scan.total) : 0;
 function scanMsg(s = F.scan, total = formTotal(), off = scanOff()) {
-  const more = (s.noDate ? ' The date could not be read, so today is filled in.' : '') + (s.unsure ? ' Some of it was hard to read.' : '');
+  const more = (s.noDate ? ' The date could not be read, so today is filled in.' : '') + (s.unsure ? ' Some of it was hard to read.' : '') + (s.by ? ` Read by ${esc(s.by)}.` : '');
   if (!s.read) return ['', 'Fill in the details from the receipt.'];
   if (!s.total) return ['warn', '<b>The printed total could not be read.</b> Check every amount.' + more];
   if (off) return ['warn', `<b>The total here is ${fmtRaw(total)}, but the receipt says ${fmtRaw(s.total)}</b> (${fmtRaw(Math.abs(off))} ${off > 0 ? 'too much' : 'missing'}). Check the prices.${more}`];
@@ -3079,7 +3122,7 @@ function chatSheet(saved) {
     dropChips(); pend = null;
     if (R) { if (stage === 'confirm') cardOf().remove(); bot('Let’s finish this record first, or type “cancel”. Then add the picture.'); return next(); }
     stage = '';
-    bot('Add a picture of the whole receipt, laid flat in good light.<br><small>Google Gemini’s free service reads it. Google may use it to improve its products, and people there may see it. Cover names, card numbers and other private details first.</small>');
+    bot('Add a picture of the whole receipt, laid flat in good light.<br><small>Google Gemini’s free service reads it. ' + (canBackup ? 'If Gemini is slow or busy, Veryfi reads it instead, unless you turn that off. Both may use pictures to improve their products, and people at Google may see them.' : 'Google may use it to improve its products, and people there may see it.') + ' Cover names, card numbers and other private details first.</small>');
     // The Android app's own picker already offers both the camera and the gallery.
     const shot = () => $('.ch-shot', d).click(), file = () => $('.ch-file', d).click();
     chips(inAndroidWebView ? [['Take or choose a picture', file, 1]] : [['Take a picture', shot, 1], ['Choose a picture', file]], true);
@@ -3097,7 +3140,7 @@ function chatSheet(saved) {
   // The pages of one receipt, before they are read. Nothing is sent until Read receipt is tapped.
   function pages(list) {
     stage = 'pages'; pend = { pics: list }; dropChips();
-    const c = add('ch-card', '<b>Receipt pages</b><p class="mut" style="margin:2px 0 10px">Is the receipt longer? Add its other pages in order.</p><div class="picbox"></div><div class="ch-chips"><button type="button" class="btn sm pri" data-c="read">Read receipt</button><button type="button" class="btn sm" data-c="cancel">Cancel</button></div>');
+    const c = add('ch-card', '<b>Receipt pages</b><p class="mut" style="margin:2px 0 10px">Is the receipt longer? Add its other pages in order.</p><div class="picbox"></div>' + (canBackup ? `<label class="chk" style="margin-top:8px"><input type="checkbox" role="switch" data-chg="scanbackup"${useBackup() ? ' checked' : ''}><span>Use Veryfi if Gemini can’t read it</span></label>` : '') + '<div class="ch-chips"><button type="button" class="btn sm pri" data-c="read">Read receipt</button><button type="button" class="btn sm" data-c="cancel">Cancel</button></div>');
     const P = newPics(list), read = $('[data-c="read"]', c);
     picBox($('.picbox', c), P, { cap: PAGE_MAX, rc: 'scan', label: 'Take or choose pictures', more: 'Add another page', on: () => {
       read.disabled = !list.length || P.busy > 0; read.textContent = 'Read receipt' + (list.length > 1 ? ` (${list.length} pages)` : ''); C.touch();
@@ -3119,14 +3162,20 @@ function chatSheet(saved) {
     const failed = msg => scanFailed(msg, list), srcs = picSrcs(list);
     pend = { pics: list };
     if (isOffline()) return failed('You are offline. Reading a receipt needs an internet connection.');
-    const mine = ++run, wait = bot('Reading the receipt… This can take up to a minute.'); wait.classList.add('tmp'); stage = 'wait'; C.touch();
-    chips([['Cancel', () => { run++; wait.remove(); stage = ''; menu('Cancelled. Nothing was saved.'); }]]);
-    let rc = null, err = '';
-    try { rc = (await api('scanReceipt', srcs.length > 1 ? { images: srcs } : { image: srcs[0] })).receipt; } catch (x) { err = x instanceof ConnError && x.kind !== 'managedauth' ? 'The receipt reader could not be reached.' : x.message; }
+    const mine = ++run, wait = bot(''), backup = useBackup(), from = Date.now(); wait.classList.add('tmp'); stage = 'wait'; C.touch();
+    let line = '';
+    const say = t => { line = t; wait.innerHTML = esc(t) + '<small aria-hidden="true"></small>'; tick(); };
+    const tick = () => { const e = $('small', wait); if (e) e.textContent = Math.round((Date.now() - from) / 1000) + ' seconds'; };
+    const timer = setInterval(() => wait.isConnected ? tick() : clearInterval(timer), 1000);
+    say('Reading the receipt… This can take up to a minute.');
+    chips([['Cancel', () => { run++; clearInterval(timer); wait.remove(); stage = ''; menu('Cancelled. Nothing was saved.'); }]]);
+    const got = await readReceipt(srcs, backup, why => { if (mine === run && CHAT === C) say(why + ', so Veryfi is reading it…'); }, () => mine === run && CHAT === C);
+    clearInterval(timer);
     if (mine !== run || CHAT !== C) return;
     wait.remove(); dropChips();
-    if (!rc) return failed(err);
-    R = { type: 'expense', ...scannedCopy(rc), pics: list, asked: true }; next();
+    if (!got.rc) return failed(got.err);
+    const rc = got.rc;
+    R = { type: 'expense', ...scannedCopy(rc), pics: list, asked: true }; if (canBackup) R.scan.by = got.by; next();
   }
   const accChips = (key, list, more) => chips([...list.filter(a => a.id !== R[key === 'toAccountId' ? 'accountId' : 'toAccountId']).map(a => [a.name, () => { R[key] = a.id; next(); }]), ...(more ? [['Another account', () => { delete R.opts[key]; next(); }]] : [])]);
   function answer(t) {
