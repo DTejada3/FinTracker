@@ -91,6 +91,22 @@ class NotifyBridge(
         activity?.fileSaver?.finish(id)
     }
 
+    /** Android's folder picker. The answer arrives in window.financeTrackerFolder(address, name), both "" when closed. */
+    @JavascriptInterface
+    fun pickFolder(): Boolean {
+        if (!trusted()) return false
+        val saver = activity?.fileSaver ?: return false
+        saver.pickFolder()
+        return true
+    }
+
+    /** Like [saveFileFinish], but into a folder from [pickFolder]. */
+    @JavascriptInterface
+    fun saveFileFinishTo(id: String?, folder: String?) {
+        if (!trusted() || id == null || folder == null) return
+        activity?.fileSaver?.finish(id, folder)
+    }
+
     /** False on Android 9 and older, where the person picks the place on Android's Save screen. */
     @JavascriptInterface
     fun savesToDownloads(): Boolean = Build.VERSION.SDK_INT >= 29

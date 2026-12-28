@@ -100,7 +100,9 @@ class MainActivity : ComponentActivity() {
     val bridge by lazy { NotifyBridge(this, this) }
     // Registered before the activity starts, as Android requires for result launchers.
     val pictureChooser = PictureChooser(this)
-    val fileSaver = FileSaver(this) { id, status, name ->
+    val fileSaver = FileSaver(this, { folder, name ->
+        webView?.evaluateJavascript("window.financeTrackerFolder?.(${JSONObject.quote(folder)}, ${JSONObject.quote(name)})", null)
+    }) { id, status, name ->
         webView?.evaluateJavascript(
             "window.financeTrackerFileSaved?.(${JSONObject.quote(id)}, ${JSONObject.quote(status)}, ${JSONObject.quote(name)})", null
         )

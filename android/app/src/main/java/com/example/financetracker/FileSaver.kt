@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.system.ErrnoException
 import android.system.OsConstants
@@ -16,6 +17,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import org.json.JSONArray
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.UUID
@@ -26,10 +28,16 @@ import java.util.concurrent.Executors
  * Saves files the page makes (backup, CSV, images). A WebView drops blob downloads, so the page hands
  * the file over in base64 pieces: [start], [append], [finish]. The pieces go to a private cache file
  * first. Android 10 and later then copies it to Downloads, which needs no permission; Android 9 and
- * older shows Android's own Save screen. [onResult] gets the id, a status (saved, cancelled, full or
- * failed) and the saved name. The cache copy stays about an hour so [share] can offer it.
+ * older shows Android's own Save screen. With a folder from [pickFolder], the file goes there instead.
+ * [onResult] gets the id, a status (saved, cancelled, full, gone or failed) and the saved name; gone
+ * means the folder can't be used any more. [onFolder] gets the picked folder's address and name, or "". The cache copy stays about an hour so [share] can offer it.
  */
-class FileSaver(private val activity: ComponentActivity, private val onResult: (String, String, String) -> Unit) {
+class FileSaver(
+    private val activity: ComponentActivity,
+    private val onFolder: (String, String) -> Unit,
+    private val onResult: (String, String, String) -> Unit
+) {
+    private class FolderGone : IOException("folder gone")
     private class Item(val name: String, val mime: String, val file: File) { @Volatile var error: String? = null }
 
     private val items = ConcurrentHashMap<String, Item>()
@@ -46,6 +54,57 @@ class FileSaver(private val activity: ComponentActivity, private val onResult: (
         run(id) { copyTo(item, uri); item.name }
     }
 
+    private val folderScreen = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val tree = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || tree == null) return@registerForActivityResult onFolder("", "")
+        try {
+            val resolver = activity.contentResolver
+            // Keeps the access after a restart. Android limits how many are kept, so the oldest go first.
+            resolver.takePersistableUriPermission(tree, FOLDER_ACCESS)
+            resolver.persistedUriPermissions.sortedByDescending { it.persistedTime }.drop(KEEP_FOLDERS)
+                .forEach { try { resolver.releasePersistableUriPermission(it.uri, FOLDER_ACCESS) } catch (_: Exception) { } }
+            onFolder(tree.toString(), folderName(tree))
+        } catch (_: Exception) { onFolder("", "") }
+    }
+
+    /** Opens Android's folder picker; the answer goes to [onFolder]. */
+    fun pickFolder() {
+        val ask = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(FOLDER_ACCESS or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        activity.runOnUiThread { try { folderScreen.launch(ask) } catch (_: Exception) { onFolder("", "") } }
+    }
+
+    private fun folderDocument(tree: Uri) = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+
+    private fun nameOf(document: Uri): String? =
+        activity.contentResolver.query(document, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+
+    private fun folderName(tree: Uri): String = try { nameOf(folderDocument(tree)) } catch (_: Exception) { null } ?: "Folder"
+
+    /** Saves into [folder], which must be one the person picked. Android adds " (1)" to a name already taken. */
+    fun finish(id: String, folder: String) {
+        val item = items[id] ?: return report(id, "failed")
+        item.error?.let { return report(id, it) }
+        run(id) {
+            val tree = Uri.parse(folder)
+            val resolver = activity.contentResolver
+            if (resolver.persistedUriPermissions.none { it.uri == tree && it.isWritePermission }) throw FolderGone()
+            val made = try {
+                val parent = folderDocument(tree)
+                if (nameOf(parent) == null) throw FolderGone()
+                DocumentsContract.createDocument(resolver, parent, item.mime, item.name) ?: throw IOException("no entry")
+            } catch (e: Exception) {
+                throw if (e is FileNotFoundException || e is SecurityException || e is IllegalArgumentException) FolderGone() else e
+            }
+            try { copyTo(item, made) } catch (e: Exception) {
+                // Never leave half a file behind.
+                try { DocumentsContract.deleteDocument(resolver, made) } catch (_: Exception) { }
+                throw e
+            }
+            try { nameOf(made) } catch (_: Exception) { null } ?: item.name
+        }
+    }
+
     /** Removes cache copies older than an hour. Also runs when the app opens. */
     fun clearOld() {
         root.listFiles()?.filter { it.lastModified() < System.currentTimeMillis() - KEEP_MS }?.forEach {
@@ -58,7 +117,7 @@ class FileSaver(private val activity: ComponentActivity, private val onResult: (
         if (mime !in TYPES) return ""
         val id = UUID.randomUUID().toString()
         val dir = File(root, id)
-        val safe = name.replace(Regex("[^A-Za-z0-9._ -]"), "-").trimStart('.', ' ', '-').take(100).ifEmpty { "file" }
+        val safe = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "-").trimStart('.', ' ', '-').take(100).ifEmpty { "file" }
         val item = Item(safe, mime, File(dir, safe))
         items[id] = item
         try {
@@ -150,12 +209,15 @@ class FileSaver(private val activity: ComponentActivity, private val onResult: (
 
     // Android doesn't always pass the "no space" error on, so also look at what is left.
     private fun statusOf(e: Throwable): String {
+        if (e is FolderGone) return "gone"
         val noSpace = generateSequence(e) { it.cause }.take(5).any { it is ErrnoException && it.errno == OsConstants.ENOSPC }
         return if (noSpace || activity.cacheDir.usableSpace < LOW_SPACE) "full" else "failed"
     }
 
     companion object {
         private val TYPES = setOf("application/json", "text/csv", "image/png", "image/jpeg")
+        private const val FOLDER_ACCESS = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        private const val KEEP_FOLDERS = 20
         private const val MAX_BYTES = 200L * 1024 * 1024
         private const val LOW_SPACE = 20L * 1024 * 1024
         private const val KEEP_MS = 60 * 60 * 1000L
