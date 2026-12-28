@@ -857,12 +857,19 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .fold-hd .mid{flex:1;min-width:0}
 .fold-hd .mid b{display:block;font-weight:500;font-size:calc(17px*var(--fz,1));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fold-hd .mid small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note-hd{position:relative}.note-tl{display:flex;align-items:center;min-width:0}
+.note-op{min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:500;font-size:calc(17px*var(--fz,1));text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.note-op::after{content:"";position:absolute;inset:0;border-radius:var(--r)}.note-op:focus-visible{outline:0}.note-op:focus-visible::after{outline:3px solid var(--blue2);outline-offset:-3px}
+.note-dl{position:relative;z-index:1;flex:none;display:grid;place-items:center;width:44px;height:44px;margin:-10px 0 -10px 2px;padding:0;border:0;border-radius:50%;background:none;color:var(--blue);cursor:pointer}.note-dl:active{background:var(--card2)}.note-dl:disabled{opacity:.45}.note-card .fold-clip{z-index:1}
 .fold-arr{display:grid;color:var(--mut);transition:transform .18s;flex:none}
 .fold-card.open .fold-arr{transform:rotate(180deg)}
 .fold-bd{display:none;padding:12px 14px 14px;border-top:1px solid var(--line)}
 .fold-card.open .fold-bd{display:block}
 .fold-card.done .fold-hd{opacity:.62}
 .set-list{padding-top:2px}.set-top{display:flex;justify-content:flex-end;padding:0 16px}.set-top .link{background:none;border:0;min-height:44px;padding:0 4px;font-size:calc(15px*var(--fz,1));font-weight:600;text-decoration:none;cursor:pointer}
+.sv-opt{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}.sv-opt input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--blue2)}.sv-opt b{display:block;font-weight:500}.sv-opt small{display:block;margin-top:2px}.sv-opt.off{opacity:.6;cursor:default}
+.sv-now{display:flex;align-items:center;gap:10px;margin:0 0 12px 34px;padding:8px 8px 8px 12px;background:var(--card2);border:1px solid var(--line);border-radius:14px}.sv-now span{flex:1;min-width:0;overflow-wrap:anywhere}.sv-now svg{color:var(--blue);flex:none}
+.sv-row{display:flex;align-items:center;gap:14px;width:100%;min-height:56px;padding:10px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}.sv-row svg{color:var(--blue);flex:none}.sv-row span{flex:1;min-width:0;overflow-wrap:anywhere}.sv-row small{display:block}.sv-row:active{background:var(--card2)}
 .card.set-sec{padding:0;margin-block:0 10px}.set-sec h2{margin:0;font:inherit}
 .set-hd{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 14px;background:none;border:0;border-radius:inherit;text-align:left;color:inherit;font:inherit;cursor:pointer;touch-action:manipulation}
 .set-hd .mid{flex:1;min-width:0}.set-hd b{display:block;font-weight:700;font-size:calc(18px*var(--fz,1))}.set-hd small{display:block;margin-top:2px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1083,6 +1090,7 @@ const ICONS = {
   sync: 'M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z',
   handle: 'M20 9H4v2h16V9zM4 15h16v-2H4v2z',
   filter: 'M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z',
+  folder: 'M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
   download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
   person: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
   more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
@@ -1978,7 +1986,8 @@ function sheet(title, body, footer = '', cls = '') {
 }
 function confirmDlg(msg, okLabel, onOk, danger = true) {
   const d = sheet('Please confirm', `<p style="margin:6px 0 10px;line-height:1.45">${msg}</p>`, `<button class="btn" data-act="lclose">Cancel</button><button class="btn ${danger ? 'danger' : 'pri'}" id="cfok">${okLabel}</button>`);
-  $('#cfok', d).onclick = () => { closeLayer(d); onOk(); };
+  $('#cfok', d).onclick = () => { d.saved = true; closeLayer(d); onOk(); };
+  return d;
 }
 ACT.lclose = t => closeLayer(t.closest('.layer'));
 // The picture viewer. Several pictures get next and previous buttons, a counter, swipe and arrow keys.
@@ -4135,10 +4144,12 @@ function remTabs() {
 const openCardsKey = () => devicePrefKey('openCards');
 const openCards = () => new Set(LS.get(openCardsKey(), []));
 // srcs: the attached pictures. They get a paperclip on the card, which opens them without opening the card.
-function foldCard(key, lead, title, summary, body, cls = '', srcs = [], name = '') {
+// act: what follows the title in the header, such as a button. The title is then the button that opens the card, and covers the header.
+function foldCard(key, lead, title, summary, body, cls = '', srcs = [], name = '', act = '') {
   const open = openCards().has(key);
   return `<div class="card fold-card ${cls}${open ? ' open' : ''}${srcs.length ? ' has-clip' : ''}">${clipBtn('set|' + key, srcs.length, name, 'fold-clip')}
-   <button type="button" class="fold-hd" data-act="cardfold" data-k="${esc(key)}" aria-expanded="${open}">${lead}<span class="mid"><b>${title}</b><small>${summary}</small></span><span class="fold-arr">${ic('down', 24)}</span></button>
+   ${act ? `<div class="fold-hd note-hd">${lead}<div class="mid"><div class="note-tl"><button type="button" class="note-op" data-act="cardfold" data-k="${esc(key)}" aria-expanded="${open}">${title}</button>${act}</div><small>${summary}</small></div><span class="fold-arr">${ic('down', 24)}</span></div>`
+    : `<button type="button" class="fold-hd" data-act="cardfold" data-k="${esc(key)}" aria-expanded="${open}">${lead}<span class="mid"><b>${title}</b><small>${summary}</small></span><span class="fold-arr">${ic('down', 24)}</span></button>`}
    <div class="fold-bd">${body}</div></div>`;
 }
 ACT.cardfold = t => {
@@ -4200,12 +4211,104 @@ function noteBody(n) {
 function vNotes() {
   const list = notesList().sort((a, b) => (!!b.pinned - !!a.pinned) || num(b.createdAt) - num(a.createdAt));
   const icon = t => (NOTE_TYPES.find(x => x[0] === t) || NOTE_TYPES[0])[2];
-  const cards = list.map(n => [n, picSrcs(picList(n.pics))]).map(([n, pics]) => foldCard(NOTE_PREFIX + n.id, `<div class="dot" style="background:var(--blue2)">${ic(icon(n.type), 22)}</div>`, esc(n.title) + (n.pinned ? `<span class="note-pin" title="Pinned">${ic('pin', 14)}</span>` : ''), noteSummary(n),
-    noteBody(n) + picStrip('set|' + NOTE_PREFIX + n.id, pics) + `<div class="row" style="margin-top:12px"><button class="btn sm" data-act="noteedit" data-id="${esc(n.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="notedel" data-id="${esc(n.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, 'note-card', pics, n.title)).join('');
+  const cards = list.map(n => [n, picSrcs(picList(n.pics))]).map(([n, pics]) => foldCard(NOTE_PREFIX + n.id, `<div class="dot" style="background:var(--blue2)">${ic(icon(n.type), 22)}</div>`, esc(n.title), noteSummary(n),
+    noteBody(n) + picStrip('set|' + NOTE_PREFIX + n.id, pics) + `<div class="row" style="margin-top:12px"><button class="btn sm" data-act="noteedit" data-id="${esc(n.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="notedel" data-id="${esc(n.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`, 'note-card', pics, n.title,
+    (n.pinned ? `<span class="note-pin" title="Pinned">${ic('pin', 14)}</span>` : '') + `<button type="button" class="note-dl" data-act="notepic" data-id="${esc(n.id)}" title="Download as image" aria-label="Download ${esc(n.title)} as an image">${ic('download', 21)}</button>`)).join('');
   return `${remTabs()}<div class="sec"><h2>${list.length ? plural(list.length, 'note', 'notes') : 'Notes'}</h2><button class="btn sm pri" data-act="notenew">${ic('plus', 18)}New note</button></div>
   <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Text, checklists and tables. Tap a note to open it.</div>
   ${cards || `<div class="empty">No notes yet.<br>Write down account details, price lists, shopping lists or anything else.</div>`}`;
 }
+/* A note as a PNG: the title, dates, text and images on white, without any buttons. It is drawn line by line on a canvas, because
+ * Safari and some phones can't draw HTML into a picture. A wide table makes the picture wider. A very long note becomes several
+ * pictures, because phones limit how large one can be (16 million pixels on an iPhone). */
+const NP = { font: 'Inter, "Segoe UI", system-ui, sans-serif', txt: '#1E293B', mut: '#475569', line: '#CBD5E1', head: '#F1F5F9', blue: '#1D4ED8', pad: 40, max: 6000, area: 16e6 };
+const letters = t => window.Intl?.Segmenter ? [...new Intl.Segmenter().segment(t)].map(x => x.segment) : [...t];
+async function notePictures(n, pics = []) {
+  const F = (w, z) => `${w} ${z}px ${NP.font}`, P = NP.pad, m = document.createElement('canvas').getContext('2d'), rows = [];
+  try { await Promise.all([400, 600, 700].map(w => document.fonts.load(`${w} 20px Inter`, n.title + '₱'))); } catch (e) { }
+  const wide = (t, font) => { m.font = font; return m.measureText(t).width; };
+  const wrap = (t, font, max) => {
+    const out = [];
+    for (const para of String(t ?? '').split('\n')) {
+      let l = '';
+      for (let word of para.split(/(\s+)/)) {
+        if (wide((l + word).trimEnd(), font) <= max) { l += word; continue; }
+        if (l.trim()) { out.push(l.trimEnd()); l = ''; }
+        word = word.trimStart();
+        if (wide(word, font) <= max) { l = word; continue; }
+        // A word longer than the line, such as a web address, breaks where the line ends.
+        for (const ch of letters(word)) { if (l && wide(l + ch, font) > max) { out.push(l); l = ''; } l += ch; }
+      }
+      out.push(l.trimEnd());
+    }
+    return out;
+  };
+  const write = (c, t, x, y, font, color, strike) => { c.font = font; c.fillStyle = color; c.textBaseline = 'alphabetic'; c.fillText(t, x, y); if (strike && t) c.fillRect(x, y - 6, c.measureText(t).width, 1.5); };
+  const body = F(400, 19), cell = F(400, 17), head = F(600, 17), grid = n.type === 'table' ? textToTable(n.table) : null; let W = 540, cols;
+  if (grid) {
+    cols = grid[0].map((_, j) => Math.min(300, Math.max(48, ...grid.map((r, i) => Math.ceil(wide(r[j] || '', i ? cell : head))))) + 24);
+    const need = sumBy(cols, x => x); W = Math.max(540, Math.min(1600, need + 2 * P));
+    if (need > W - 2 * P) cols = cols.map(x => x * (W - 2 * P) / need);
+  }
+  const w = W - 2 * P, add = (h, draw) => rows.push({ h, draw }), day = t => fmtD(ymd(new Date(num(t))));
+  wrap(n.title, F(700, 32), w).forEach(t => add(40, (c, y) => write(c, t, P, y + 31, F(700, 32), NP.txt)));
+  const made = num(n.createdAt) ? day(n.createdAt) : '', upd = num(n.updatedAt) ? day(n.updatedAt) : '';
+  const dates = [made && 'Created ' + made, upd && upd !== made && 'Updated ' + upd].filter(Boolean).join('  ·  ');
+  if (dates) add(30, (c, y) => write(c, dates, P, y + 21, F(400, 16), NP.mut));
+  add(38, (c, y) => { c.fillStyle = NP.line; c.fillRect(P, y + 15, w, 1.5); });
+  if (grid) grid.forEach((r, i) => {
+    const f = i ? cell : head, cells = r.map((t, j) => wrap(t, f, cols[j] - 23)), h = Math.max(...cells.map(x => x.length)) * 24 + 18;
+    add(h, (c, y) => { let x = P; if (!i) { c.fillStyle = NP.head; c.fillRect(P, y, sumBy(cols, v => v), h); } c.strokeStyle = NP.line; c.lineWidth = 1; cells.forEach((l, j) => { c.strokeRect(x, y, cols[j], h); l.forEach((t, k) => write(c, t, x + 12, y + 26 + k * 24, f, NP.txt)); x += cols[j]; }); });
+  });
+  else if (n.type === 'list') (n.items || []).forEach(it => wrap(it.t, body, w - 38).forEach((t, k, all) => add(k === all.length - 1 ? 38 : 28, (c, y) => {
+    const done = it.d && !n.bullets;
+    if (!k && n.bullets) { c.fillStyle = NP.txt; c.beginPath(); c.arc(P + 10, y + 14, 3.5, 0, 7); c.fill(); }
+    else if (!k) {
+      c.beginPath(); if (c.roundRect) c.roundRect(P + 1, y + 3, 21, 21, 5); else c.rect(P + 1, y + 3, 21, 21);
+      if (done) { c.fillStyle = '#2563EB'; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(P + 6, y + 14); c.lineTo(P + 10, y + 18); c.lineTo(P + 17.5, y + 9); c.stroke(); }
+      else { c.strokeStyle = '#64748B'; c.lineWidth = 1.8; c.stroke(); }
+    }
+    write(c, t, P + 38, y + 21, body, done ? NP.mut : NP.txt, done);
+  })));
+  else if (String(n.text || '').trim()) wrap(n.text, body, w).forEach(t => add(29, (c, y) => { let x = P; t.split(/((?:https?:\/\/|www\.)\S+)/).forEach(p => { write(c, p, x, y + 21, body, /^(https?:\/\/|www\.)/.test(p) ? NP.blue : NP.txt); x += c.measureText(p).width; }); }));
+  for (const im of pics) { const k = Math.min(w / im.naturalWidth, 1100 / im.naturalHeight, 1.5), iw = im.naturalWidth * k, ih = im.naturalHeight * k; add(ih + 20, (c, y) => c.drawImage(im, P + (w - iw) / 2, y + 20, iw, ih)); }
+  const max = Math.min(NP.area / (W * 4), NP.max) - 2 * P - 30, pages = [[]], out = []; let used = 0;
+  for (const x of rows) { if (used && used + x.h > max) { pages.push([]); used = 0; } pages[pages.length - 1].push(x); used += x.h; }
+  for (const [i, p] of pages.entries()) {
+    const H = Math.ceil(sumBy(p, x => x.h)) + 2 * P + (pages.length > 1 ? 30 : 0), k = Math.min(2, Math.sqrt(NP.area / (W * H)), 12000 / H), cv = document.createElement('canvas');
+    cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+    const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); c.scale(k, k);
+    let y = P; for (const x of p) { x.draw(c, y); y += x.h; }
+    if (pages.length > 1) write(c, `${i + 1} of ${pages.length}`, P, H - 22, F(400, 15), NP.mut);
+    out.push(await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('no picture')), 'image/png')));
+    cv.width = cv.height = 0; // gives the memory back at once on iPhones
+  }
+  return out;
+}
+const sumBy = (l, f) => l.reduce((a, x) => a + f(x), 0);
+// A title as a file name: without the characters that phones and computers refuse, and short enough for all of them.
+const fileTitle = t => letters(String(t).replace(/[\\/:*?"<>|\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e]+/g, '-').replace(/\s+/g, ' ')).slice(0, 50).join('').replace(/^[. ]+|[. ]+$/g, '') || 'Note';
+let notePicBusy = false;
+ACT.notepic = async t => {
+  const n = notesList().find(x => x.id === t.dataset.id); if (!n || notePicBusy) return;
+  notePicBusy = true; toast('Creating picture…');
+  const save = async pics => {
+    const l = await notePictures(n, pics);
+    await saveFiles(l.map((blob, i) => ({ name: fileTitle(n.title) + (l.length > 1 ? ` (${i + 1} of ${l.length})` : '') + '.png', type: 'image/png', blob })), l.length > 1 ? `${l.length} pictures saved` : 'Picture saved', l.length > 1 ? `${l.length} pictures saved` : 'Picture saved');
+  };
+  const urls = [], end = () => { urls.forEach(u => URL.revokeObjectURL(u)); notePicBusy = false; }, fail = () => toast('Could not make the picture on this device');
+  try {
+    const list = picList(n.pics);
+    const got = await Promise.all(list.map(async p => {
+      if (!p.src) return null;
+      try { const im = new Image(), u = URL.createObjectURL(await receiptBlob(p.src)); urls.push(u); im.src = u; await im.decode(); return im.naturalWidth ? im : null; } catch (e) { return null; }
+    }));
+    const pics = got.filter(Boolean), miss = list.length - pics.length;
+    if (!miss) await save(pics);
+    else { $('#toast').classList.remove('on'); const d = confirmDlg(`${miss === 1 ? (list.length === 1 ? 'The image in this note' : `1 of the ${list.length} images in this note`) : `${miss} of the ${list.length} images in this note`} could not be loaded. Check your connection, or save the picture without ${miss === 1 ? 'it' : 'them'}.`, 'Save without', () => { save(pics).catch(fail).finally(end); }, false); d.onClose = ok => { if (!ok) end(); }; return; }
+  } catch (e) { fail(); }
+  end();
+};
 ACT.notenew = () => noteSheet();
 ACT.noteedit = t => noteSheet(t.dataset.id);
 ACT.notedel = t => {
@@ -4837,6 +4940,7 @@ const SET_SECS = [
   { k: 'tpl', t: 'Templates', sum: () => DB.templates.length ? plural(DB.templates.length, 'template', 'templates') : 'No templates yet' },
   { k: 'gen', t: 'General', sum: () => `Currency ${esc(DB.settings.currency || '₱')}` },
   { k: 'priv', t: 'Privacy', sum: () => AUTOHIDE ? `Amounts hide after ${plural(AUTOHIDE, 'minute', 'minutes')} away` : 'PIN and hidden amounts' },
+  { k: 'dl', t: 'Downloads', sum: () => saveToText() },
   { k: 'store', t: 'Data storage', show: () => !!managedSession && !!STORE, sum: () => STORE.ok ? STORE_NAMES[STORE.at] : '<span class="neg">Google Drive needs to be reconnected</span>' },
   { k: 'sync', t: 'Data & Sync', sum: () => !hasConnection() ? 'Local mode (not connected)' : SYNC.state === 'err' ? '<span class="neg">Last sync failed. Open to see why.</span>' : META.last ? 'Last sync ' + new Date(META.last).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Not synced yet' },
   { k: 'del', t: 'Delete account', show: () => !!managedSession && !!STORE?.del, sum: () => 'You have 14 days to change your mind' }
@@ -4912,6 +5016,7 @@ function vSettings() {
    <label class="fld" style="margin:12px 0 0"><span>Hide amounts again after I have been away</span><select data-chg="autohide">${[[0, 'Never'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes']].map(([m, l]) => `<option value="${m}" ${m === AUTOHIDE ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
    <small style="display:block;margin-top:8px">While amounts are shown, anyone who opens the app can see them without a PIN, so hide them before you hand over your phone.</small>
    <div class="row" style="margin-top:12px"><button class="btn sm" data-act="pinchange">Change PIN</button><button class="btn sm" data-act="pinforgot">Forgot PIN</button></div></div>`,
+  dl: saveToBody(),
   store: storageCard(),
   sync: `<div class="card" style="margin-top:0">
    ${managedSession ? `<p>Signed in as ${esc(managedSession.email)}</p>
@@ -5018,44 +5123,163 @@ ACT.saveconn = async () => {
   finally { connecting = false; }
   toast('Connected'); sync(true);
 };
-// Every download goes through saveFiles(). A browser downloads the files as usual. The Android app's
+/* ---------- Where downloads go ----------
+ * Kept on this device for each account: "saveTo" { m: 'dl' (Downloads, the default) | 'fold' (one folder) | 'ask', n: folder name,
+ * u: the folder's address in the Android app }. A browser's folder is a handle in IndexedDB ("saveDir").
+ * saveKind(): 'folder' where a folder can be picked (Android app 3.4 and later; Chrome and Edge), 'share' on iPhone and iPad (the share
+ * menu has Save to Files), or '' where only the browser decides. The Apps Script page is a frame, so it can't pick a folder. */
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const saveKind = () => inAndroidWebView ? (typeof window.FinanceTrackerAndroid?.pickFolder === 'function' ? 'folder' : '')
+  : typeof window.showDirectoryPicker === 'function' && window.top === window ? 'folder' : isIOS && navigator.canShare ? 'share' : '';
+const saveTo = () => { const x = LS.get(devicePrefKey('saveTo'), null) || {}, k = saveKind(), m = k && (x.m === 'ask' || (x.m === 'fold' && k === 'folder' && x.n)) ? x.m : 'dl'; return { m, n: x.n || '', u: x.u || '' }; };
+const setSaveTo = x => { LS.set(devicePrefKey('saveTo'), { ...saveTo(), ...x }); showSaveTo(); };
+let saveDir = null; // { key, dir }: the browser's folder, read once
+async function getSaveDir() { const key = devicePrefKey('saveDir'); if (saveDir?.key !== key) saveDir = { key, dir: await deviceStore.get(key) }; return saveDir.dir; }
+let folderAnswer = null;
+window.financeTrackerFolder = (uri, name) => { folderAnswer?.(uri ? { uri, name } : null); folderAnswer = null; };
+// Opens the device's folder picker and remembers the folder. Must run from a tap. Resolves to its name, or '' when nothing was picked.
+async function pickFolder() {
+  if (inAndroidWebView) {
+    const got = new Promise(ok => { folderAnswer?.(null); folderAnswer = ok; });
+    if (!window.FinanceTrackerAndroid.pickFolder()) { window.financeTrackerFolder('', ''); toast('This phone could not open its folder picker'); return ''; }
+    const f = await got; if (!f) return '';
+    LS.set(devicePrefKey('saveTo'), { ...saveTo(), n: f.name || 'Folder', u: f.uri }); return f.name || 'Folder';
+  }
+  try {
+    const dir = await window.showDirectoryPicker({ id: 'finance-tracker', mode: 'readwrite', startIn: 'documents' });
+    saveDir = { key: devicePrefKey('saveDir'), dir }; await deviceStore.set(saveDir.key, dir);
+    LS.set(devicePrefKey('saveTo'), { ...saveTo(), n: dir.name }); return dir.name;
+  } catch (e) { if (e.name !== 'AbortError') toast('This browser could not open the folder picker'); return ''; }
+}
+// The browser may ask again after a restart. Without a recent tap it refuses, and the person is asked where to save.
+async function folderReady() {
+  if (inAndroidWebView) return !!saveTo().u;
+  try { const d = await getSaveDir(), o = { mode: 'readwrite' }; return !!d && (await d.queryPermission(o) === 'granted' || await d.requestPermission(o) === 'granted'); } catch (e) { return false; }
+}
+// Asks where these files go: 'fold', 'dl', or '' when closed.
+function askPlace(files, why = '', last = !why) {
+  return new Promise(ok => {
+    const { n } = saveTo(), row = (v, i, t, s = '') => `<button type="button" class="sv-row" data-sv="${v}">${ic(i, 24)}<span>${t}${s ? `<small>${s}</small>` : ''}</span></button>`;
+    const d = sheet('Where to save?', `${why ? `<p class="neg" style="margin:4px 0 8px;line-height:1.45">${why}</p>` : ''}<p class="mut" style="margin:4px 0 8px;line-height:1.45;overflow-wrap:anywhere">${files.length > 1 ? files.length + ' files' : esc(files[0].name)}</p>
+     ${n && last ? row('last', 'folder', esc(n), why ? 'Tap to allow it again' : 'Last folder used') : ''}${row('dl', 'download', 'Downloads')}${row('pick', 'folder', n ? 'Choose another folder…' : 'Choose a folder…')}<label class="chk" style="margin-top:12px"><input type="checkbox" id="sv-al"><span>Always save here</span></label>`);
+    let v = ''; d.onClose = () => ok(v);
+    d.querySelectorAll('[data-sv]').forEach(b => { b.onclick = async () => {
+      const k = b.dataset.sv;
+      if (k === 'pick' && !await pickFolder()) return;
+      if (k === 'last' && !await folderReady()) return toast('That folder can’t be used now. Choose another one.');
+      v = k === 'dl' ? 'dl' : 'fold'; if ($('#sv-al', d).checked) setSaveTo({ m: v }); closeLayer(d);
+    }; });
+  });
+}
+// Writes files into the picked folder. Never replaces a file: a name already taken gets " (1)". Returns how many were written and why it stopped.
+async function writeToFolder(dir, files) {
+  let n = 0;
+  for (const f of files) {
+    let name = f.name;
+    try {
+      const at = f.name.lastIndexOf('.');
+      for (let i = 1; ; i++) {
+        try { await dir.getFileHandle(name); } catch (e) { if (e.name === 'NotFoundError') break; if (e.name !== 'TypeMismatchError') throw e; }
+        name = `${f.name.slice(0, at)} (${i})${f.name.slice(at)}`;
+      }
+      const h = await dir.getFileHandle(name, { create: true });
+      try { const w = await h.createWritable(); await w.write(f.blob); await w.close(); } catch (e) { try { await dir.removeEntry(name); } catch (x) { } throw e; }
+      n++;
+    } catch (e) { return { n, why: e.name === 'QuotaExceededError' ? 'full' : e.name === 'NotFoundError' || e.name === 'NotAllowedError' ? 'gone' : 'failed' }; }
+  }
+  return { n, why: '' };
+}
+const FOLDER_WHY = { gone: 'The folder can’t be used. It may have been moved, deleted or blocked.', full: 'There is no space left in that folder.', failed: 'The file could not be saved in that folder.' };
+// iPhone and iPad: the share menu, from where Save to Files picks the folder. It needs a tap just before, so ask for one when it was too long ago.
+async function shareToSave(files) {
+  const l = files.map(f => new File([f.blob], f.name, { type: f.type }));
+  if (!navigator.canShare({ files: l })) return false;
+  const share = () => navigator.share({ files: l }).then(() => true, e => { if (e.name === 'AbortError') { toast('Not saved'); return true; } throw e; });
+  try { return await share(); } catch (e) { if (e.name !== 'NotAllowedError') return false; }
+  return new Promise(ok => {
+    const d = sheet('Your file is ready', `<p style="margin:4px 0 8px;line-height:1.45">Tap Continue, then <b>Save to Files</b>, and pick the folder.</p><p class="mut" style="margin:0;overflow-wrap:anywhere">${files.map(f => esc(f.name)).join('<br>')}</p>`, '<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="sv-go">Continue</button>');
+    d.onClose = went => { if (!went) ok(true); };
+    $('#sv-go', d).onclick = () => { d.saved = true; closeLayer(d); share().then(ok, () => ok(false)); };
+  });
+}
+const saveToText = () => { const x = saveTo(); return x.m === 'ask' ? 'Ask every time' : x.m === 'fold' ? 'Save to ' + esc(x.n) : isIOS ? 'Save to your usual place' : 'Save to Downloads'; };
+function saveToBody() {
+  const k = saveKind(), x = saveTo(), old = inAndroidWebView && !k;
+  const o = (v, t, s, off) => `<label class="sv-opt${off ? ' off' : ''}"><input type="radio" name="saveto" data-chg="saveto" value="${v}"${x.m === v ? ' checked' : ''}${off ? ' disabled' : ''}><span><b>${t}</b><small>${s}</small></span></label>`;
+  const none = old ? 'Install version 3.4 of the Android app to use this.' : 'This browser doesn’t let websites use a folder.';
+  return `<div class="card" style="margin-top:0"><small style="display:block;margin-bottom:6px">Used for every file this app saves on this device: backups, records, pictures and receipts.</small>
+   ${o('dl', isIOS ? 'Your usual place' : 'Downloads folder', isIOS ? 'Where your browser saves downloads.' : inAndroidWebView && window.FinanceTrackerAndroid?.savesToDownloads?.() === false ? 'Android asks where to save each file.' : 'Your device’s normal place for downloads.')}
+   ${k === 'share' ? '' : o('fold', 'A folder I choose', k ? 'Pick it once. Files go there without asking.' : none, !k)}${x.m === 'fold' ? `<div class="sv-now">${ic('folder', 22)}<span>${esc(x.n)}</span><button class="btn sm" data-act="savepick">Change</button></div>` : ''}
+   ${o('ask', 'Ask every time', k === 'share' ? 'Opens the share menu. Tap Save to Files, then pick the folder.' : k ? 'Choose the folder at each download.' : old ? none : 'Turn this on in your browser’s own download settings.', !k)}</div>`;
+}
+function showSaveTo() { const b = $('.set-sec[data-k="dl"] .set-in'); if (b) { b.innerHTML = saveToBody(); setSums(); } }
+CHG.saveto = async t => {
+  const m = t.value;
+  // One folder needs a folder: the last one, or a new pick. Nothing changes when the picker is closed.
+  if (m === 'fold' && !(saveTo().n && await folderReady()) && !await pickFolder()) return showSaveTo();
+  setSaveTo({ m });
+};
+ACT.savepick = async () => { if (await pickFolder()) showSaveTo(); };
+// Every download goes through saveFiles(). A browser downloads the files as usual, or writes them to the picked folder. The Android app's
 // WebView drops downloads, so there the files go to the app in base64 pieces (FileSaver.kt, app 3.3
 // and later), which saves them to Downloads; "saved" shows only after the app confirms it.
 const fileSaves = new Map();
 let savingFiles = false;
 window.financeTrackerFileSaved = (id, status, name) => { fileSaves.get(id)?.({ status, name }); fileSaves.delete(id); };
 const base64Of = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
-async function saveInApp(app, { name, blob, type }) {
+async function saveInApp(app, { name, blob, type }, folder) {
   const id = app.saveFileStart(name, type);
   if (!id) return { status: 'failed' };
   // A failed piece is remembered by the app, and finishing reports why.
   for (let i = 0; i < blob.size; i += 393216) if (!app.saveFileAppend(id, await base64Of(blob.slice(i, i + 393216)))) break;
   const answer = new Promise(ok => fileSaves.set(id, ok));
-  app.saveFileFinish(id);
+  if (folder) app.saveFileFinishTo(id, folder); else app.saveFileFinish(id);
   return { id, ...await answer };
 }
 async function saveFiles(files, done, note = '') {
+  const app = window.FinanceTrackerAndroid;
+  if (inAndroidWebView && typeof app?.saveFileStart !== 'function') return updateToSave();
+  if (savingFiles) return;
+  savingFiles = true;
+  try {
+    let { m } = saveTo(), why = '', last;
+    if (m === 'ask' && saveKind() === 'share') { if (await shareToSave(files)) return; m = 'dl'; }
+    if (m === 'fold' && !await folderReady()) { m = 'ask'; last = !inAndroidWebView && !!await getSaveDir(); why = last ? `Your browser needs your OK to use ${esc(saveTo().n)} again.` : FOLDER_WHY.gone; }
+    // A folder that stops working asks again for the files that are left, so nothing is lost.
+    for (;;) {
+      if (m === 'ask') { m = await askPlace(files, why, last); last = undefined; if (!m) return toast('Not saved'); }
+      if (m === 'dl') return await saveToDevice(files, done, note);
+      const x = saveTo(), all = files.length;
+      if (inAndroidWebView) { why = await saveToDevice(files, done, note, x); if (!why) return; files = files.slice(why.n); why = FOLDER_WHY[why.why]; }
+      else {
+        const w = await writeToFolder(await getSaveDir(), files);
+        if (!w.why) return toast(`${all > 1 ? all + ' files saved' : 'Saved'} to ${x.n}`, () => ACT.goset({ dataset: { k: 'dl' } }), 'Change');
+        files = files.slice(w.n); why = FOLDER_WHY[w.why];
+      }
+      m = 'ask';
+    }
+  } finally { savingFiles = false; }
+}
+// Downloads the usual way, or in the app into folder { n, u }. A folder that can't be used returns { n: files written, why }.
+async function saveToDevice(files, done, note, folder) {
   if (!inAndroidWebView) {
     for (const { name, blob } of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
     if (note) toast(note);
     return;
   }
-  const app = window.FinanceTrackerAndroid;
-  if (typeof app?.saveFileStart !== 'function') return updateToSave();
-  if (savingFiles) return;
-  savingFiles = true;
-  const saved = []; let status = '';
+  const app = window.FinanceTrackerAndroid, saved = []; let status = '';
   try {
     for (const f of files) {
-      const r = await saveInApp(app, f);
+      const r = await saveInApp(app, f, folder?.u);
       if (r.status !== 'saved') { status = r.status; break; }
       saved.push(r);
     }
-  } catch (e) { status = 'failed'; } finally { savingFiles = false; }
+  } catch (e) { status = 'failed'; }
+  if (folder && status) return { n: saved.length, why: FOLDER_WHY[status] ? status : 'failed' };
   const why = status === 'full' ? 'Your phone is out of space.' : 'Try again.';
   if (!saved.length) return toast(status === 'cancelled' ? 'Not saved' : `Could not save the file. ${why}`);
   const d = sheet(saved.length < files.length ? `${saved.length} of ${files.length} files saved` : done,
-    `<p style="margin:4px 0 8px;line-height:1.45">${status && status !== 'cancelled' ? `The rest could not be saved. ${why} ` : ''}${app.savesToDownloads?.() === false ? 'In the place you chose.' : 'In your phone’s <b>Downloads</b> folder.'}</p><p style="margin:0 0 6px;line-height:1.6;overflow-wrap:anywhere">${saved.map(x => esc(x.name)).join('<br>')}</p>`,
+    `<p style="margin:4px 0 8px;line-height:1.45">${status && status !== 'cancelled' ? `The rest could not be saved. ${why} ` : ''}${folder ? `In <b>${esc(folder.n)}</b>.` : app.savesToDownloads?.() === false ? 'In the place you chose.' : 'In your phone’s <b>Downloads</b> folder.'}</p><p style="margin:0 0 6px;line-height:1.6;overflow-wrap:anywhere">${saved.map(x => esc(x.name)).join('<br>')}</p>`,
     `<button class="btn" id="fs-share">Share</button><button class="btn pri" data-act="lclose">Done</button>`);
   $('#fs-share', d).onclick = () => { if (!app.shareFiles(JSON.stringify(saved.map(x => x.id)))) toast(`Open ${saved.length > 1 ? 'the files' : 'the file'} from your phone to share`); };
 }
