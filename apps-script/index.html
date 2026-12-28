@@ -782,6 +782,10 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .dlpill{display:inline-flex;align-items:center;gap:4px;max-width:100%;margin-top:4px;padding:2px 7px;border-radius:7px;font-size:calc(12.5px*var(--fz,1));font-weight:500;line-height:1.35;overflow-wrap:anywhere}.dlpill .ic{flex:none}
 [data-dlp]:not(:empty){margin:0 0 6px}
 .dlseg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.dlseg .btn[data-m][aria-pressed="true"]{border-color:var(--blue);color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.dlsh{display:grid;grid-template-columns:minmax(0,1fr) 128px;gap:10px;align-items:center;min-height:48px;padding:3px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.dlsh.me{margin-bottom:16px}.debt-prev .dlbrk{margin:0 0 8px}
+.dlsh b{text-align:right;font-variant-numeric:tabular-nums}.dlsh input{text-align:right;margin:0}
+.dlbrk{display:block;margin-top:4px;color:var(--mut);font-size:calc(13px*var(--fz,1));line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.dlbrk .neg{color:var(--red)}
 .dlist{max-height:236px;overflow:auto;margin:8px 0 14px}
 .dlopt{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 12px;margin-bottom:6px;border:1px solid var(--line);border-radius:12px;background:var(--card2);color:var(--txt);text-align:left;font:inherit}
 .dlopt span{min-width:0;overflow-wrap:anywhere}.dlopt small{display:block;color:var(--mut)}.dlopt b{flex:none}
@@ -963,7 +967,7 @@ mark{background:#FDE68A;color:inherit;border-radius:3px}html[data-theme="dark"] 
 .ihit{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:44px;padding:7px 12px;text-align:left;background:rgba(37,99,235,.1);border-left:3px solid var(--blue);border-radius:4px 10px 10px 4px;font-size:calc(15px*var(--fz,1))}
 .ihit span{min-width:0;overflow-wrap:anywhere}.ihit>b{flex:none;font-weight:600;white-space:nowrap}
 .itl.on{background:rgba(37,99,235,.12);border-radius:10px;margin:0 -8px;padding:8px}
-.itl .idup{display:inline-flex;align-items:center;justify-content:center;width:40px;height:44px;margin:-14px -6px -14px -4px;vertical-align:middle;color:var(--blue);border-radius:50%}.inow{white-space:nowrap}.itl .idup:active{background:var(--card2)}
+.itl .idup{display:inline-flex;align-items:center;justify-content:center;width:40px;height:44px;margin:-14px -6px -14px -4px;vertical-align:middle;color:var(--blue);border-radius:50%}.itl .dlin{margin-left:0}.itl .dlin.none{color:var(--mut)}.itl .dlin.owe{color:var(--dowe)}.itl .dlin.lent{color:var(--dlent)}.dlone{gap:6px;margin-top:4px}.dlbrk+.dlone,.dlpill+.dlone{display:flex;margin:8px 0 2px auto}.inow{white-space:nowrap}.itl .idup:active{background:var(--card2)}
 /* Automatic rules */
 .rulebox{border-radius:12px;padding:10px 12px;margin-bottom:14px;font-size:calc(14px*var(--fz,1));line-height:1.45;border:1px solid var(--line);background:var(--card2);overflow-wrap:anywhere}
 .rulebox:empty{display:none}.rulebox .link{min-height:40px;font-size:calc(14px*var(--fz,1))}
@@ -2466,11 +2470,13 @@ const dropItems = r => { writeItems(itemsKey(r), null, null); setKept(keepKey(r)
 // part shares the items in proportion to its amount. _rec keeps the record's id.
 function expandItems(list) {
   return list.flatMap(r => {
-    const its = itemsOf(r), lent = lentItems(r), asDebt = { categoryId: 'cat_debt', subCategoryId: '', _lent: true };
-    if (its.length < 2) return [lent.has(0) ? { ...r, ...asDebt } : r];
+    const its = itemsOf(r), lent = lentParts(r, its), asDebt = { categoryId: 'cat_debt', subCategoryId: '', _lent: true };
+    // An item shared with someone gives two entries: the person's own share, and what is owed back.
+    const cut = (x, f) => { if (!f) return [x]; if (f >= 1) return [{ ...x, ...asDebt }]; const a = num(x.amount) * f, one = v => ({ ...x, _rec: r.id, qty: 1, unitAmount: r2(v), amount: v }); return [one(num(x.amount) - a), { ...one(a), ...asDebt }]; };
+    if (its.length < 2) return cut(r, lent.get(0));
     const tot = its.reduce((t, x) => t + x.a, 0); if (!(tot > 0)) return [r];
     const k = num(r.amount) / tot;
-    return its.map((x, i) => ({ ...r, ...(lent.has(i) ? asDebt : itemCat(r, x)), item: x.n || r.item, qty: x.q, unitAmount: x.u, amount: x.a * k, _rec: r.id }));
+    return its.flatMap((x, i) => cut({ ...r, ...itemCat(r, x), item: x.n || r.item, qty: x.q, unitAmount: x.u, amount: x.a * k, _rec: r.id }, lent.get(i)));
   });
 }
 // How many records a stats list holds (item entries of one record count once).
@@ -3367,7 +3373,7 @@ function chatEntry(e, hist) {
 }
 // What is typed in the open record form, in the shape openRecord takes as a copy.
 function formCopy() {
-  const s = {}; for (const k of ['type', 'date', 'accountId', 'toAccountId', 'payee', 'note', 'categoryId', 'subCategoryId', 'item', 'qty', 'unit', 'amount', 'splitOn', 'expiryDate', 'excludeFromReport', 'scan', 'noRules', 'L', 'newDebts']) if (F[k] !== undefined) s[k] = F[k];
+  const s = {}; for (const k of ['type', 'date', 'accountId', 'toAccountId', 'payee', 'note', 'categoryId', 'subCategoryId', 'item', 'qty', 'unit', 'amount', 'splitOn', 'expiryDate', 'excludeFromReport', 'scan', 'noRules', 'L', 'L0', 'newDebts']) if (F[k] !== undefined) s[k] = F[k];
   return { ...s, split: (F.split || []).map(x => ({ ...x })), disc: { ...F.disc }, tax: { ...F.tax }, pics: F.P.list.slice(), items: F.items ? F.items.map(({ P, ...x }) => ({ ...x, pics: P ? P.list.slice() : x.pics })) : null };
 }
 // The same fields for the normal record form (Edit).
@@ -5568,7 +5574,8 @@ function duplicateRecord(r) {
     amount: head.type === 'expense' ? '' : (num(head.amount) || ''), payee: head.payee || '', note: head.note || '', toAccountId: live(head.toAccountId), date: today() };
   if (reportFlagged(head)) copy.excludeFromReport = true;
   if (split) { copy.splitOn = true; copy.split = parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) })); }
-  const its = itemsOf(head); if (its.length > 1) { copy.items = its.map(x => ({ ...x, p: '', ps: [], pics: picSrcs(itemPics(x)).map(src => ({ src })) })); }
+  const its = itemsOf(head), was = linkCopies(head); if (its.length < 2) copy.L0 = was.get(0);
+  if (its.length > 1) { copy.items = its.map((x, i) => ({ ...x, L0: was.get(i), p: '', ps: [], pics: picSrcs(itemPics(x)).map(src => ({ src })) })); }
   copy.disc = discOf(head); copy.tax = taxOf(head);
   openRecord({ type: head.type, accountId: live(head.accountId) || undefined, copy });
 }
@@ -5583,7 +5590,7 @@ function duplicateItem(r, i) {
   else {
     copy.disc = off > 0 ? { v: r2(itemGross(x) - x.a + off), t: 'f' } : x.d ? { v: x.d, t: x.dt } : null;
     if (tax) copy.tax = tax.t === 'p' ? { v: tax.v, t: 'p' } : { v: r2(tax.a * k), t: 'f' };
-    copy.pics = picSrcs(itemPics(x)).map(src => ({ src }));
+    copy.pics = picSrcs(itemPics(x)).map(src => ({ src })); { const L = linkForm(head).get(i); if (L && L.s) copy.L0 = L; }
     if (off > 0) why.push(`The discount includes ${fmt(off)}, this item’s share of the discount on the total.`);
     if (tax && tax.t === 'f') why.push('The tax is this item’s share.');
   }
@@ -5687,7 +5694,7 @@ function openRecord(o = {}) {
   F.P = newPics(ex ? recPics(ex) : (F.pics || []).slice());
   { const its = ex ? itemsOf(ex) : (F.items || []); F.items = its.length > 1 ? its.map(x => ({ ...x })) : null; F.disc = { ...((ex ? discOf(ex) : F.disc) || { v: '', t: 'f' }) }; F.tax = { ...((ex ? taxOf(ex) : F.tax) || { v: '', t: 'f' }) }; }
   F.newDebts = (F.newDebts || []).slice();
-  if (ex) linksOf(ex).forEach(x => { const L = { d: x.d, acc: x.acc }; if (F.items) { if (F.items[x.i]) F.items[x.i].L = L; } else if (!x.i) F.L = L; });
+  if (ex) linkForm(ex).forEach((L, i) => { if (F.items) { if (F.items[i]) F.items[i].L = L; } else if (!i) F.L = L; });
   // A name made from the items ("Milk + 2 more") stays automatic, so it follows later item changes.
   if (F.items && F.type === 'expense' && String(F.item || '').trim() === itemsAutoName(F.items)) F.item = '';
   const copied = !ex && o.copy;
@@ -5738,6 +5745,7 @@ function renderForm() {
       + fld('Date', `<input type="date" id="f-date" value="${esc(F.date)}">`) + fld('Note', noteArea('id="f-note" data-sug="note"', F.note, 'Optional'));
   }
   if (F.from) h = `<div class="rulebox">Copied from <b>${esc(F.from.name)}</b>. Nothing is saved until you save it.${F.from.why ? ' ' + esc(F.from.why) : ''}</div>` + h;
+  h = linkSameBox() + h;
   h += reportExclusionField(F);
   if (!F.edit) h += `<button type="button" class="btn full" data-act="tplsave" style="margin-top:4px">${ic('plus', 18)}Save as template</button>`;
   $('#tplbar', FL).style.display = F.edit ? 'none' : 'block';
@@ -5778,8 +5786,8 @@ const newItem = () => ({ n: '', q: 1, u: '', d: '', dt: 'f', c: '', s: '' });
 ACT.itemdisc = t => { const x = F.items && F.items[+t.dataset.i]; if (!x) return; x.dOn = true; renderForm(); };
 ACT.itemadd = () => {
   if (!F.items) {
-    const first = F.type === 'expense' ? { ...newItem(), n: String(F.item || '').trim(), q: num(F.qty) > 0 ? F.qty : 1, u: num(F.unit) || '', L: F.L } : { ...newItem(), u: num(F.amount) || '' };
-    F.L = null;
+    const first = F.type === 'expense' ? { ...newItem(), n: String(F.item || '').trim(), q: num(F.qty) > 0 ? F.qty : 1, u: num(F.unit) || '', L: F.L, L0: F.L0 } : { ...newItem(), u: num(F.amount) || '' };
+    F.L = F.L0 = null;
     F.items = [first, newItem()];
     if (F.type === 'expense') F.item = '';
   } else F.items.push(newItem());
@@ -5794,7 +5802,7 @@ ACT.itemdel = t => {
     const x = F.items[0] || newItem(), own = num(x.d) > 0, rec = num(F.disc.v) > 0;
     const had = taxable() ? own && rec : num(gone && gone.d) > 0 || own || rec;
     if (!taxable()) F.disc = { v: '', t: 'f' }; else if (own && !rec) F.disc = { v: x.d, t: x.dt === 'p' ? 'p' : 'f' };
-    if (F.type === 'expense') { F.item = String(F.item || '').trim() || x.n; F.qty = num(x.q) > 0 ? x.q : 1; F.unit = x.u; F.L = x.L || null; } else F.amount = itemGross(x) || '';
+    if (F.type === 'expense') { F.item = String(F.item || '').trim() || x.n; F.qty = num(x.q) > 0 ? x.q : 1; F.unit = x.u; F.L = x.L || null; F.L0 = x.L0 || null; } else F.amount = itemGross(x) || '';
     // The last item's photos become the record's pictures when it has none.
     const pic = picSrcs(itemPics(x)), moved = pic.length && F.type === 'expense' && !F.P.busy && !picSrcs(F.P.list).length; if (moved) F.P = newPics(pic.map(src => ({ src })));
     F.items = null; const lost = [had && (taxable() ? 'the item discount' : 'discounts'), pic.length && !moved && 'the item photos'].filter(Boolean).join(' and ');
@@ -5857,7 +5865,7 @@ function updTotal() {
   if (fo || fx) { const s = formSums(); if (fo) fo.textContent = s.off ? '-' + fmt(s.off) : ''; if (fx) fx.textContent = s.tax ? '+' + fmt(s.tax) : ''; }
   const nm = g('f-item'); if (nm && F.items) nm.placeholder = itemsAutoName(F.items);
   $('#rnum', FL).textContent = t ? nf(t) : '0';
-  updSplit(); updScan();
+  updSplit(); updScan(); linkRecalc();
 }
 function bindForm() {
   const bi = (id, key, after) => { const e = g(id); if (e) e.addEventListener('input', () => { F[key] = e.value; if (after) after(); }); };
@@ -5986,7 +5994,7 @@ ACT.rsave = () => {
     if (!canSetReportExclusion()) return bad(reportExclusionUpgrade);
     rec.excludeFromReport = reportFlagged(F);
   } else if (current && reportFlagged(current)) rec.excludeFromReport = true;
-  const links = formLinks(its, rec.amount); if (!links) return bad('A linked debt is no longer there. Tap the debt icon and choose again.');
+  const links = formLinks(its, rec.amount); if (!links) return bad('A linked debt is no longer there. Tap the debt icon and choose again.'); if (links.err) return bad(links.err);
   const less = F.lessOk ? '' : paidMore(F.edit ? [dlKey({ id: F.id })] : [], links);
   if (less) return confirmDlg(less + ' Save anyway?', 'Save anyway', () => { F.lessOk = true; ACT.rsave(); }, false);
   if (t === 'expense' && F.splitOn && !F.debtId) return saveSplit(rec, its, said, links);
@@ -6064,6 +6072,8 @@ function adjustDebtPaid(r, delta) {
  *  - I owe: income into acc (someone else covered the item, so its amount goes back)
  *  - Owed to me, paid from another account: a transfer from acc to the transaction's account
  * Owed to me from the same account needs none. Those rows are never edited on their own (isLinkRow); writeLinks() makes them.
+ * An owed item can be split with one or more people (since version 96): it then has one link per person, each with that person's
+ * amount and m, 'e' (equal shares) or 'c' (typed amounts). Whatever the links don't take is the person's own share.
  * Items owed to me aren't the person's spending: expandItems() marks them _lent and statRecs() leaves them out. */
 const LINK_PREFIX = 'dlink:', LINK_ROW = 'idl_', LINK_NAME = { owe: 'I owe', lent: 'Owed to me' };
 const dlKey = r => LINK_PREFIX + itemsKey(r).slice(ITEMS_PREFIX.length);
@@ -6071,11 +6081,18 @@ const isLinkRow = r => String(r.id).startsWith(LINK_ROW);
 const debtById = id => DB.debts.find(d => d.id === id);
 function linksAt(key) {
   const v = key && (DB.settings || {})[key]; if (!v) return [];
-  try { const a = JSON.parse(v); return Array.isArray(a) ? a.filter(x => x && x.d && num(x.a) > 0).map(x => ({ i: num(x.i), d: String(x.d), a: r2(num(x.a)), acc: String(x.acc ?? '') })) : []; } catch (e) { return []; }
+  try { const a = JSON.parse(v); return Array.isArray(a) ? a.filter(x => x && x.d && num(x.a) > 0).map(x => ({ i: num(x.i), d: String(x.d), a: r2(num(x.a)), acc: String(x.acc ?? ''), ...(x.m ? { m: x.m === 'e' ? 'e' : 'c' } : {}) })) : []; } catch (e) { return []; }
 }
 // The links of a record whose debt still exists.
 const linksOf = r => r && r.type === 'expense' && !r.debtId ? linksAt(dlKey(r)).filter(x => debtById(x.d)) : [];
-const lentItems = r => new Set(linksOf(r).filter(x => debtById(x.d).direction === 'lent').map(x => x.i));
+// Which part of each item (0 to 1) is owed back by someone.
+function lentParts(r, its) {
+  const m = new Map(); linksOf(r).forEach(x => { if (debtById(x.d).direction === 'lent') m.set(x.i, (m.get(x.i) || 0) + x.a); });
+  if (m.size) { const all = itemTotals(r, its); m.forEach((a, i) => m.set(i, all[i] > 0 ? Math.min(1, a / all[i]) : 1)); }
+  return m;
+}
+// What each item of a saved transaction costs in the end, over all its split payment parts.
+const itemTotals = (r, its = itemsOf(r)) => { const all = r2(splitPartsOf(r).reduce((t, x) => t + num(x.amount), 0)); return its.length > 1 ? itemShares(its.map(x => x.a), all) : [all]; };
 // How much of a record (or of one split part) is owed back by someone.
 function lentAmount(r) {
   const lent = linksOf(r).filter(x => debtById(x.d).direction === 'lent').reduce((t, x) => t + x.a, 0); if (!lent) return 0;
@@ -6113,7 +6130,11 @@ function linkRows(key, parts, names, links, debtOfLink) {
     const acc = x.acc === 'same' ? r.accountId : x.acc, name = names[x.i] || r.item;
     const row = { id: LINK_ROW + key.slice(LINK_PREFIX.length) + '_' + x.i, date: r.date, accountId: acc, toAccountId: '', qty: 1, categoryId: '', subCategoryId: '', unitAmount: x.a, amount: x.a, payee: '', note: '', image: '', plannedId: '', debtId: d.id, createdAt: r.createdAt };
     if (d.direction === 'owe') { if (acc) rows.push({ ...row, type: 'income', item: `Loan from ${d.person} (${name})`, categoryId: 'cat_debt', payee: d.person }); }
-    else if (acc && x.acc !== 'same' && !accs.includes(acc)) rows.push({ ...row, type: 'transfer', item: 'Transfer', toAccountId: r.accountId, note: `${name} for ${d.person}` });
+    else if (acc && x.acc !== 'same' && !accs.includes(acc)) {
+      // One transfer per item, for everyone who shares it.
+      const had = rows.find(y => y.id === row.id); if (had) { had.amount = had.unitAmount = r2(had.amount + x.a); had.note += ', ' + d.person; }
+      else rows.push({ ...row, type: 'transfer', item: 'Transfer', toAccountId: r.accountId, note: `${name} for ${d.person}` });
+    }
   });
   return rows;
 }
@@ -6142,15 +6163,18 @@ function writeLinks(oldKey, newKey, links, fresh = []) {
     const mine = DB.records.filter(r => isLinkRow(r) && base.some(b => r.id.startsWith(b) && /^\d+$/.test(r.id.slice(b.length))));
     mine.forEach(r => { if (!ids.has(r.id)) del('Records', r.id); });
     rows.forEach(x => { const y = mine.find(r => r.id === x.id); if (!y || Object.keys(x).some(k => String(y[k] ?? '') !== String(x[k]))) up('Records', x); });
-    if (links.length) setSetting(newKey, JSON.stringify(links.map(({ i, d, a, acc }) => ({ i, d, a, acc }))));
+    if (links.length) setSetting(newKey, JSON.stringify(links.map(({ i, d, a, acc, m }) => ({ i, d, a, acc, ...(m ? { m } : {}) }))));
     [oldKey, newKey].forEach(k => { if (stored(k) && !(k === newKey && links.length)) del('Settings', k); });
   });
 }
 // After a record's date or account changed outside the form.
 const relink = id => { const r = DB.records.find(x => x.id === id), k = r && dlKey(r); if (k && linksAt(k).length) writeLinks(k, k, linksAt(k)); };
 const dropLinks = r => writeLinks(dlKey(r), null, []);
-// Takes every item off a debt that is being deleted.
-const unlinkDebt = id => [...new Set(linkedTo(id).map(x => dlKey(x.rec)))].forEach(k => writeLinks(k, k, linksAt(k).filter(x => x.d !== id)));
+// Takes every item off a debt that is being deleted. The others who share such an item keep their amounts, so its split is no longer equal.
+const unlinkDebt = id => [...new Set(linkedTo(id).map(x => dlKey(x.rec)))].forEach(k => {
+  const l = linksAt(k), cut = new Set(l.filter(x => x.d === id).map(x => x.i));
+  writeLinks(k, k, l.filter(x => x.d !== id).map(x => x.m && cut.has(x.i) ? { ...x, m: 'c' } : x));
+});
 // Says when a change leaves a debt smaller than what was already paid on it. keys are the links that go, links the new ones.
 function paidMore(keys, links = []) {
   const change = new Map(), add = (id, v) => change.set(id, r2((change.get(id) || 0) + v));
@@ -6168,7 +6192,13 @@ function linkDropText(recs) {
   return ` ${n === 1 ? 'Its linked amount is' : 'Their linked amounts are'} also taken off the debt${n === 1 ? '' : 's'}.${less ? '<br><br>' + less + '<br><br>' : ''}`;
 }
 const linkMark = (dir, person) => `<span class="dlpill ${dir}">${ic('dl' + dir, 16)}<span>${LINK_NAME[dir]} · ${esc(person)}</span></span>`;
-const linkTag = (r, i) => { const x = linksOf(r).find(y => y.i === i), d = x && debtById(x.d); return d ? linkMark(d.direction, d.person) : ''; };
+// "Total | My Share | Debt Added" of a split item. list is [{ d, a }].
+const linkCut = (total, list, find) => { const added = r2(list.reduce((t, x) => t + x.a, 0));
+  return `<span class="dlbrk">Total: ${fmt(total)} | My Share: ${fmt(r2(total - added))} | Debt Added: ${fmt(added)}${list.length > 1 ? '<br>' + list.map(x => `${esc(find(x.d).person)} ${fmt(x.a)}`).join(' · ') : ''}</span>`; };
+function linkTag(r, i) {
+  const l = linksOf(r).filter(y => y.i === i); if (!l.length) return '';
+  return linkMark(debtById(l[0].d).direction, l.map(x => debtById(x.d).person).join(', ')) + (l[0].m ? linkCut(itemTotals(r)[i] || 0, l, debtById) : '');
+}
 function linkBadges(r) {
   const seen = new Map(); linksOf(r).forEach(x => { const d = debtById(x.d); seen.set(debtKey(d.direction, d.person), d); });
   const l = [...seen.values()];
@@ -6178,7 +6208,7 @@ function linkBadges(r) {
 function linkRowDetail(r) {
   const x = linkedTo(r.debtId).find(y => r.id === LINK_ROW + dlKey(y.rec).slice(LINK_PREFIX.length) + '_' + y.i), d = debtById(r.debtId);
   const line = (k, v) => `<div class="subrow" style="padding-left:0"><span class="mut">${k}</span><span style="text-align:right;max-width:65%">${v}</span></div>`;
-  const s = sheet('Linked entry', `<div style="text-align:center;margin:4px 0 12px"><b style="font-size:calc(30px*var(--fz,1))">${fmt(num(r.amount))}</b>${d ? '<br>' + linkMark(d.direction, d.person) : ''}</div>`
+  const s = sheet('Linked entry', `<div style="text-align:center;margin:4px 0 12px"><b style="font-size:calc(30px*var(--fz,1))">${fmt(num(r.amount))}</b>${d ? '<br>' + linkMark(d.direction, (x ? linksAt(dlKey(x.rec)).filter(y => y.i === x.i).map(y => debtById(y.d)).filter(Boolean) : [d]).map(y => y.person).join(', ')) : ''}</div>`
     + (x ? line('Item', esc(x.name)) : '') + line('Date', fmtD(r.date)) + (r.type === 'transfer' ? line('From', accTag(r.accountId)) + line('To', accTag(r.toAccountId)) : line('Added to', accTag(r.accountId)))
     + `<p class="mut">The app added this for an item marked as debt. It changes or goes away with the purchase, and it isn’t counted in your stats.</p>`,
     `<button class="btn" data-act="lclose">Close</button>${x ? '<button class="btn pri" id="lk-open">Open purchase</button>' : '<button class="btn danger" id="lk-del">Delete</button>'}`);
@@ -6187,93 +6217,201 @@ function linkRowDetail(r) {
   const e = $('#lk-del', s); if (e) e.onclick = () => { closeLayer(s); confirmDlg('The purchase of this entry is gone. Delete the entry? The account balance will update.', 'Delete', () => { del('Records', r.id); render(); }); };
 }
 // ---- In the record form: F.L holds a single item's link and item.L a line item's, as { d, acc }. New debts wait in F.newDebts.
+// A split item adds s ('e' equal, 'c' custom), p (the debts that share it) and v (the typed amounts by debt); d is then the first of p.
+// L0 on a duplicate is the original's split, for "Use the same split".
+function linkForm(r) {
+  const m = new Map(), all = linksAt(dlKey(r));
+  linksOf(r).forEach(x => {
+    const L = m.get(x.i); if (L && L.s) { L.p.push(x.d); L.v[x.d] = x.a; } else if (!L) m.set(x.i, { d: x.d, acc: x.acc, ...(x.m ? { s: x.m, p: [x.d], v: { [x.d]: x.a } } : {}) });
+  });
+  // When one of the debts is gone, the others keep their amounts.
+  m.forEach((L, i) => { if (!L.s) return; if (L.p.length < all.filter(x => x.i === i).length) L.s = 'c'; if (L.s === 'e') L.v = {}; });
+  return m;
+}
+const linkCopies = r => { const m = linkForm(r); return [...m.values()].some(L => L.s) ? m : new Map(); };
+// Who owes what for an item of this amount: { list: [{ d, a }], me, err }. Centavos that don't divide stay with the person.
+function linkShares(L, amount) {
+  if (!L.s) return { list: [{ d: L.d, a: amount }], me: 0, err: '' };
+  const each = Math.floor(Math.round(amount * 100) / (L.p.length + 1)) / 100, list = L.p.map(d => ({ d, a: L.s === 'e' ? each : r2(num(L.v[d])) })), me = r2(amount - list.reduce((t, x) => t + x.a, 0));
+  const err = me < 0 ? (amount > 0 ? `Their shares are ${fmt(-me)} more than the price.` : 'Enter the item’s price first, then each person’s amount.') : list.some(x => !(x.a > 0)) && (amount > 0 || L.s === 'c') ? (L.s === 'e' ? 'The price is too small to split.' : 'Enter an amount for each person.') : '';
+  return { list, me, err };
+}
+const formShares = total => F.items ? itemShares(F.items.map(itemSub), total) : [total];
+ACT.dlsame = () => { (F.items || [F]).forEach(x => { if (x.L0 && !x.L) x.L = x.L0; x.L0 = null; }); renderForm(); };
+function linkSameBox() {
+  const l = taxable() ? (F.items || [F]).map(x => x.L0).filter(L => L && (L.s ? L.p : [L.d]).every(formDebt)) : []; if (!l.length) return '';
+  const who = [...new Set(l.flatMap(L => L.s ? L.p : [L.d]).map(id => formDebt(id).person))];
+  return `<div class="rulebox">This copy has no debt yet. The original was shared with <b>${esc(who.join(', '))}</b>.<br><button type="button" class="btn sm" data-act="dlsame" style="margin-top:8px">Use the same split</button></div>`;
+}
 const linkAt = i => i < 0 ? F.L : F.items && F.items[i] && F.items[i].L;
 const formDebt = id => debtById(id) || (F.newDebts || []).find(d => d.id === id);
+const linkWho = L => (L.s ? L.p : [L.d]).map(formDebt).filter(Boolean).map(d => d.person).join(', ');
 const linkBtnIn = i => {
-  const L = linkAt(i), d = L && formDebt(L.d), dir = d ? d.direction : 'none';
-  return `<button type="button" class="dlbtn ${d ? dir : ''}" data-act="dlopen" data-i="${i}" title="${d ? LINK_NAME[dir] : 'Mark as debt'}" aria-label="${d ? `${LINK_NAME[dir]}, ${esc(d.person)}. Change the debt` : 'Mark as debt'}${i < 0 ? '' : `, item ${i + 1}`}">${ic('dl' + dir, 22)}</button>`;
+  const L = linkAt(i), d = L && formDebt(L.d), dir = d ? d.direction : 'none', who = d ? linkWho(L) : '';
+  return `<button type="button" class="dlbtn ${d ? dir : ''}" data-act="dlopen" data-i="${i}" title="${d ? LINK_NAME[dir] : 'Mark as debt'}" aria-label="${d ? `${LINK_NAME[dir]}, ${esc(who)}. Change the debt` : 'Mark as debt'}${i < 0 ? '' : `, item ${i + 1}`}">${ic('dl' + dir, 22)}</button>`;
 };
-const linkPillIn = i => { const L = linkAt(i), d = L && formDebt(L.d); return d ? linkMark(d.direction, d.person) : ''; };
+const linkPillIn = i => {
+  const L = linkAt(i), d = L && formDebt(L.d); if (!d) return ''; if (!L.s || !L.p.every(formDebt)) return linkMark(d.direction, linkWho(L));
+  const a = formShares(formTotal())[Math.max(0, i)], c = linkShares(L, a);
+  return linkMark(d.direction, linkWho(L)) + (c.err ? `<span class="dlbrk"><b class="neg">${c.err}</b> Tap the icon to fix the split.</span>` : linkCut(a, c.list, formDebt));
+};
+// The shares follow the price while it is typed.
+const linkRecalc = () => FL.querySelectorAll('[data-dlp]').forEach(e => { const i = +e.dataset.dlp, L = linkAt(i); if (L && L.s) e.innerHTML = linkPillIn(i); });
 const linkBtn = i => taxable() ? linkBtnIn(i) : '', linkPill = i => taxable() ? `<div data-dlp="${i}">${linkPillIn(i)}</div>` : '';
 function linkPaint(i) {
   const b = FL && FL.querySelector(`.dlbtn[data-i="${i}"]`), p = FL && FL.querySelector(`[data-dlp="${i}"]`);
   if (b) b.outerHTML = linkBtnIn(i); if (p) p.innerHTML = linkPillIn(i);
 }
-// The links to save, with their amounts, or null when a chosen debt is gone. its are the checked items.
+// The links to save, with their amounts, null when a chosen debt is gone, or { err } when a split doesn't add up. its are the checked items.
 function formLinks(its, total) {
   if (!taxable()) return [];
   const src = F.items || [F], shares = F.items ? itemShares((its || F.items).map(x => x.a ?? itemSub(x)), total) : [total], out = [];
   for (let i = 0; i < src.length; i++) {
     const L = src[i].L; if (!L) continue;
-    if (!formDebt(L.d)) return null;
-    if (shares[i] > 0) out.push({ i, d: L.d, a: shares[i], acc: L.acc });
+    if (!(L.s ? L.p : [L.d]).every(formDebt)) return null;
+    if (!(shares[i] > 0)) continue;
+    const c = linkShares(L, shares[i]); if (c.err) return { err: `${String((F.items ? src[i].n : F.item) || '').trim() || 'Split'}: ${c.err}` };
+    c.list.forEach(x => out.push({ i, d: x.d, a: x.a, acc: L.acc, ...(L.s ? { m: L.s } : {}) }));
   }
   return out;
 }
 ACT.dlopen = t => linkSheet(+t.dataset.i);
-function linkSheet(i) {
+function linkSheet(i, saved) {
   const item = i < 0 ? F : F.items[i]; if (!item) return;
   const L = item.L && formDebt(item.L.d) ? item.L : null, name = String((i < 0 ? F.item : item.n) || '').trim() || (i < 0 ? 'This item' : `Item ${i + 1}`);
   const accs = F.splitOn ? F.split.map(x => x.accountId) : [F.accountId], main = accs[0], mainName = accById(main) ? accById(main).name : 'this transaction’s account';
   const total = formTotal(), amount = F.items ? itemShares(F.items.map(itemSub), total)[i] : total;
-  const st = { dir: L ? formDebt(L.d).direction : 'lent', d: L ? L.d : '', acc: L ? L.acc : 'same', person: '', note: '', err: '' };
-  const d = sheet(esc(name) + ' · ' + fmt(amount), '<div id="dl-b"></div>', `${L ? '<button class="btn danger" id="dl-rm">Remove</button>' : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="dl-ok">Done</button>`);
-  const people = () => { const l = DB.debts.filter(x => x.direction === st.dir && (!isDebtSettled(x) || x.id === st.d)).concat(F.newDebts.filter(x => x.direction === st.dir)); return l.sort((a, b) => a.person.localeCompare(b.person) || String(a.date || '').localeCompare(String(b.date || ''))); };
-  // Balances and the debt before and after saving the whole form: what is saved now comes out, the form goes in.
+  const st = { dir: L ? formDebt(L.d).direction : 'lent', d: L ? L.d : '', acc: L ? L.acc : 'same', person: '', note: '', err: '',
+    split: !!(L && L.s), mode: L && L.s === 'c' ? 'c' : 'e', ps: L && L.s ? L.p.filter(formDebt) : [], v: L && L.v ? { ...L.v } : {}, typed: !!(L && L.s === 'c'), adding: false, fresh: [] };
+  const find = id => formDebt(id) || st.fresh.find(x => x.id === id), on = id => st.split ? st.ps.includes(id) : st.d === id;
+  // What the choices here would save for this item.
+  const cur = () => st.split ? { d: st.ps[0], acc: st.acc, s: st.mode, p: st.ps, v: st.v } : { d: st.d && st.d !== 'new' ? st.d : '?', acc: st.acc };
+  const shares = () => st.split && !st.ps.length ? { list: [], me: amount, err: '' } : linkShares(cur(), amount);
+  const d = sheet(esc(name) + ' · ' + fmt(amount), '<div id="dl-b"></div>', `${L ? '<button class="btn danger" id="dl-rm">Remove</button>' : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="dl-ok">${saved ? 'Save' : 'Done'}</button>`);
+  const people = () => { const l = DB.debts.filter(x => x.direction === st.dir && (!isDebtSettled(x) || on(x.id))).concat(F.newDebts.concat(st.fresh).filter(x => x.direction === st.dir)); return l.sort((a, b) => a.person.localeCompare(b.person) || String(a.date || '').localeCompare(String(b.date || ''))); };
+  // Balances and the debts before and after saving the whole form: what is saved now comes out, the form goes in.
   const preview = () => {
-    const old = F.edit ? dlKey({ id: F.id }) : null, was = old ? linkRecs(old) : [], diff = {}, b = balances();
+    const old = F.edit ? dlKey({ id: F.id }) : null, was = old ? linkRecs(old) : [], diff = {}, b = balances(), own = shares();
+    if (st.split) { own.list.forEach(x => { const e = $(`[data-h="${x.d}"]`, d); if (e) e.textContent = fmt(x.a); }); const e = $('#dl-me', d); if (e) { e.textContent = fmt(own.me); e.classList.toggle('neg', own.me < 0); } }
     const move = (r, k) => { const v = k * num(r.amount), add = (a, n) => { if (accById(a)) diff[a] = r2((diff[a] || 0) + n); }; if (r.type === 'income') add(r.accountId, v); else add(r.accountId, -v); if (r.type === 'transfer') add(r.toAccountId, v); };
     was.concat(old ? DB.records.filter(r => isLinkRow(r) && r.id.startsWith(LINK_ROW + old.slice(LINK_PREFIX.length) + '_')) : []).forEach(r => move(r, -1));
     const parts = F.splitOn ? F.split.map(x => ({ type: 'expense', accountId: x.accountId, amount: num(x.amount), item: '' })) : [{ type: 'expense', accountId: F.accountId, amount: total, item: '' }];
-    const fake = { id: '?', person: st.person, direction: st.dir }, src = F.items || [F], sh = F.items ? itemShares(F.items.map(itemSub), total) : [total], me = i < 0 ? 0 : i;
-    const links = src.map((x, k) => k === me ? { i: k, d: st.d && st.d !== 'new' ? st.d : '?', a: sh[k], acc: st.acc } : x.L ? { i: k, d: x.L.d, a: sh[k], acc: x.L.acc } : null).filter(Boolean);
-    const get = id => id === '?' ? fake : formDebt(id);
+    const fake = { id: '?', person: st.person, direction: st.dir }, src = F.items || [F], sh = formShares(total), me = i < 0 ? 0 : i;
+    const links = src.flatMap((x, k) => k === me ? own.list.map(y => ({ i: k, d: y.d, a: y.a, acc: st.acc })) : x.L ? linkShares(x.L, sh[k]).list.map(y => ({ i: k, d: y.d, a: y.a, acc: x.L.acc })) : []);
+    const get = id => id === '?' ? fake : find(id);
     parts.concat(linkRows(LINK_PREFIX, parts, [], links, get)).forEach(r => move(r, 1));
-    const line = (n, a, z) => `<p><span>${n}</span><span>${a} → <b>${z}</b></span></p>`;
-    let h = '';
-    if (st.d) {
-      const x = st.d === 'new' ? null : debtById(st.d), left = x ? debtLeft(x) : 0, add = links.filter(l => l.d === (st.d === 'new' ? '?' : st.d)).reduce((t, l) => t + l.a, 0) - (x ? linksAt(old).filter(l => l.d === st.d).reduce((t, l) => t + l.a, 0) : 0);
-      h += line(st.d === 'new' ? 'New debt' : esc(get(st.d).person), fmt(left), fmt(Math.max(0, r2(left + add))));
-    }
+    const line = (n, a, z) => `<p><span>${n}</span><span>${a} → <b>${z}</b></span></p>`, sum = (l, id) => l.filter(x => x.d === id).reduce((t, x) => t + x.a, 0);
+    let h = (st.split ? st.ps : st.d ? [st.d === 'new' ? '?' : st.d] : []).map(id => {
+      const x = debtById(id), left = x ? debtLeft(x) : 0;
+      return line(id === '?' ? 'New debt' : esc(get(id).person), fmt(left), fmt(Math.max(0, r2(left + sum(links, id) - (x ? sum(linksAt(old), id) : 0)))));
+    }).join('');
     h += Object.keys(diff).filter(a => Math.abs(diff[a]) > 0.004).map(a => { const ac = accById(a), v = n => fmt(r2(isCredit(ac) ? -n : n) || 0); return line(esc(ac.name) + (isCredit(ac) ? ' (owed)' : ''), v(num(b[a])), v(num(b[a]) + diff[a])); }).join('');
-    $('#dl-prev', d).innerHTML = (st.err ? `<b class="neg" role="alert">${st.err}</b>` : '') + (h ? '<b>After saving</b>' + h : 'Account balances stay the same.');
+    const err = st.err ? `<b class="neg" role="alert">${st.err}</b>` : '', cut = st.split && st.ps.length;
+    $('#dl-prev', d).innerHTML = err && cut ? err : err + (cut ? linkCut(amount, own.list, find) : '') + (h ? '<b>After saving</b>' + h : 'Account balances stay the same.');
   };
   const draw = () => {
-    const owe = st.dir === 'owe', other = DB.accounts.filter(a => (!a.archived || a.id === st.acc) && !(owe ? [main] : accs).includes(a.id)).sort((a, b) => (a.order || 0) - (b.order || 0));
+    const owe = st.dir === 'owe', other = DB.accounts.filter(a => (!a.archived || a.id === st.acc) && !(owe ? [main] : accs).includes(a.id)).sort((a, b) => (a.order || 0) - (b.order || 0)), making = st.split ? st.adding : st.d === 'new';
     if (st.acc !== 'same' && !(st.acc === '' && owe) && !other.some(a => a.id === st.acc)) st.acc = 'same';
     const at = $('.dlist', d) ? $('.dlist', d).scrollTop : -1;
     $('#dl-b', d).innerHTML = `<div class="dlseg">${['owe', 'lent'].map(k => `<button type="button" class="btn ${k}" data-dir="${k}" aria-pressed="${st.dir === k}">${ic('dl' + k, 20)}${LINK_NAME[k]}</button>`).join('')}</div>
-      <small class="mut">${owe ? 'Someone else covered this for you.' : 'You paid for this for someone else.'}</small>
-      <div class="dlist">${people().map(x => `<button type="button" class="dlopt" data-d="${esc(x.id)}" aria-pressed="${st.d === x.id}"><span>${esc(x.person)}<small>${debtById(x.id) ? esc(x.note || 'No reason given') + (x.date ? ' · ' + fmtDS(x.date) : '') : 'New debt'}</small></span>${debtById(x.id) ? `<b>${fmt(debtLeft(x))}</b>` : ''}</button>`).join('')}
-      <button type="button" class="dlopt" data-d="new" aria-pressed="${st.d === 'new'}"><span>+ Create new debt</span></button></div>
-      ${st.d === 'new' ? fld('Person / company', `<input type="text" id="dl-person" data-sug="person" value="${esc(st.person)}" placeholder="Who is it?" autocomplete="off">`, 1) + fld('Reason (optional)', noteArea('id="dl-note"', st.note, name)) : ''}
-      ${fld(owe ? 'Add the money to' : 'Paid from', `<select id="dl-acc"><option value="same">${!owe && F.splitOn ? 'The accounts in this split payment' : esc(mainName) + ' (this transaction)'}</option>${other.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}${owe ? `<option value="">No account (I paid it from ${esc(mainName)})</option>` : ''}</select>`)}
+      ${owe ? '' : `<label class="chk"><input type="checkbox" role="switch" id="dl-split" ${st.split ? 'checked' : ''}><div>Split expense<small>Share the price between you and others.</small></div></label>`}
+      <small class="mut">${owe ? 'Someone else covered this for you.' : st.split ? 'Who shares it with you? Choose one or more.' : 'You paid for this for someone else.'}</small>
+      <div class="dlist">${people().map(x => `<button type="button" class="dlopt" data-d="${esc(x.id)}" aria-pressed="${on(x.id)}"><span>${esc(x.person)}<small>${debtById(x.id) ? esc(x.note || 'No reason given') + (x.date ? ' · ' + fmtDS(x.date) : '') : 'New debt'}</small></span>${debtById(x.id) ? `<b>${fmt(debtLeft(x))}</b>` : ''}</button>`).join('')}
+      <button type="button" class="dlopt" data-d="new" aria-pressed="${making}"><span>+ Create new debt</span></button></div>
+      ${making ? fld('Person / company', `<input type="text" id="dl-person" data-sug="person" value="${esc(st.person)}" placeholder="Who is it?" autocomplete="off">`, 1) + fld('Reason (optional)', noteArea('id="dl-note"', st.note, name)) + (st.split ? '<button type="button" class="btn full" id="dl-add" style="margin:-4px 0 14px">Add to the split</button>' : '') : ''}
+      ${st.split && st.ps.length ? `<div class="dlseg">${[['e', 'Equal split'], ['c', 'Custom split']].map(([k, t]) => `<button type="button" class="btn" data-m="${k}" aria-pressed="${st.mode === k}">${t}</button>`).join('')}</div>`
+        + st.ps.map(id => `<div class="dlsh"><span>${esc(find(id).person)}</span>${st.mode === 'e' ? `<b data-h="${esc(id)}"></b>` : `<input type="number" inputmode="decimal" step="any" min="0" placeholder="0.00" data-v="${esc(id)}" value="${esc(st.v[id] ?? '')}" aria-label="${esc(find(id).person)} owes">`}</div>`).join('') + '<div class="dlsh me"><b style="text-align:left">My share</b><b id="dl-me"></b></div>' : ''}
+      ${fld(owe ? 'Add the money to' : st.split ? 'Their shares were paid from' : 'Paid from', `<select id="dl-acc"><option value="same">${!owe && F.splitOn ? 'The accounts in this split payment' : esc(mainName) + ' (this transaction)'}</option>${other.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}${owe ? `<option value="">No account (I paid it from ${esc(mainName)})</option>` : ''}</select>`)}
       <div class="debt-prev" id="dl-prev" aria-live="polite"></div>`;
-    $('#dl-acc', d).value = st.acc; const l = $('.dlist', d), on = $('.dlopt[aria-pressed="true"]', l);
-    if (at >= 0) l.scrollTop = at; else if (on) l.scrollTop = on.offsetTop - l.offsetTop - 60;
+    $('#dl-acc', d).value = st.acc; const l = $('.dlist', d), sel = $('.dlopt[aria-pressed="true"]', l);
+    if (at >= 0) l.scrollTop = at; else if (sel) l.scrollTop = sel.offsetTop - l.offsetTop - 60;
     preview();
   };
+  const fail = m => { st.err = m; preview(); $('#dl-prev', d).scrollIntoView({ block: 'nearest' }); };
+  // Someone counts once, so another debt of the same person takes the place of the first.
+  const pick = id => { const k = debtKey(st.dir, find(id).person); st.ps = st.ps.filter(x => debtKey(st.dir, find(x).person) !== k).concat(id); };
+  // The debt typed under Create new debt. It is made only when the transaction is saved.
+  const make = () => {
+    let person = ($('#dl-person', d).value || '').trim(); if (!person) return fail('Enter who it is.'), null;
+    const same = DB.debts.concat(F.newDebts, st.fresh).find(x => x.direction === st.dir && x.person.trim().toLowerCase() === person.toLowerCase()); if (same) person = same.person.trim();
+    const x = { id: uid(), person, direction: st.dir, note: $('#dl-note', d).value.trim() || (name === 'This item' || /^Item \d+$/.test(name) ? '' : name) };
+    st.fresh.push(x); st.person = st.note = ''; return x.id;
+  };
   d.addEventListener('click', e => {
-    const b = e.target.closest('[data-dir],[data-d]'); if (!b || !d.contains(b)) return;
-    if (b.dataset.dir) { if (st.dir !== b.dataset.dir) { st.dir = b.dataset.dir; st.d = ''; } } else st.d = b.dataset.d;
+    if (e.target.closest('#dl-add')) { st.err = ''; const id = make(); if (id) { pick(id); st.adding = false; draw(); } return; }
+    const b = e.target.closest('[data-dir],[data-d],[data-m]'); if (!b || !d.contains(b)) return;
+    if (b.dataset.dir) { if (st.dir !== b.dataset.dir) { st.dir = b.dataset.dir; st.d = ''; st.split = st.adding = false; st.ps = []; } }
+    else if (b.dataset.m) { if (b.dataset.m === 'c' && st.mode === 'e') shares().list.forEach(x => { if (!st.typed || st.v[x.d] == null) st.v[x.d] = x.a ? x.a.toFixed(2) : ''; }); st.mode = b.dataset.m; }
+    else if (!st.split) st.d = b.dataset.d;
+    else if (b.dataset.d === 'new') st.adding = !st.adding;
+    else if (on(b.dataset.d)) st.ps = st.ps.filter(x => x !== b.dataset.d); else pick(b.dataset.d);
     st.err = ''; draw();
   });
-  d.addEventListener('input', e => { if (e.target.id === 'dl-person') st.person = e.target.value; else if (e.target.id === 'dl-note') st.note = e.target.value; });
-  d.addEventListener('change', e => { if (e.target.id === 'dl-acc') { st.acc = e.target.value; preview(); } });
-  const finish = () => { closeLayer(d); linkPaint(i); };
-  if (L) $('#dl-rm', d).onclick = () => { item.L = null; finish(); };
+  d.addEventListener('input', e => {
+    const t = e.target; if (t.id === 'dl-person') st.person = t.value; else if (t.id === 'dl-note') st.note = t.value;
+    else if (t.dataset.v) { st.v[t.dataset.v] = t.value; st.typed = true; st.err = ''; preview(); }
+  });
+  d.addEventListener('change', e => {
+    if (e.target.id === 'dl-acc') { st.acc = e.target.value; preview(); }
+    if (e.target.id === 'dl-split') {
+      st.split = e.target.checked; st.err = '';
+      if (st.split) { st.ps = []; st.adding = st.d === 'new'; if (st.d && st.d !== 'new') pick(st.d); } else st.d = st.adding ? 'new' : st.ps[0] || '';
+      draw(); $('#dl-split', d).focus();
+    }
+  });
+  const finish = () => { if (saved) return saved(d); closeLayer(d); linkPaint(i); };
+  if (L) $('#dl-rm', d).onclick = () => { if (saved) return removeSaved(); item.L = null; finish(); };
+  // Declining the question keeps the link as it was.
+  const removeSaved = () => { const had = item.L; item.L = null; const c = saved(d, true); if (c) c.onClose = () => { if (!c.saved) item.L = had; }; };
   $('#dl-ok', d).onclick = () => {
-    const fail = m => { st.err = m; preview(); $('#dl-prev', d).scrollIntoView({ block: 'nearest' }); };
-    if (!st.d) return fail('Choose a debt, or create a new one.');
-    let id = st.d;
-    if (id === 'new') {
-      let person = ($('#dl-person', d).value || '').trim(); if (!person) return fail('Enter who it is.');
-      const same = DB.debts.concat(F.newDebts).find(x => x.direction === st.dir && x.person.trim().toLowerCase() === person.toLowerCase()); if (same) person = same.person.trim();
-      id = uid(); F.newDebts.push({ id, person, direction: st.dir, note: $('#dl-note', d).value.trim() || (name === 'This item' || /^Item \d+$/.test(name) ? '' : name) });
-    } else if (!formDebt(id)) return fail('This debt is no longer there. Choose another one.');
-    item.L = { d: id, acc: st.acc }; finish();
+    st.err = '';
+    if (st.split) {
+      // A name typed but not added yet still counts.
+      if (st.adding && ($('#dl-person', d).value || '').trim()) { const id = make(); if (!id) return; pick(id); st.adding = false; draw(); }
+      if (!st.ps.length) return fail('Choose who shares it, or create a new debt.');
+      if (!st.ps.every(find)) { st.ps = st.ps.filter(find); draw(); return fail('One of these debts is no longer there. Check the split.'); }
+      const { err } = shares(); if (err) return fail(err);
+    } else {
+      if (!st.d) return fail('Choose a debt, or create a new one.');
+      if (st.d === 'new') { const id = make(); if (!id) return; st.d = id; } else if (!find(st.d)) return fail('This debt is no longer there. Choose another one.');
+    }
+    const L1 = cur(); item.L = st.split ? { ...L1, p: st.ps.slice(), v: st.mode === 'c' ? Object.fromEntries(st.ps.map(x => [x, st.v[x]])) : {} } : L1; item.L0 = null;
+    F.newDebts.push(...st.fresh.filter(x => on(x.id) && !F.newDebts.includes(x))); finish();
   };
   draw();
+}
+// From a saved record's details, without opening the form: the same sheet, but Save changes only the debt link. The record is
+// loaded into F, as Edit does, and nothing is written when it was changed elsewhere while the sheet was open.
+const canLink = r => r.type === 'expense' && !r.debtId && !cardPayInfo(r) && !isLinkRow(r);
+function linkSaved(id, i, back) {
+  const now = () => { const r = DB.records.find(x => x.id === id); return r ? JSON.stringify([splitPartsOf(r), DB.settings[itemsKey(r)], DB.settings[dlKey(r)]]) : ''; };
+  const was = now(), r = was && splitPartsOf(DB.records.find(x => x.id === id))[0]; if (!r || !canLink(r)) return toast('This record is no longer available.');
+  const its = itemsOf(r), parts = splitPartsOf(r), L = linkForm(r);
+  F = { ...r, unit: r.unitAmount || '', qty: r.qty || 1, edit: true, items: its.length > 1 ? its.map((x, k) => ({ ...x, L: L.get(k) })) : null, disc: discOf(r) || { v: '', t: 'f' }, tax: taxOf(r) || { v: '', t: 'f' },
+    newDebts: [], splitOn: parts.length > 1, split: parts.length > 1 ? parts.map(x => ({ accountId: x.accountId, amount: num(x.amount) })) : [] };
+  if (!F.items) F.L = L.get(0);
+  linkSheet(i, (d, gone) => {
+    const save = () => {
+      if (now() !== was) { closeLayer(d); back(); return toast('This record changed on another device. Check it and try again.'); }
+      const links = formLinks(null, r2(parts.reduce((t, x) => t + num(x.amount), 0))), k = dlKey(r);
+      if (!links) return toast('A linked debt is no longer there. Open the record again.'); if (links.err) return toast(links.err);
+      const write = () => { writeLinks(k, k, links, F.newDebts); closeLayer(d); render(); back(); toast(gone ? 'Debt removed' : 'Debt saved'); }, less = paidMore([k], links);
+      if (less) return confirmDlg(less + ' Save anyway?', 'Save anyway', () => now() === was ? write() : save(), false);
+      write();
+    };
+    if (gone) return confirmDlg('Remove the debt from this item? Its amount comes off the debt, and the whole item counts as your own spending.', 'Remove', save);
+    save();
+  });
+}
+ACT.dlsaved = t => {
+  const id = t.dataset.id, l = t.closest('.layer'), at = $('.sh-b', l).scrollTop;
+  linkSaved(id, +t.dataset.i, () => { closeLayer(l); recDetail(id); const b = LAYERS.length && $('.sh-b', LAYERS[LAYERS.length - 1]); if (b) b.scrollTop = at; });
+};
+// The icon beside an item name in a record's details; a single item has a button in its Debt line instead.
+function linkDetailBtn(r, i, one) {
+  if (!canLink(r)) return '';
+  const x = linksOf(r).find(y => y.i === i), dir = x ? debtById(x.d).direction : 'none', label = x ? 'Change debt' : 'Mark as debt or split', a = `type="button" data-act="dlsaved" data-id="${esc(r.id)}" data-i="${one ? -1 : i}"`;
+  return one ? `<button ${a} class="btn sm dlone">${x ? '' : ic('dlnone', 18)}${label}</button>` : `<button ${a} class="idup dlin ${dir}" title="${label}" aria-label="${label}, ${esc((itemsOf(r)[i] || {}).n || '')}">${ic('dl' + dir, 20)}</button>`;
 }
 // The item list in a record's details. An item's category shows only when it differs from the record's.
 function itemsBlock(r, its, hit = -1) {
@@ -6281,7 +6419,7 @@ function itemsBlock(r, its, hit = -1) {
   const s = sumsOf(r, its), line = (k, n, off, plus) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : plus ? '+' : ''}${fmt(n)}</b></div>`;
   return `<div class="itemlist">${many ? `<b>Items · ${its.length}</b>` : ''}${(many ? its : []).map((x, xi) => {
     const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId), cutAt = x.n.length - x.n.lastIndexOf(' ') - 1 > 14 ? x.n.length : x.n.lastIndexOf(' ') + 1;
-    return `<div class="itl li${xi === hit ? ' on' : ''}"><div>${esc(x.n.slice(0, cutAt))}<span class="inow">${esc(x.n.slice(cutAt))}<button type="button" class="idup" data-act="itemdup" data-id="${esc(r.id)}" data-i="${xi}" title="Duplicate as single entry" aria-label="Duplicate ${esc(x.n)} as single entry">${ic('copy', 18)}</button></span>${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}${linkTag(r, xi)}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
+    return `<div class="itl li${xi === hit ? ' on' : ''}"><div>${esc(x.n.slice(0, cutAt))}<span class="inow">${esc(x.n.slice(cutAt))}<button type="button" class="idup" data-act="itemdup" data-id="${esc(r.id)}" data-i="${xi}" title="Duplicate as single entry" aria-label="Duplicate ${esc(x.n)} as single entry">${ic('copy', 18)}</button>${linkDetailBtn(r, xi)}</span>${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}${linkTag(r, xi)}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
   }).join('')}${s.itemOff || s.off || s.tax ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${s.tax ? line('Tax' + discTag(tax.v, tax.t), s.tax, 0, 1) : ''}${line('Total', s.total)}</div>`;
 }
 // hit is the line item a search result was opened from.
@@ -6308,7 +6446,7 @@ function recDetail(id, hit = -1) {
   if (r.type === 'expense' && !cp && its.length < 2) add('Quantity', `${r.qty} × ${fmt(r.unitAmount)}`);
   add(r.type === 'income' ? 'Source' : 'Category', esc(catName(r)) + (s ? ' › ' + esc(s.name) : ''));
   add(r.type === 'income' ? 'From' : 'Payee', esc(r.payee)); add('Note', nl2br(r.note));
-  if (its.length < 2) add('Debt', linkTag(r, 0));
+  if (its.length < 2) add('Debt', linkTag(r, 0) + linkDetailBtn(r, 0, true));
   // A card payment's receipt is on its expense record; both sides show it.
   const all = recPics(r).filter(p => p.src), pics = picSrcs(all), pic = pics[0], whole = cp || all[0]?.rc;
   const body = `${pic ? `<img src="${esc(pic)}" data-act="picview" data-ref="rec|${esc(r.id)}" style="width:100%;max-height:300px;object-fit:${whole ? 'contain;background:#000' : 'cover'};border-radius:14px;margin-bottom:12px" alt="${whole ? 'Receipt' : ''}">` : ''}${picStrip('rec|' + r.id, pics, 1)}
@@ -7687,6 +7825,7 @@ debtPayAll = gate(debtPayAll);
 cardPaySheet = gate(cardPaySheet);
 duplicateRecord = gate(duplicateRecord);
 duplicateItem = gate(duplicateItem);
+linkSaved = gate(linkSaved);
 templateSheet = gate(templateSheet, id => id);
 receiptSheet = gate(receiptSheet, id => id);
 applyTemplate = gate(applyTemplate);
