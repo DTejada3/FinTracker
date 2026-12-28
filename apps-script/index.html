@@ -402,13 +402,20 @@ hr.sp{border:0;border-top:1px solid #2a2a2e;margin:8px 0}
 .mssel .ic{color:var(--mut);transition:transform .15s}
 .mssel.has{border-color:var(--blue2)}
 .ms.open .mssel .ic{transform:rotate(180deg)}
-.mspanel{display:none;margin-top:6px;background:#202023;border:1px solid #36363c;border-radius:12px;max-height:260px;overflow:auto;padding:2px 12px}
+.mspanel{display:none;margin-top:6px;background:#202023;border:1px solid #36363c;border-radius:12px;padding:2px 12px;overflow:hidden}
+.msopts{max-height:214px;overflow:auto;margin:0 -12px;padding:0 12px}.msopts.long{height:240px;max-height:none}
+.mschk[hidden],.dlopt[hidden],.msnone[hidden]{display:none}
+/* the box that narrows a long list while typing */
+.msfind{position:relative;display:flex;align-items:center;margin:8px 0 6px;color:var(--mut)}.msfind>.ic{position:absolute;left:12px;pointer-events:none}
+.msfind input{width:100%;min-width:0;min-height:44px;margin:0;padding:8px 46px 8px 42px;border:1px solid var(--line);border-radius:12px;background:var(--card2);color:var(--txt);font:inherit;font-size:max(16px,calc(16px*var(--fz,1)))}
+.msfind .sclear{position:absolute;right:7px}.msfind .sclear:after{content:"";position:absolute;inset:-6px}
+.msnone{padding:26px 8px;text-align:center;color:var(--mut)}.mscount{flex:1;align-self:center;min-width:0;color:var(--mut);font-size:calc(14px*var(--fz,1))}
 .ms.open .mspanel{display:block}
 .mschk{display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);font-size:calc(16px*var(--fz,1));cursor:pointer}
 .mschk:last-of-type{border-bottom:0}
 .mschk input{width:22px;height:22px;accent-color:var(--blue2);flex:none;margin:0}
 .mschk span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.msfoot{display:flex;justify-content:flex-end;padding:4px 0 6px;position:sticky;bottom:0;background:#202023}
+.msfoot{display:flex;justify-content:flex-end;gap:8px;padding:4px 0 6px;background:#202023}
 
 /* PIN and expiry */
 .pininp{text-align:center;letter-spacing:12px;font-size:calc(28px*var(--fz,1));padding-left:24px}
@@ -787,7 +794,7 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .dlsh b{text-align:right;font-variant-numeric:tabular-nums}.dlsh input{text-align:right;margin:0}
 .dlbrk{display:block;margin-top:4px;color:var(--mut);font-size:calc(13px*var(--fz,1));line-height:1.45;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.dlbrk .neg{color:var(--red)}
 .debt-body .entry .mid b{white-space:normal;overflow-wrap:anywhere}#d-note:disabled,#d-amt:disabled,#d-date:disabled{color:var(--mut);-webkit-text-fill-color:var(--mut);background:var(--line);opacity:1;resize:none}
-.dlist{max-height:236px;overflow:auto;margin:8px 0 14px}
+.dlist{max-height:236px;overflow:auto;margin:8px 0 14px}.dlist.long{height:236px;margin-top:0}.dlist .msnone{padding:18px 8px}.dlwho{margin:-8px 0 14px}
 .dlopt{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 12px;margin-bottom:6px;border:1px solid var(--line);border-radius:12px;background:var(--card2);color:var(--txt);text-align:left;font:inherit}
 .dlopt span{min-width:0;overflow-wrap:anywhere}.dlopt small{display:block;color:var(--mut)}.dlopt b{flex:none}
 .dlopt[aria-pressed="true"]{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
@@ -1913,18 +1920,54 @@ const newUI = () => ({
   bdy: { q: '', mon: [], year: [], sign: [], fopen: false },
   st: { trend: 't', cmp: 'net', grp: 'cat', sel: null, deep: null, more: false, nat: 'all', natAll: false, upAll: false }, bd: { kind: ['expense'], cat: [], sub: [], payee: [], acc: [], group: 'category' },
   catTab: 'expense', debtTab: 'owe', bannerOff: LS.get('ft_banner', false),
-  msOpen: {}, expAll: false
+  msOpen: {}, msQ: {}, expAll: false
 });
 const UI = newUI();
 
 const msState = k => { const [s, f] = k.split('.'); return { obj: s === 'rf' ? UI.rec : s === 'by' ? UI.bdy : UI.bd, f }; };
+/* Long lists have a box that narrows them while typing: every filter list (msel) and the people or debts in linkSheet().
+ * Options that don't match are only hidden, so typing never changes what is ticked and never redraws the box. The text is
+ * kept in UI.msQ while the list is open, and is never saved. */
+const MS_FIND = 6;   // lists longer than this have the box
+const msNorm = v => normText(v).trim().replace(/\s+/g, ' ');
+const msFind = (attrs, q, hint) => `<div class="msfind">${ic('search', 20)}<input type="text" ${attrs} value="${esc(q)}" placeholder="${hint}" aria-label="${hint}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">${sclearBtn(q).replace('Clear search', 'Clear typed text')}</div>`;
+const msCount = (n, off) => n ? `${n} selected${off ? `, ${off} not shown` : ''}` : '';
+// Shows only the options that match. text gives what an option is searched by.
+function msNarrow(box, items, q, text) {
+  const k = msNorm(q); let n = 0;
+  items.forEach(e => { e.hidden = !msNorm(text(e)).includes(k); if (!e.hidden) n++; });
+  $('.msnone', box).hidden = n > 0; const x = $('.sclear', box); if (x) x.hidden = !q;
+}
+function msType(t) {
+  const k = t.dataset.msq, p = t.closest('.mspanel'), items = [...p.querySelectorAll('.mschk')]; UI.msQ[k] = t.value;
+  msNarrow(p, items, t.value, e => e.textContent); $('.msopts', p).scrollTop = 0;
+  const { obj, f } = msState(k); $('.mscount', p).textContent = msCount(obj[f].length, items.filter(e => e.hidden && $('input', e).checked).length);
+}
+document.addEventListener('input', e => { if (e.target.matches?.('[data-msq]')) msType(e.target); });
+document.addEventListener('keydown', e => {
+  if (!e.target.matches?.('.msfind input')) return;
+  if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+  else if (e.key === 'Escape' && e.target.value) { e.preventDefault(); e.stopPropagation(); ACT.sclear($('.sclear', e.target.parentNode)); }
+}, true);
+// With the phone keypad open there may be no room under the box, so the box moves up until its matches show.
+function msShow() {
+  const i = document.activeElement; if (!i?.matches?.('.msfind input')) return;
+  const f = i.parentNode, body = i.closest('.sh-b'), hdr = $('#hdr')?.offsetHeight || 0, seen = Math.min(innerHeight, window.visualViewport?.height || innerHeight), y = () => f.getBoundingClientRect().top;
+  if (seen < 150 || seen - y() > 300) return;
+  if (body) { body.scrollTop += y() - body.getBoundingClientRect().top - 4; return; }
+  if (UI.view === 'birthdays') { bdayToTop(); $('#bdytop').scrollTop += y() - hdr - 6; } else window.scrollBy(0, y() - hdr - 8);
+}
+document.addEventListener('focusin', e => { if (e.target.matches?.('.msfind input')) setTimeout(msShow, 80); });
+for (const v of [window, window.visualViewport]) v?.addEventListener('resize', () => setTimeout(msShow, 80));
 function msel(key, allLabel, options, extra = '') {
-  const { obj, f } = msState(key), sel = new Set(obj[f]), open = !!UI.msOpen[key];
+  const { obj, f } = msState(key), sel = new Set(obj[f]), open = !!UI.msOpen[key], long = options.length > MS_FIND;
+  if (!open || !long) delete UI.msQ[key];
+  const q = UI.msQ[key] || '', k = msNorm(q), off = new Set(k ? options.filter(([, l]) => !msNorm(l).includes(k)).map(([v]) => v) : []);
   const names = options.filter(([v]) => sel.has(v)).map(([, l]) => l);
   const label = sel.size === 0 ? allLabel : sel.size === 1 && names.length === 1 ? names[0] : `${sel.size} selected`;
   return `<div class="ms ${open ? 'open' : ''}" ${extra}><button type="button" class="mssel ${names.length ? 'has' : ''}" data-act="msopen" data-k="${key}"><span>${esc(label)}</span>${ic('down', 22)}</button>
-   <div class="mspanel">${options.length ? options.map(([v, l]) => `<label class="mschk"><input type="checkbox" role="switch" data-chg="ms" data-k="${key}" value="${esc(v)}" ${sel.has(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('') : '<div class="empty" style="padding:14px">Nothing to choose yet.</div>'}
-   <div class="msfoot"><button type="button" class="btn sm ghost" data-act="msclear" data-k="${key}">Clear (show all)</button></div></div></div>`;
+   <div class="mspanel">${long ? msFind(`data-msq="${key}"`, q, 'Type to filter') : ''}<div class="msopts${long ? ' long' : ''}" data-ms="${key}">${options.length ? options.map(([v, l]) => `<label class="mschk" ${off.has(v) ? 'hidden' : ''}><input type="checkbox" role="switch" data-chg="ms" data-k="${key}" value="${esc(v)}" ${sel.has(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('') : '<div class="empty" style="padding:14px">Nothing to choose yet.</div>'}<div class="msnone" role="status" ${off.size && off.size === options.length ? '' : 'hidden'}>No matching options</div></div>
+   <div class="msfoot"><span class="mscount" aria-live="polite">${msCount(sel.size, [...sel].filter(v => off.has(v)).length)}</span><button type="button" class="btn sm ghost" data-act="msclear" data-k="${key}">Clear (show all)</button></div></div></div>`;
 }
 const msHas = (arr, v) => !arr.length || arr.includes(v);
 ACT.msopen = t => { const k = t.dataset.k; UI.msOpen[k] = !UI.msOpen[k]; render(); };
@@ -2188,7 +2231,9 @@ function render() {
   renderHeader();
   if (UI.view === 'birthdays') bdayScroll = bdayScrollers().map(el => el.scrollTop);
   const v = { home: vHome, records: vRecords, planned: vPlanned, debts: vDebts, stats: vStats, settings: vSettings, receipts: vReceipts, reminders: vReminders, birthdays: vBirthdays, notes: vNotes }[UI.view];
+  const at = [...document.querySelectorAll('#view .ms.open .msopts')].map(e => [e.dataset.ms, e.scrollTop]);
   $('#view').innerHTML = v();
+  at.forEach(([k, y]) => { const e = y && $(`#view .ms.open .msopts[data-ms="${k}"]`); if (e) e.scrollTop = y; });
   if (UI.view === 'home') fitTileNames();
   if (UI.view === 'records') bindRecords();
   if (UI.view === 'receipts') bindReceipts();
@@ -2213,6 +2258,7 @@ function go(view, o = {}) {
 }
 function showView(view, stat) {
   if (view !== 'records') recSelExit(false);
+  UI.msQ = {};
   closeAllLayers(); fabMenu(false); UI.view = view; UI.stat = stat; rememberView(); render(); window.scrollTo(0, 0);
 }
 // The open tab is kept in this browser tab's session storage, so a reload or pull-to-refresh reopens it.
@@ -3468,7 +3514,7 @@ ACT.recclear = () => { Object.assign(UI.rec, { q: '', type: [], acc: [], cat: []
 ACT.rcpclear = () => { Object.assign(UI.rcp, { q: '', limit: 60 }); UI.periods.rcp = newPeriod('all'); render(); };
 const bdyFiltersOn = () => ['mon', 'year', 'sign'].filter(k => UI.bdy[k].length).length;
 ACT.bdyclear = () => { Object.assign(UI.bdy, { mon: [], year: [], sign: [] }); for (const k of Object.keys(UI.msOpen)) if (k.startsWith('by.')) delete UI.msOpen[k]; saveFilters(); render(); bdayToTop(); };
-ACT.bdyfilt = () => { UI.bdy.fopen = !UI.bdy.fopen; render(); };
+ACT.bdyfilt = () => { UI.msQ = {}; UI.bdy.fopen = !UI.bdy.fopen; render(); };
 ACT.bdclear = () => { Object.assign(UI.bd, { kind: ['expense'], cat: [], sub: [], payee: [], acc: [] }); UI.msOpen = {}; saveFilters(); render(); };
 function recList() {
   const f = UI.rec, terms = searchTerms(f.q), list = f.acc.length ? filteredRecords() : collapseSplits(filteredRecords());
@@ -3646,7 +3692,7 @@ ACT.rseldel = () => {
     recSelExit(false); render(); toast(`Deleted ${n} record${n > 1 ? 's' : ''}`);
   });
 };
-ACT.rfilt = () => { UI.rec.fopen = !UI.rec.fopen; render(); };
+ACT.rfilt = () => { UI.msQ = {}; UI.rec.fopen = !UI.rec.fopen; render(); };
 ACT.recmore = () => { UI.rec.limit += 100; $('#rlist').innerHTML = recBody(); };
 
 /* ---------- Automatic rules ----------
@@ -4680,7 +4726,7 @@ function bdayFreeze() {
 // Shows the list from its first birthday, right under the frozen part.
 function bdayToTop() { const y = bdayFreeze(); if (scrollLockY === null && (scrollY > y || y)) window.scrollTo(0, y); }
 let bdayScroll = [];
-const bdayScrollers = () => [...document.querySelectorAll('#bdytop, #bdytop .mspanel')];
+const bdayScrollers = () => [...document.querySelectorAll('#bdytop, #bdytop .msopts')];
 function bindBirthdays() {
   bdayFreeze();
   bdayScrollers().forEach((el, i) => { if (bdayScroll[i]) el.scrollTop = bdayScroll[i]; }); bdayScroll = [];
@@ -6348,7 +6394,7 @@ function linkSheet(i, saved) {
   const accs = F.splitOn ? F.split.map(x => x.accountId) : [F.accountId], main = accs[0], mainName = accById(main) ? accById(main).name : 'this transaction’s account';
   const total = formTotal(), amount = F.items ? itemShares(F.items.map(itemSub), total)[i] : total;
   const st = { dir: L ? formDebt(L.d).direction : 'lent', d: L ? L.d : '', acc: L ? L.acc : 'same', person: '', note: '', err: '',
-    split: !!(L && L.s), mode: L && L.s === 'c' ? 'c' : 'e', ps: L && L.s ? L.p.filter(formDebt) : [], v: L && L.v ? { ...L.v } : {}, typed: !!(L && L.s === 'c'), adding: false, fresh: [], who: new Map() };
+    split: !!(L && L.s), mode: L && L.s === 'c' ? 'c' : 'e', ps: L && L.s ? L.p.filter(formDebt) : [], v: L && L.v ? { ...L.v } : {}, typed: !!(L && L.s === 'c'), adding: false, fresh: [], who: new Map(), q: '' };
   // Owed to me: each person has the debt this item would get, the one it has now or a new one.
   const debtFor = person => { const k = debtKey('lent', person); if (!st.who.has(k)) st.who.set(k, newItemDebt(person.trim(), name)); return st.who.get(k); };
   if (st.dir === 'lent' && L) (L.s ? L.p : [L.d]).map(formDebt).filter(Boolean).forEach(x => st.who.set(debtKey('lent', x.person), x));
@@ -6383,22 +6429,28 @@ function linkSheet(i, saved) {
     $('#dl-prev', d).innerHTML = err && cut ? err : err + (cut ? linkCut(amount, own.list, find) : '') + (h ? '<b>After saving</b>' + h : 'Account balances stay the same.');
   };
   const draw = () => {
-    const owe = st.dir === 'owe', other = DB.accounts.filter(a => (!a.archived || a.id === st.acc) && !(owe ? [main] : accs).includes(a.id)).sort((a, b) => (a.order || 0) - (b.order || 0)), making = st.split ? st.adding : st.d === 'new';
+    const owe = st.dir === 'owe', other = DB.accounts.filter(a => (!a.archived || a.id === st.acc) && !(owe ? [main] : accs).includes(a.id)).sort((a, b) => (a.order || 0) - (b.order || 0)), making = st.split ? st.adding : st.d === 'new', all = people(), long = all.length > MS_FIND; if (!long) st.q = '';
     if (st.acc !== 'same' && !(st.acc === '' && owe) && !other.some(a => a.id === st.acc)) st.acc = 'same';
     const at = $('.dlist', d) ? $('.dlist', d).scrollTop : -1;
     $('#dl-b', d).innerHTML = `<div class="dlseg">${['owe', 'lent'].map(k => `<button type="button" class="btn ${k}" data-dir="${k}" aria-pressed="${st.dir === k}">${ic('dl' + k, 20)}${LINK_NAME[k]}</button>`).join('')}</div>
       ${owe ? '' : `<label class="chk"><input type="checkbox" role="switch" id="dl-split" ${st.split ? 'checked' : ''}><div>Split expense<small>Share the price between you and others.</small></div></label>`}
       <small class="mut">${owe ? 'Someone else covered this for you.' : st.split ? 'Who shares it with you? Choose one or more.' : 'Who owes you for this? It gets its own debt.'}</small>
-      <div class="dlist">${people().map(x => { const l = owe ? [] : owed(x.person), sum = l.reduce((t, y) => t + debtLeft(y), 0); return owe ? '' : `<button type="button" class="dlopt" data-d="${esc(x.id)}" aria-pressed="${on(x.id)}"><span>${esc(x.person)}<small>${l.length ? `${l.length} open debt${l.length > 1 ? 's' : ''}` : 'No open debt'}</small></span>${l.length ? `<b>${fmt(sum)}</b>` : ''}</button>`; }).join('')}${(owe ? people() : []).map(x => `<button type="button" class="dlopt" data-d="${esc(x.id)}" aria-pressed="${on(x.id)}"><span>${esc(x.person)}<small>${debtById(x.id) ? esc(x.note || 'No reason given') + (x.date ? ' · ' + fmtDS(x.date) : '') : 'New debt'}</small></span>${debtById(x.id) ? `<b>${fmt(debtLeft(x))}</b>` : ''}</button>`).join('')}
-      <button type="button" class="dlopt" data-d="new" aria-pressed="${making}"><span>${owe ? '+ Create new debt' : '+ New person'}</span></button></div>
+      ${long ? msFind('id="dl-q"', st.q, owe ? 'Type to find a debt' : 'Type to find a person') : ''}<div class="dlist${long ? ' long' : ''}">${all.map(x => { const l = owe ? [] : owed(x.person), sum = l.reduce((t, y) => t + debtLeft(y), 0); return owe ? '' : `<button type="button" class="dlopt" data-d="${esc(x.id)}" aria-pressed="${on(x.id)}"><span>${esc(x.person)}<small>${l.length ? `${l.length} open debt${l.length > 1 ? 's' : ''}` : 'No open debt'}</small></span>${l.length ? `<b>${fmt(sum)}</b>` : ''}</button>`; }).join('')}${(owe ? all : []).map(x => `<button type="button" class="dlopt" data-d="${esc(x.id)}" aria-pressed="${on(x.id)}"><span>${esc(x.person)}<small>${debtById(x.id) ? esc(x.note || 'No reason given') + (x.date ? ' · ' + fmtDS(x.date) : '') : 'New debt'}</small></span>${debtById(x.id) ? `<b>${fmt(debtLeft(x))}</b>` : ''}</button>`).join('')}
+      <div class="msnone" role="status" hidden>No matching options</div><button type="button" class="dlopt" data-d="new" aria-pressed="${making}"><span>${owe ? '+ Create new debt' : '+ New person'}</span></button></div>${long ? '<p class="mut dlwho" id="dl-who" aria-live="polite"></p>' : ''}
       ${making ? fld('Person / company', `<input type="text" id="dl-person" data-sug="person" value="${esc(st.person)}" placeholder="Who is it?" autocomplete="off">`, 1) + (owe ? fld('Reason (optional)', noteArea('id="dl-note"', st.note, name)) : '') + (st.split ? '<button type="button" class="btn full" id="dl-add" style="margin:-4px 0 14px">Add to the split</button>' : '') : ''}
       ${st.split && st.ps.length ? `<div class="dlseg">${[['e', 'Equal split'], ['c', 'Custom split']].map(([k, t]) => `<button type="button" class="btn" data-m="${k}" aria-pressed="${st.mode === k}">${t}</button>`).join('')}</div>`
         + st.ps.map(id => `<div class="dlsh"><span>${esc(find(id).person)}</span>${st.mode === 'e' ? `<b data-h="${esc(id)}"></b>` : `<input type="number" inputmode="decimal" step="any" min="0" placeholder="0.00" data-v="${esc(id)}" value="${esc(st.v[id] ?? '')}" aria-label="${esc(find(id).person)} owes">`}</div>`).join('') + '<div class="dlsh me"><b style="text-align:left">My share</b><b id="dl-me"></b></div>' : ''}
       ${fld(owe ? 'Add the money to' : st.split ? 'Their shares were paid from' : 'Paid from', `<select id="dl-acc"><option value="same">${!owe && F.splitOn ? 'The accounts in this split payment' : esc(mainName) + ' (this transaction)'}</option>${other.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}${owe ? `<option value="">No account (I paid it from ${esc(mainName)})</option>` : ''}</select>`)}
       <div class="debt-prev" id="dl-prev" aria-live="polite"></div>`;
+    if (long) narrow();
     $('#dl-acc', d).value = st.acc; const l = $('.dlist', d), sel = $('.dlopt[aria-pressed="true"]', l);
     if (at >= 0) l.scrollTop = at; else if (sel) l.scrollTop = sel.offsetTop - l.offsetTop - 60;
     preview();
+  };
+  // Who is chosen is written below a long list, because typing may hide them.
+  const narrow = () => {
+    msNarrow($('#dl-b', d), [...d.querySelectorAll('.dlopt[data-d]:not([data-d="new"])')], st.q, e => { const x = find(e.dataset.d); return st.dir === 'owe' ? x.person + ' ' + (x.note || '') : x.person; });
+    const l = (st.split ? st.ps : [st.d]).map(id => id && id !== 'new' && find(id)).filter(Boolean); $('#dl-who', d).textContent = l.length ? 'Chosen: ' + l.map(x => x.person).join(', ') : '';
   };
   const fail = m => { st.err = m; preview(); $('#dl-prev', d).scrollIntoView({ block: 'nearest' }); };
   // Someone counts once, so another debt of the same person takes the place of the first.
@@ -6412,9 +6464,9 @@ function linkSheet(i, saved) {
     st.fresh.push(x); st.person = st.note = ''; return x.id;
   };
   d.addEventListener('click', e => {
-    if (e.target.closest('#dl-add')) { st.err = ''; const id = make(); if (id) { pick(id); st.adding = false; draw(); } return; }
+    if (e.target.closest('#dl-add')) { st.err = ''; const id = make(); if (id) { pick(id); st.adding = false; st.q = ''; draw(); } return; }
     const b = e.target.closest('[data-dir],[data-d],[data-m]'); if (!b || !d.contains(b)) return;
-    if (b.dataset.dir) { if (st.dir !== b.dataset.dir) { st.dir = b.dataset.dir; st.d = ''; st.split = st.adding = false; st.ps = []; } }
+    if (b.dataset.dir) { if (st.dir !== b.dataset.dir) { st.dir = b.dataset.dir; st.q = ''; st.d = ''; st.split = st.adding = false; st.ps = []; } }
     else if (b.dataset.m) { if (b.dataset.m === 'c' && st.mode === 'e') shares().list.forEach(x => { if (!st.typed || st.v[x.d] == null) st.v[x.d] = x.a ? x.a.toFixed(2) : ''; }); st.mode = b.dataset.m; }
     else if (!st.split) st.d = b.dataset.d;
     else if (b.dataset.d === 'new') st.adding = !st.adding;
@@ -6422,7 +6474,7 @@ function linkSheet(i, saved) {
     st.err = ''; draw();
   });
   d.addEventListener('input', e => {
-    const t = e.target; if (t.id === 'dl-person') st.person = t.value; else if (t.id === 'dl-note') st.note = t.value;
+    const t = e.target; if (t.id === 'dl-q') { st.q = t.value; narrow(); $('.dlist', d).scrollTop = 0; } else if (t.id === 'dl-person') st.person = t.value; else if (t.id === 'dl-note') st.note = t.value;
     else if (t.dataset.v) { st.v[t.dataset.v] = t.value; st.typed = true; st.err = ''; preview(); }
   });
   d.addEventListener('change', e => {
