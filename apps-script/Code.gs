@@ -719,7 +719,8 @@ function trackerImageBlob_(dataUrl, id, size) {
   return Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], (size > 1000 ? 'receipt_' : 'item_') + id + '.jpg');
 }
 
-function exportTrackerImage_(id) {
+/** A picture from before private folders (saveImage_). Only files in that one folder, so a made-up link can't reach anything else. */
+function legacyImageFile_(id) {
   if (typeof id !== 'string' || !/^[-\w]+$/.test(id)) throw new Error('Invalid legacy image reference.');
   const folders = DriveApp.getFoldersByName(IMAGE_FOLDER);
   if (!folders.hasNext()) throw new Error('The legacy receipt folder could not be found.');
@@ -732,6 +733,11 @@ function exportTrackerImage_(id) {
   if (!belongsToTracker || file.isTrashed() || !/^image\/(?:jpeg|png|webp|gif)$/.test(type) || file.getSize() > 10000000) {
     throw new Error('This image could not be exported from the legacy tracker folder.');
   }
+  return file;
+}
+
+function exportTrackerImage_(id) {
+  const file = legacyImageFile_(id), type = file.getMimeType();
   return { ok: true, contentType: type, base64: Utilities.base64Encode(file.getBlob().getBytes()) };
 }
 
@@ -1497,7 +1503,7 @@ const DRIVE_REDIRECT = 'https://dtejada3.github.io/FinTracker/connect/';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const DRIVE_LINK_ACTIONS = ['driveLinkStart', 'driveLinkInfo', 'driveLinkStatus', 'driveLinkFinish'];
-const STORAGE_ACTIONS = [...DRIVE_LINK_ACTIONS, 'storageMove', 'driveRelink'];
+const STORAGE_ACTIONS = [...DRIVE_LINK_ACTIONS, 'storageMove', 'driveRelink', 'tidyImages'];
 const DRIVE_LINK_SECONDS = 1800;
 const MOVE_STEP_MS = 45000;         // pictures copied per request before replying with the progress
 const OLD_COPY_DAYS = 30;
@@ -1733,14 +1739,22 @@ function storeImage_(props, user, blob, folder) {
  * first request was too busy or its reply got lost, and each try used to leave another copy in Drive. Kept for 6 hours.
  */
 function uploadOnce_(props, user, op, folder) {
+  return storeOnce_(props, user, folder, [op.sheet, op.row.id, op.row.image], () => trackerImageBlob_(op.row.image, op.row.id, imageSize_(op)));
+}
+function storeOnce_(props, user, folder, what, makeBlob) {
   const cache = CacheService.getScriptCache();
-  const key = 'TRACKER_UP_' + sha_([user.sheetId, user.folderId, op.sheet, op.row.id, op.row.image].join('|'));
+  const key = 'TRACKER_UP_' + sha_([user.sheetId, user.folderId, ...what].join('|'));
   const before = cache.get(key);
   // The earlier file must still be in this person's Receipts folder.
   try { if (before && managedImageFile_(props, user, before)) return before; } catch (err) { /* upload it again */ }
-  const id = storeImage_(props, user, trackerImageBlob_(op.row.image, op.row.id, imageSize_(op)), folder);
+  const id = storeImage_(props, user, makeBlob(), folder);
   try { cache.put(key, id, 21600); } catch (err) { /* only a retry would notice */ }
   return id;
+}
+
+function storedSize_(props, user, id) {
+  return trackerStorage_(user) === 'own'
+    ? Number(driveCall_(driveToken_(props, user.email), 'get', '/files/' + id + '?fields=size').size) : DriveApp.getFileById(id).getSize();
 }
 
 function movedImages_(ss) {
@@ -1848,9 +1862,7 @@ function copyLedgerImages_(props, user, target) {
     if (file) {
       const blob = file.getBlob();
       made = storeImage_(props, target, blob, folder);
-      const size = trackerStorage_(target) === 'own'
-        ? Number(driveCall_(driveToken_(props, user.email), 'get', '/files/' + made + '?fields=size').size) : DriveApp.getFileById(made).getSize();
-      if (size !== blob.getBytes().length) throw new Error('A picture didn’t copy completely. Nothing was switched. Try again.');
+      if (storedSize_(props, target, made) !== blob.getBytes().length) throw new Error('A picture didn’t copy completely. Nothing was switched. Try again.');
     }
     sh.appendRow([id, made]);
     left.shift();
@@ -1939,9 +1951,119 @@ function driveRelink_(props, req, user) {
   return { ok: true };
 }
 
+/* ---------- Older pictures ----------
+ * Two kinds of picture are not in the person's Receipts folder yet: birthday photos saved as text in the Settings tab,
+ * which make every full read slow, and pictures from before accounts, which anyone with the link could open (only the
+ * accounts trackerProtected_ names have those). Each request copies some, checks them, and then switches them under the
+ * lock, so a move that stops leaves every picture working. The app calls again until done. The originals of the second
+ * kind stay in their folder, but private. */
+const OLD_LINK = /^https:\/\/drive\.google\.com\/thumbnail\?(?:.*&)?id=([-\w]+)/;
+const OLD_LINKS_OPEN = 'TRACKER_OLD_LINKS';   // originals already replaced that still have to be made private
+const isPhotoText_ = v => typeof v === 'string' && /^data:image\/(?:jpeg|png|webp|gif);base64,/.test(v);
+
+function oldImages_(ss, links) {
+  const list = [];
+  const rows = (name, col) => {
+    const sh = sheetFor_(ss, name, false), last = sh.getLastRow();
+    if (last < 2) return [];
+    const width = SHEETS[name].indexOf(col) + 1;
+    return sh.getRange(2, 1, last - 1, width).getValues().map((v, i) => ({ sheet: name, row: i + 2, col: width, id: String(v[0]), value: String(v[width - 1] || '') }));
+  };
+  rows('Settings', 'value').forEach(x => {
+    if (!x.id.startsWith('rem:') || !x.value.includes('"data:image')) return;
+    try { x.json = JSON.parse(x.value); } catch (err) { return; }
+    if (x.json && isPhotoText_(x.json.photo)) list.push({ ...x, old: x.json.photo });
+  });
+  if (links) ['Records', 'Receipts'].forEach(name => rows(name, 'image').forEach(x => { if (OLD_LINK.test(x.value)) list.push({ ...x, old: x.value }); }));
+  return list;
+}
+
+function tidyImages_(props, user) {
+  const cache = CacheService.getScriptCache(), busy = 'TRACKER_MOVING_' + sha_(user.email), turn = Utilities.getUuid();
+  // The same turn as moving to the other Drive, so the two never run together.
+  const mine = withTrackerLock_(() => { if (cache.get(busy)) return false; cache.put(busy, turn, 330); return true; });
+  if (!mine) return { ok: true, busy: true };
+  try {
+    const started = Date.now(), links = trackerProtected_(props, user);
+    const olds = [...new Set(oldImages_(SpreadsheetApp.openById(user.sheetId), links).map(x => x.old))];
+    const folder = olds.length ? managedImageFolder_(props, user, true) : null, ready = new Map();
+    let missing = 0, seen = 0;
+    for (const old of olds) {
+      if (ready.size && (Date.now() - started > MOVE_STEP_MS || ready.size >= 100)) break;
+      seen++;
+      let blob;
+      try { blob = isPhotoText_(old) ? trackerImageBlob_(old, 'birthday_' + sha_(old).slice(0, 12)) : legacyImageFile_(OLD_LINK.exec(old)[1]).getBlob(); }
+      catch (err) {
+        // Gone from Drive, or not a picture. It stays as it is. Anything else may pass, so that stops here.
+        if (!/no item|not found|does not exist|no file|could not be exported|could not be found|Invalid receipt/i.test(String(err && err.message || err))) throw err;
+        missing++;
+        continue;
+      }
+      const id = storeOnce_(props, user, folder, ['old', old], () => blob);
+      if (storedSize_(props, user, id) !== blob.getBytes().length) throw new Error('An image didn’t copy completely, so it was left as it is. Try again.');
+      ready.set(old, id);
+    }
+    const moved = ready.size ? withTrackerLock_(() => switchImages_(props, user, ready, links)) : 0;
+    closeOldLinks_(props);
+    return { ok: true, done: seen === olds.length, moved, left: olds.length - seen, missing };
+  } finally {
+    if (cache.get(busy) === turn) cache.remove(busy);
+  }
+}
+
+/** Points the ledger to the copies. Rows are read again here, so one that changed meanwhile keeps its change. */
+function switchImages_(props, user, ready, links) {
+  const now = trackerRegistry_(props, false).users.get(user.email);
+  if (!now || now.sheetId !== user.sheetId || now.folderId !== user.folderId || trackerDeletion_(now)) throw new Error('Your account changed while moving. Try again.');
+  const ss = SpreadsheetApp.openById(user.sheetId), list = oldImages_(ss, links).filter(x => ready.has(x.old));
+  const photos = list.filter(x => x.json), save = ops => {
+    const result = ops.length ? runBatch_(ss, ops) : null;
+    if (result && result.errors.length) throw new Error('The images could not be saved. Try again.');
+  };
+  const at = new Date().toISOString(), day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  // The same id each time, so a photo an older copy of the ledger brings back never leaves a second row.
+  const idOf = x => 'ipic_bd_' + x.id.slice(4);
+  try {
+    // First the pictures' own rows, then the birthdays that point to them.
+    save(photos.map(x => ({ op: 'upsert', sheet: 'Receipts', row: { id: idOf(x), title: String(x.json.name || 'Birthday'), date: day, amount: 0, note: '', image: 'managed:' + ready.get(x.old), recordId: '', createdAt: at } })));
+    save(photos.map(x => ({ op: 'upsert', sheet: 'Settings', row: { id: x.id, value: JSON.stringify({ ...x.json, photo: idOf(x) }) } })));
+    const old = list.filter(x => !x.json);
+    if (old.length) props.setProperty(OLD_LINKS_OPEN, JSON.stringify([...new Set([...readJson_(props, OLD_LINKS_OPEN, []), ...old.map(x => OLD_LINK.exec(x.old)[1])])]));
+    old.forEach(x => ss.getSheetByName(x.sheet).getRange(x.row, x.col).setValue('managed:' + ready.get(x.old)));
+    SpreadsheetApp.flush();
+  } finally {
+    // Every device reads the whole ledger once, also when only part of it was written.
+    bumpLedgerRev_(props, user.sheetId);
+  }
+  return new Set(list.map(x => x.old)).size;
+}
+
+/** Makes replaced originals private. Also runs with the reminder trigger, so one that failed is tried again. */
+function closeOldLinks_(props) {
+  const ids = readJson_(props, OLD_LINKS_OPEN, []);
+  if (!ids.length) return;
+  const closed = new Set(ids.filter(id => {
+    try {
+      const file = legacyImageFile_(id), open = () => file.getSharingAccess() !== DriveApp.Access.PRIVATE;
+      if (open()) file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.VIEW);
+      return !open();
+    } catch (err) {
+      const why = String(err && err.message || err);
+      console.warn('An old image is not private yet: ' + why);
+      return /no item|not found|does not exist|no file|could not be exported/i.test(why);
+    }
+  }));
+  if (!closed.size) return;
+  withTrackerLock_(() => {
+    const left = readJson_(props, OLD_LINKS_OPEN, []).filter(id => !closed.has(id));
+    if (left.length) props.setProperty(OLD_LINKS_OPEN, JSON.stringify(left)); else props.deleteProperty(OLD_LINKS_OPEN);
+  });
+}
+
 function storageAction_(props, req, user) {
   if (DRIVE_LINK_ACTIONS.includes(req.action)) return driveLinkAction_(props, req, user);
   if (req.action === 'driveRelink') return driveRelink_(props, req, user);
+  if (req.action === 'tidyImages') return tidyImages_(props, user);
   return storageMove_(props, req, user.email);
 }
 
@@ -2108,6 +2230,8 @@ function installReminderTrigger() {
 function sendReminderEmails() {
   const props = PropertiesService.getScriptProperties(), started = Date.now();
   props.setProperty('TRACKER_TIMER_AT', String(started));
+  try { if (managedTrackerEnabled_(props)) closeOldLinks_(props); }
+  catch (err) { console.warn('Old images: ' + (err && err.message || err)); }
   try { if (managedTrackerEnabled_(props)) trashOldCopies_(props); }
   catch (err) { console.warn('Old copies: ' + (err && err.message || err)); }
   try { const ids = readJson_(props, VERYFI_DELETE, []); if (ids.length && backupReady_(props)) deleteVeryfi_(props, ids); }

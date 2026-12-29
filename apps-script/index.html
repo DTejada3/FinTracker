@@ -930,7 +930,7 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .subtabs .badge{position:static;display:inline-grid;margin-left:6px;border:0;vertical-align:1px}
 .subtabs .subseg{margin-top:8px;background:none;border:0;padding:0;gap:8px}
 .subtabs .subseg button{border:1px solid var(--line,#334155);border-radius:10px;min-height:36px;font-size:calc(14px*var(--fz,1))}
-html .dot.bday-av{background:#db2777}.bday-av{font-size:calc(16px*var(--fz,1))}.bday-av img{width:100%;height:100%;object-fit:cover;display:block}
+html .dot.bday-av{background:#db2777}.bday-av{font-size:calc(16px*var(--fz,1))}.bday-av{position:relative}.bday-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .bday-av.md{width:56px;height:56px}.bday-av.lg{width:120px;height:120px;font-size:calc(36px*var(--fz,1))}
 .bday-card .fold-hd .mid small{white-space:normal}.zod{white-space:nowrap}
 .bdy-top{position:sticky;top:0;z-index:14;background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:10px;overscroll-behavior:contain;scrollbar-width:thin}
@@ -4518,7 +4518,7 @@ function trimTable(grid) {
   while (w > 1 && g.every(r => !String(r[w - 1] || '').trim())) w--;
   return g.map(r => r.slice(0, w).concat(Array(Math.max(0, w - r.length)).fill('')));
 }
-const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+const plural = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const NOTE_TYPES = [['text', 'Text', 'notes'], ['list', 'List', 'checklist'], ['table', 'Table', 'table']];
 function noteSummary(n) {
   if (n.type === 'list') { const items = n.items || [], done = items.filter(x => x.d).length; return n.bullets ? 'List · ' + plural(items.length, 'item', 'items') : `List · ${done} of ${items.length} done`; }
@@ -4762,7 +4762,7 @@ ACT.remdone = t => {
 ACT.remdel = t => {
   const r = reminders().find(x => x.id === t.dataset.id); if (!r) return;
   const bd = isBirthday(r);
-  confirmDlg(bd ? `Delete <b>${esc(r.name)}</b>'s birthday?` : `Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { dropPicRows(cleanIds(r.pics)); del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast(bd ? 'Birthday deleted' : 'Reminder deleted'); });
+  confirmDlg(bd ? `Delete <b>${esc(r.name)}</b>'s birthday?` : `Delete the reminder <b>${esc(r.title)}</b>?`, 'Delete', () => { dropPicRows(cleanIds([...(r.pics || []), r.photo])); del('Settings', REM_PREFIX + r.id); syncNativeReminders(); render(); toast(bd ? 'Birthday deleted' : 'Reminder deleted'); });
 };
 ACT.dlvfix = async el => {
   const k = el.dataset.k, n = nativeNotify(); if (!n) return;
@@ -4848,7 +4848,20 @@ function bdayAlertText(r, a) {
   return (a.kind === 'before' ? `In ${daysText(remBefore(r))}, on ${fmtD(a.due)}` : `Today, ${fmtD(a.due)}`) + t + (r.note ? ' · ' + r.note : '');
 }
 const bdayInitials = name => String(name || '').trim().split(/\s+/).map(w => w[0] || '').slice(0, 2).join('').toUpperCase() || '?';
-const bdayAvatar = (r, cls = '') => r.photo && /^data:image\/(jpeg|png|webp);base64,/.test(r.photo) ? `<div class="dot bday-av ${cls}"><img src="${esc(r.photo)}" alt=""></div>` : `<div class="dot bday-av ${cls}">${esc(bdayInitials(r.name))}</div>`;
+// A photo is the id of an image row ("ipic_…"), or the picture itself when it was saved by an older version, or where
+// there is no private folder for images. The initials show until it has loaded.
+const isPhotoText = v => /^data:image\/(jpeg|png|webp|gif);base64,/.test(v || '');
+function bdayPhoto(r) {
+  const p = r.photo || '', src = p.startsWith('ipic_') ? DB.receipts.find(x => x.id === p)?.image || '' : p;
+  return driveReady.get(src) || (isPhotoText(src) || /^(managed|drive):/.test(src) ? src : '');
+}
+const bdayAvatar = (r, cls = '') => { const src = bdayPhoto(r); return `<div class="dot bday-av ${cls}">${esc(bdayInitials(r.name))}${src ? `<img src="${esc(src)}" alt="">` : ''}</div>`; };
+// Saves the photo picked in the form and returns what the birthday keeps.
+function saveBdayPhoto(before, photo, name) {
+  if (photo === before) return photo;
+  dropPicRows(cleanIds([before]));
+  return photo && (managedSession || ledgerStore) ? keepPics([{ src: photo }], name)[0] : photo;
+}
 // Western zodiac sign from the birth month and day: each entry is a sign and the last day it covers.
 const ZODIAC = [['Capricorn', '\u2651', 1, 19], ['Aquarius', '\u2652', 2, 18], ['Pisces', '\u2653', 3, 20], ['Aries', '\u2648', 4, 19], ['Taurus', '\u2649', 5, 20], ['Gemini', '\u264A', 6, 20], ['Cancer', '\u264B', 7, 22], ['Leo', '\u264C', 8, 22], ['Virgo', '\u264D', 9, 22], ['Libra', '\u264E', 10, 22], ['Scorpio', '\u264F', 11, 21], ['Sagittarius', '\u2650', 12, 21], ['Capricorn', '\u2651', 12, 31]];
 const zodiacOf = (m, d) => { m = Math.round(num(m)); d = Math.round(num(d)); if (!(m >= 1 && m <= 12 && d >= 1)) return null; const z = ZODIAC.find(([, , mm, dd]) => m < mm || (m === mm && d <= dd)); return z ? { name: z[0], sym: z[1], label: z[1] + '\uFE0E ' + z[0] } : null; };
@@ -5076,7 +5089,7 @@ function birthdaySheet(id) {
     if (img) return toast('Tap “Use this” to keep the photo, or Cancel');
     let ch = channel, fell = false;
     if (ch === 'push' && !(await askPush())) { ch = 'email'; fell = true; }
-    const row = { id: x ? x.id : uid(), kind: 'birthday', name, title: `${name}'s birthday`, bMonth: m, bDay: dd, bYear: yRaw ? y : '', photo, note: g('#bd-note').value.trim(), due: bdayNext(m, dd), anchor: dd, time, repeat: 'yearly', every: 0, before: n, onDay, channel: ch, active: true, createdAt: x?.createdAt || Date.now(), updatedAt: Date.now() };
+    const row = { id: x ? x.id : uid(), kind: 'birthday', name, title: `${name}'s birthday`, bMonth: m, bDay: dd, bYear: yRaw ? y : '', photo: saveBdayPhoto(x?.photo || '', photo, name), note: g('#bd-note').value.trim(), due: bdayNext(m, dd), anchor: dd, time, repeat: 'yearly', every: 0, before: n, onDay, channel: ch, active: true, createdAt: x?.createdAt || Date.now(), updatedAt: Date.now() };
     // Keep what was marked done while the birthday stays the same.
     if (x?.doneThrough && +x.bMonth === m && +x.bDay === dd) row.doneThrough = x.doneThrough;
     const ids = savePics(x?.pics, P.list, name); if (ids.length) row.pics = ids;
@@ -8564,7 +8577,7 @@ function storageCard() {
    ${STORE.ok ? '' : `<p class="neg" role="alert" style="margin:12px 0 8px;line-height:1.45">Google Drive is no longer connected. New images and backups can’t be saved until you reconnect.</p><button class="btn pri full" data-act="streconnect">Reconnect Google Drive</button>`}
    ${STORE.at === 'own' && STORE.folder ? `<p style="margin:12px 0 0"><a class="link" href="https://drive.google.com/drive/folders/${STORE.folder}" target="_blank" rel="noopener noreferrer">Open my folder in Google Drive</a></p>` : ''}
    <button class="btn full" style="margin-top:12px" data-act="stmove"${off && !isOffline() ? ' disabled' : ''}>Move to ${STORE_NAMES[to]}</button>
-   ${off ? `<small style="display:block;margin-top:8px">${isOffline() ? 'Connect to the internet to move your data.' : 'Using your own Google Drive isn’t available on this tracker yet.'}</small>` : ''}</div>`;
+   ${off ? `<small style="display:block;margin-top:8px">${isOffline() ? 'Connect to the internet to move your data.' : 'Using your own Google Drive isn’t available on this tracker yet.'}</small>` : ''}${oldPicsNote()}</div>`;
 }
 // Google's page opens outside the app (a new tab, or the phone's browser), so this waits for the server to say it is
 // connected. A real link is used because phones block a page that opens by itself. Resolves to the link, or null.
@@ -8626,6 +8639,83 @@ ACT.stmove = () => {
     if (link !== null && managedSession) moveStorage(to, link);
   };
 };
+// Sends every waiting change before the server works on the ledger. False when the person signed out meanwhile.
+async function sendAllFirst(session) {
+  for (let i = 0; QUEUE.length && i < 40; i++) { const before = QUEUE.length; await sync(); if (QUEUE.length >= before) break; }
+  if (managedSession !== session) return false;
+  if (QUEUE.length) throw new Error('Some changes on this device could not be sent yet. ' + (SYNC.warn || 'Sync, then try again.'));
+  return true;
+}
+// Repeats an action that does its work in steps until it is done, and returns the last reply.
+async function serverSteps(action, params, session, say, step) {
+  for (let drops = 0; ;) {
+    let r;
+    try { r = await api(action, params, session, 370000); }
+    catch (err) {
+      // A dropped connection doesn't stop the copy on the server. Asking again carries on from where it is.
+      if (!(err instanceof ConnError) || err.kind === 'managedauth' || ++drops > 5) throw err;
+      say('Connection lost. Trying again…');
+      await new Promise(ok => setTimeout(ok, 4000 * drops));
+      continue;
+    }
+    if (r.busy) { await new Promise(ok => setTimeout(ok, 5000)); continue; }
+    if (r.done === true) return r;
+    drops = 0; step(r);
+  }
+}
+// Images from older versions that can move to the person's folder: birthday photos kept as text, and public links.
+const oldPhotos = () => reminders().filter(r => isBirthday(r) && isPhotoText(r.photo));
+// Only the owner has links from before accounts (the server moves them for no one else).
+const oldLinks = () => STORE && !STORE.del ? new Set([...DB.records, ...DB.receipts].map(r => r.image).filter(u => /^https:\/\/drive\.google\.com\/thumbnail\?/.test(u || ''))).size : 0;
+function oldPicsNote() {
+  const b = oldPhotos().length, l = oldLinks();
+  if (!b && !l) return '';
+  return `<div style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px"><b>Older images</b>
+    <p style="margin:4px 0 10px;line-height:1.45">${[b && plural(b, 'birthday photo') + ' in your Sheet', l && plural(l, 'image') + ' with a public link'].filter(Boolean).join(' and ')} can move to your private image folder.</p>
+    <button class="btn full" data-act="oldpics"${isOffline() ? ' disabled' : ''}>Move older images</button></div>`;
+}
+ACT.oldpics = () => {
+  if (isOffline()) return toast('Connect to the internet to move your images.');
+  const b = oldPhotos().length, l = oldLinks(); if (!b && !l) return;
+  const d = sheet('Move older images', `<ul style="margin:4px 0 14px;padding-left:20px;line-height:1.5">
+    ${b ? `<li>${plural(b, 'birthday photo')}: moved out of your Sheet, so syncing has less to download.</li>` : ''}
+    ${l ? `<li>${plural(l, 'image')}: copied, then the old public ${l === 1 ? 'link is' : 'links are'} turned off.</li>` : ''}
+    <li>Each image is copied and checked before anything changes.</li><li>Records, amounts and birthdays stay the same.</li></ul>
+    <p style="margin:0 0 10px;line-height:1.45"><b>Download a backup first.</b> It is the last one that has the birthday photos inside it. Later ones only name them, as with your other images.</p>
+    <button class="btn full" id="op-bak">Download backup</button>`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="op-ok" disabled>Move images</button>`);
+  $('#op-bak', d).onclick = async () => { await ACT.backup(); $('#op-ok', d).disabled = false; };
+  $('#op-ok', d).onclick = () => { closeLayer(d); moveOldPics(); };
+};
+async function moveOldPics() {
+  const session = managedSession;
+  if (syncing || connecting) return toast('Wait for the current sync to finish, then try again.');
+  const say = text => { $('#busy-msg').textContent = text; };
+  let done = null, problem = null, before = 0, photos = [];
+  setBusy(true, 'Sending unsynced changes…');
+  try {
+    if (!await sendAllFirst(session)) return;
+    photos = oldPhotos(); before = photos.length + oldLinks();
+    connecting = true;   // nothing syncs from here until the images are in place
+    say('Moving images…');
+    done = await serverSteps('tidyImages', {}, session, say, r => say(`Moving images (${r.left} left)…`));
+  } catch (err) { problem = err; }
+  finally { connecting = false; setBusy(false); }
+  if (managedSession !== session) return;
+  if (problem instanceof ConnError && problem.kind === 'managedauth') return signedOutBy(problem, 'Your sign-in expired. Sign in again.');
+  // Also after a problem: some may have moved already.
+  serverRev = null;
+  await sync(false, true);
+  // This device has the photos already, so they are kept instead of downloaded again.
+  photos.forEach(p => {
+    const now = reminders().find(r => r.id === p.id), ref = now && DB.receipts.find(x => x.id === now.photo)?.image;
+    if (/^ipic_bd_/.test(now?.photo || '') && ref?.startsWith('managed:')) cachedPicture(ref, async () => (await fetch(p.photo)).blob()).catch(() => { });
+  });
+  render();
+  if (problem) return storageProblem('Some images were not moved', (problem instanceof ConnError ? 'The connection was lost.' : problem.message) + ' Every image still works. You can carry on from Settings.');
+  // Counted here, because the reply of a step can get lost.
+  toast(`${plural(Math.max(0, before - oldPhotos().length - oldLinks()), 'image')} moved` + (done.missing ? `. ${plural(done.missing, 'image was', 'images were')} no longer in Drive, so nothing changed there.` : ''));
+}
 async function moveStorage(to, link) {
   const session = managedSession, from = STORE.at;
   if (syncing || connecting) return toast('Wait for the current sync to finish, then try again.');
@@ -8633,25 +8723,10 @@ async function moveStorage(to, link) {
   let done = null, problem = '';
   setBusy(true, 'Sending unsynced changes…');
   try {
-    for (let i = 0; QUEUE.length && i < 40; i++) { const before = QUEUE.length; await sync(); if (QUEUE.length >= before) break; }
-    if (managedSession !== session) return;
-    if (QUEUE.length) throw new Error('Some changes on this device could not be sent yet. ' + (SYNC.warn || 'Sync, then try again.'));
+    if (!await sendAllFirst(session)) return;
     connecting = true;   // nothing syncs from here until the switch
     say(`Preparing ${STORE_NAMES[to]}…`);
-    for (let drops = 0; !done;) {
-      let r;
-      try { r = await api('storageMove', { to, link }, session, 370000); }
-      catch (err) {
-        // A dropped connection doesn't stop the copy on the server. Asking again carries on from where it is.
-        if (!(err instanceof ConnError) || err.kind === 'managedauth' || ++drops > 5) throw err;
-        say('Connection lost. Trying again…');
-        await new Promise(ok => setTimeout(ok, 4000 * drops));
-        continue;
-      }
-      if (r.done === true) done = r;
-      else if (r.busy) await new Promise(ok => setTimeout(ok, 5000));
-      else { drops = 0; say(r.total ? `Copying images (${r.done} of ${r.total})…` : 'Copying your Sheet…'); }
-    }
+    done = await serverSteps('storageMove', { to, link }, session, say, r => say(r.total ? `Copying images (${r.done} of ${r.total})…` : 'Copying your Sheet…'));
   } catch (err) { problem = err; }
   finally { connecting = false; setBusy(false); }
   if (managedSession !== session) return;
@@ -9236,7 +9311,7 @@ async function connectDrive(resetPin = false) {
   }
 }
 
-const driveImages = new Map();
+const driveImages = new Map(), driveReady = new Map();   // ref -> promise of its address, and the address once loaded
 // Pictures loaded once are kept on this device with the ledger copy, so they open at once and offline.
 // The newest PIC_KEEP are kept; logging out deletes them all.
 const PIC_KEEP = 150;
@@ -9267,7 +9342,7 @@ function forgetCachedPictures() {
 }
 function clearProtectedImages() {
   for (const url of driveImages.values()) url.then(src => { if (src) URL.revokeObjectURL(src); });
-  driveImages.clear();
+  driveImages.clear(); driveReady.clear();
 }
 // At most PIC_SLOTS pictures load at once, newest request first, so fast scrolling never runs into Google's limit on
 // simultaneous requests (all accounts share it). One that fails for a passing reason is tried twice more.
@@ -9313,7 +9388,7 @@ const driveImageObserver = new IntersectionObserver(entries => {
     let url = driveImages.get(ref);
     if (!url) {
       const read = isManaged ? cachedPicture(ref, () => readManagedReceipt(ref)) : ledgerStore.readImage(ref);
-      url = read.then(blob => URL.createObjectURL(blob)).catch(err => {
+      url = read.then(blob => { const src = URL.createObjectURL(blob); driveReady.set(ref, src); return src; }).catch(err => {
         driveImages.delete(ref);
         if (picPassing(err)) picLater.add(ref);
         return null;
