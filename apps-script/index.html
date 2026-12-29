@@ -771,6 +771,10 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .debt-prev{border:1px solid var(--line);background:var(--card2);border-radius:14px;padding:10px 12px;margin:0 0 12px;font-size:calc(15px*var(--fz,1))}
 .debt-prev p{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin:4px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .debt-prev small{display:block;margin-top:4px}
+/* forgiven and paid debts */
+.debt-body .entry,.debt-set{flex-wrap:wrap}.debt-more{flex:0 0 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px}.debt-more .link{min-height:36px;padding:4px 0;text-decoration:none;border:0;font-weight:500;font-size:calc(14.5px*var(--fz,1))}.debt-more .tag{margin-left:0}
+.debt-more>span{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}.debt-set .mid b{white-space:normal;overflow-wrap:anywhere}
+.tag.paid{background:#D9F5E8;color:#065F46}.tag.forg{background:#EDE4FF;color:#5B21B6}html[data-theme="dark"] .tag.paid{background:#0B3B2C;color:#6EE7B7}html[data-theme="dark"] .tag.forg{background:#35235F;color:#D3BDFF}
 
 /* split payment rows */
 .splitbox #f-splits{display:grid;gap:8px;margin-bottom:10px}
@@ -1421,8 +1425,17 @@ function batchOps(fn) {
     }
   }
 }
-const up = (sheet, row) => { row = JSON.parse(JSON.stringify(row)); pushOp({ op: 'upsert', sheet, row }); return row; };
-const del = (sheet, id) => pushOp({ op: 'delete', sheet, id });
+const up = (sheet, row) => {
+  row = JSON.parse(JSON.stringify(row));
+  const was = sheet === 'Debts' ? DB.debts.find(d => d.id === row.id) : null;
+  pushOp({ op: 'upsert', sheet, row });
+  if (sheet === 'Debts') stampDebt(was, row);
+  return row;
+};
+const del = (sheet, id) => {
+  pushOp({ op: 'delete', sheet, id });
+  if (sheet === 'Debts' && DB.settings[DEBT_STAMP + id] !== undefined) pushOp({ op: 'delete', sheet: 'Settings', id: DEBT_STAMP + id });
+};
 const setSetting = (k, v) => up('Settings', { id: k, value: String(v) });
 
 const accById = id => DB.accounts.find(a => a.id === id);
@@ -5069,8 +5082,57 @@ function planSkip(id) {
 }
 ACT.pldel = t => { const p = DB.planned.find(x => x.id === t.dataset.id); confirmDlg(`Delete the planned payment <b>${esc(p.name)}</b>? Records already created from it stay in your history.`, 'Delete', () => { del('Planned', p.id); writePlanSums(p.id, null); render(); toast('Deleted'); }); };
 
-const debtLeft = d => d.status === 'settled' ? 0 : Math.max(0, num(d.amount) - num(d.paid));
+// A debt's status is open, settled (paid) or forgiven. Only the unpaid part is forgiven, and no money moves: a forgiven debt keeps
+// its amount and what was paid, so restoring it (status open) brings back exactly what was left.
+const debtClosed = d => d.status === 'settled' || d.status === 'forgiven';
+const debtLeft = d => debtClosed(d) ? 0 : Math.max(0, num(d.amount) - num(d.paid));
 const isDebtSettled = d => debtLeft(d) <= 0.004;
+const debtForgiven = d => d.status === 'forgiven' ? Math.max(0, r2(num(d.amount) - num(d.paid))) : 0;
+const debtState = d => debtForgiven(d) > 0.004 ? 'forgiven' : isDebtSettled(d) ? 'paid' : 'active';
+// The status after its paid amount or amount changed. A forgiven debt stays forgiven until it is restored or fully paid.
+const debtStatus = (d, paid, amount = num(d.amount)) => paid >= amount - 0.004 ? 'settled' : d.status === 'forgiven' ? 'forgiven' : 'open';
+// When a debt last became active, paid or forgiven: a Settings row "dst:<debt id>" = { s: state, at: time }, written by up().
+const DEBT_STAMP = 'dst:';
+function stampDebt(was, row) {
+  const s = debtState(row);
+  if (s !== (was ? debtState(was) : 'active')) setSetting(DEBT_STAMP + row.id, JSON.stringify({ s, at: new Date().toISOString() }));
+}
+// The day it happened, or '' for debts settled before version 103 or by an older version.
+function debtDay(d) {
+  try { const x = JSON.parse(DB.settings[DEBT_STAMP + d.id]), at = new Date(x.at); return x.s === debtState(d) && !isNaN(at) ? ymd(at) : ''; } catch (e) { return ''; }
+}
+// Sets the status of these debts and returns what puts it back, for Undo.
+function setDebtStatus(ids, status) {
+  const was = ids.map(debtById).filter(Boolean).map(d => ({ id: d.id, status: d.status, stamp: DB.settings[DEBT_STAMP + d.id] }));
+  batchOps(() => was.forEach(x => up('Debts', { ...debtById(x.id), status })));
+  return () => {
+    batchOps(() => was.forEach(x => {
+      const d = debtById(x.id); if (!d || d.status !== status) return;
+      up('Debts', { ...d, status: x.status });
+      if (x.stamp !== undefined) setSetting(DEBT_STAMP + x.id, x.stamp); else del('Settings', DEBT_STAMP + x.id);
+    }));
+    render();
+  };
+}
+function forgiveSheet(ids) {
+  const l = ids.map(debtById).filter(d => d && !isDebtSettled(d)); if (!l.length) return;
+  const many = l.length > 1, who = `<b>${esc(l[0].person.trim())}</b>`, sum = f => r2(l.reduce((t, d) => t + f(d), 0)), paid = sum(d => num(d.paid)), line = (a, b) => `<p><span>${a}</span><span>${b}</span></p>`;
+  const d = sheet(many ? `Forgive ${l.length} debts?` : 'Forgive this debt?', `<p style="margin:0 0 10px;line-height:1.45">${l[0].direction === 'owe' ? `${who} no longer expects you to pay this.` : `${who} no longer has to pay you this.`}</p>
+    <div class="debt-prev">${l.map(x => line(esc(x.note || 'No reason given'), fmt(debtLeft(x)))).join('')}${many ? line('<b>Total forgiven</b>', `<b>${fmt(sum(debtLeft))}</b>`) : ''}${paid > 0.004 ? `<small>${fmt(paid)} already paid stays in the history.</small>` : ''}</div>
+    <p class="mut" style="margin:0 0 10px">Your account balances don’t change. You can restore ${many ? 'them' : 'it'} from Settled debts.</p>`, '<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="df-ok">Forgive</button>');
+  $('#df-ok', d).onclick = () => {
+    const now = l.map(x => debtById(x.id)).filter(x => x && !isDebtSettled(x)).map(x => x.id); closeLayer(d);
+    if (!now.length) { render(); return toast('Already settled'); }
+    const undo = setDebtStatus(now, 'forgiven'); render(); toast(now.length > 1 ? `${now.length} debts forgiven` : 'Debt forgiven', undo);
+  };
+}
+ACT.debtforgive = t => forgiveSheet([t.dataset.id]);
+ACT.debtforgall = t => forgiveSheet((debtGroups(t.dataset.dir).find(g => debtKey(t.dataset.dir, g.person) === debtKey(t.dataset.dir, t.dataset.p))?.items || []).map(d => d.id));
+ACT.debtrestore = t => {
+  const d = debtById(t.dataset.id); if (!d || d.status !== 'forgiven') return render();
+  const undo = setDebtStatus([d.id], 'open'); UI.debtTab = d.direction; render();
+  toast(`Restored. ${fmt(debtLeft(debtById(d.id)))} is active again`, undo);
+};
 function debtGroups(dir) {
   const m = new Map();
   DB.debts.filter(d => d.direction === dir && !isDebtSettled(d)).forEach(d => { const k = d.person.trim().toLowerCase(), g = m.get(k) || { person: d.person.trim(), items: [] }; g.items.push(d); m.set(k, g); });
@@ -5102,13 +5164,13 @@ function debtHistory(person, dir) {
   const debts = DB.debts.filter(d => debtKey(d.direction, d.person) === key), ids = new Set(debts.map(d => d.id));
   const payType = owe ? 'expense' : 'income';
   const pays = sortRecs(DB.records.filter(r => ids.has(r.debtId) && r.type === payType));
-  const total = debts.reduce((t, d) => t + num(d.amount), 0), left = debts.reduce((t, d) => t + debtLeft(d), 0);
+  const total = debts.reduce((t, d) => t + num(d.amount), 0), left = debts.reduce((t, d) => t + debtLeft(d), 0), forgiven = r2(debts.reduce((t, d) => t + debtForgiven(d), 0));
   const rows = pays.map(r => `<div class="entry"><div class="mid"><b>${fmtD(r.date)}</b><small>${r.accountId ? accTag(r.accountId) : '<span class="mut">No account</span>'}${r.note ? ' · ' + nl2br(r.note) : ''}</small></div><div style="text-align:right;flex:none"><b class="${owe ? 'neg' : 'pos'}">${fmt(num(r.amount))}</b></div></div>`).join('');
-  const body = `<div class="kpis" style="padding:0 0 12px">${kpi(owe ? 'Borrowed' : 'Lent', fmt(total))}${kpi(owe ? 'Paid' : 'Received', fmt(r2(total - left)), 'pos')}${kpi('Left', fmt(left), left > 0.004 ? 'neg' : '')}</div>
+  const body = `<div class="kpis" style="padding:0 0 12px">${kpi(owe ? 'Borrowed' : 'Lent', fmt(total))}${kpi(owe ? 'Paid' : 'Received', fmt(r2(total - left - forgiven)), 'pos')}${forgiven > 0.004 ? kpi('Forgiven', fmt(forgiven)) : ''}${kpi('Left', fmt(left), left > 0.004 ? 'neg' : '')}</div>
     <h4 style="margin:4px 0 6px">${owe ? 'Payments you made' : 'Payments received'} (${pays.length})</h4>
     ${rows || `<p class="mut">No payments recorded yet.</p>`}
     <h4 style="margin:16px 0 6px">Debts</h4>
-    ${debts.filter(d => !isGoneDebt(d)).sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${d.date ? fmtDS(d.date) : ''}${isDebtSettled(d) ? ' · Settled' : d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div></div>`).join('')}`;
+    ${debts.filter(d => !isGoneDebt(d)).sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${d.date ? fmtDS(d.date) : ''}${isDebtSettled(d) ? ' · ' + (debtState(d) === 'paid' ? 'Paid' : 'Forgiven') + (debtDay(d) ? ' ' + fmtDS(debtDay(d)) : '') : d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div></div>`).join('')}`;
   sheet('Payment history · ' + esc(person), body, '<button class="btn" data-act="lclose">Close</button>');
 }
 // Where an item's debt comes from: the purchase, the account, the split and the purchase's note.
@@ -5129,8 +5191,8 @@ function vDebts() {
     const key = debtKey(tab, g.person), open = opened.has(key), bodyId = 'debt-' + uid();
     return `<div class="card debt-card${open ? ' open' : ''}" style="margin-top:0"><div class="row"><div style="min-width:0"><div class="debt-name"><b style="font-size:calc(19px*var(--fz,1))">${esc(g.person)}</b><button class="hbtn debt-hist" data-act="debthistory" data-p="${esc(g.person)}" data-dir="${tab}" title="Payment history" aria-label="Payment history for ${esc(g.person)}">${ic('clock', 20)}</button>${g.items.length > 1 ? `<span class="tag">${g.items.length} debts</span>` : ''}${over ? '<span class="tag red">OVERDUE</span>' : ''}</div><small>${g.due ? 'Next due ' + fmtD(g.due) : 'No due date'}</small></div><div style="text-align:right;flex:none"><b style="font-size:calc(22px*var(--fz,1))">${fmt(g.left)}</b><br><small>of ${fmt(g.total)}</small></div><button class="hbtn debt-fold" data-act="debtfold" data-k="${esc(key)}" data-p="${esc(g.person)}" aria-expanded="${open}" aria-controls="${bodyId}" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(g.person)}">${ic('down', 26)}</button></div>
      <div class="pbar" style="margin:12px 0 4px"><i style="width:${pct}%"></i></div>
-     <div class="debt-body" id="${bodyId}">${g.items.map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${fmtDS(d.date)}${d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small><small style="display:block">${about(d)}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div><button class="hbtn" style="width:38px;height:38px;color:var(--green)" data-act="debtpay" data-id="${esc(d.id)}" title="Record payment for this debt">${ic('check', 22)}</button><button class="hbtn" style="width:38px;height:38px" data-act="debtedit" data-id="${esc(d.id)}" title="Edit">${ic('edit', 20)}</button></div>`).join('')}
-     <div class="row" style="margin-top:12px"><button class="btn sm pri" data-act="debtpayall" data-p="${esc(g.person)}" data-dir="${tab}">${tab === 'owe' ? 'I paid' : 'They paid'}${g.items.length > 1 ? ' (all)' : ''}</button><button class="btn sm" data-act="debtadd" data-p="${esc(g.person)}" data-dir="${tab}">${ic('plus', 18)}Add debt</button></div></div></div>`;
+     <div class="debt-body" id="${bodyId}">${g.items.map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${fmtDS(d.date)}${d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small><small style="display:block">${about(d)}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div><button class="hbtn" style="width:38px;height:38px;color:var(--green)" data-act="debtpay" data-id="${esc(d.id)}" title="Record payment for this debt">${ic('check', 22)}</button><button class="hbtn" style="width:38px;height:38px" data-act="debtedit" data-id="${esc(d.id)}" title="Edit">${ic('edit', 20)}</button><div class="debt-more"><button class="link" data-act="debtforgive" data-id="${esc(d.id)}">Forgive debt</button></div></div>`).join('')}
+     <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn sm pri" data-act="debtpayall" data-p="${esc(g.person)}" data-dir="${tab}">${tab === 'owe' ? 'I paid' : 'They paid'}${g.items.length > 1 ? ' (all)' : ''}</button><button class="btn sm" data-act="debtadd" data-p="${esc(g.person)}" data-dir="${tab}">${ic('plus', 18)}Add debt</button>${g.items.length > 1 ? `<button class="btn sm" data-act="debtforgall" data-p="${esc(g.person)}" data-dir="${tab}">Forgive all</button>` : ''}</div></div></div>`;
   }).join('');
   return `<div class="sec debt-heading"><h2>Debts</h2><div class="debt-actions"><button class="btn sm pri" data-act="debtnew">${ic('plus', 18)}Record debt</button><button class="btn sm" data-act="debtsettled">View settled debt</button></div></div>
   <div class="kpis"><div class="kpi"><span class="lbl">I owe</span><b class="neg">${fmt(sum('owe'))}</b></div><div class="kpi"><span class="lbl">Owed to me</span><b class="pos">${fmt(sum('lent'))}</b></div></div>
@@ -5139,12 +5201,15 @@ function vDebts() {
   ${cards || '<div class="empty">No active debts in this group.</div>'}`;
 }
 function settledDebtSections() {
-  const settled = DB.debts.filter(d => isDebtSettled(d) && !isGoneDebt(d)).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const settled = DB.debts.filter(d => isDebtSettled(d) && !isGoneDebt(d)).map(d => ({ d, day: debtDay(d) })).sort((a, b) => (b.day || b.d.date || '').localeCompare(a.day || a.d.date || ''));
   return [['owe', 'I Owe'], ['lent', 'Owed to Me']].map(([dir, title]) => {
-    const rows = settled.filter(d => d.direction === dir).map(d =>
-      `<div class="entry"><div class="mid"><b>${esc(d.person)}</b><small>${esc(d.note || 'No reason given')}${d.date ? ' · ' + fmtDS(d.date) : ''}</small></div>
-       <div class="debt-history-amount"><b>${fmt(d.amount)}</b><small>Settled</small></div>
-       <button class="hbtn" data-act="debtedit" data-id="${esc(d.id)}" aria-label="Edit settled debt for ${esc(d.person)}">${ic('edit', 20)}</button></div>`).join('');
+    const rows = settled.filter(x => x.d.direction === dir).map(({ d, day }) => {
+      const gone = debtForgiven(d), off = gone > 0.004;
+      return `<div class="entry debt-set"><div class="mid"><b>${esc(d.person)}</b><small>${esc(d.note || 'No reason given')}${d.date ? ' · ' + fmtDS(d.date) : ''}</small></div>
+       <div class="debt-history-amount"><b>${fmt(off ? gone : d.amount)}</b>${off && num(d.paid) > 0.004 ? `<small>of ${fmt(d.amount)}</small>` : ''}</div>
+       <button class="hbtn" data-act="debtedit" data-id="${esc(d.id)}" aria-label="Edit settled debt for ${esc(d.person)}">${ic('edit', 20)}</button>
+       <div class="debt-more"><span><span class="tag ${off ? 'forg' : 'paid'}">${off ? 'Forgiven' : 'Paid'}</span>${day ? `<small>${fmtD(day)}</small>` : ''}${off && num(d.paid) > 0.004 ? `<small>${fmt(d.paid)} was paid</small>` : ''}</span>${off ? `<button class="btn sm" data-act="debtrestore" data-id="${esc(d.id)}" aria-label="Restore debt for ${esc(d.person)}, ${esc(d.note || 'no reason given')}">Restore</button>` : ''}</div></div>`;
+    }).join('');
     return `<section class="debt-history-section"><h4>${title}</h4>${rows || '<p class="mut">No settled debts in this group.</p>'}</section>`;
   }).join('');
 }
@@ -6250,7 +6315,8 @@ function adjustDebtPaid(r, delta) {
   delta = r2(delta);
   if (!delta || !isDebtPayment(r)) return;
   const first = debtOf(r), key = debtKey(first.direction, first.person);
-  const others = DB.debts.filter(d => d.id !== first.id && debtKey(d.direction, d.person) === key)
+  // A larger payment never goes to a forgiven debt.
+  const others = DB.debts.filter(d => d.id !== first.id && debtKey(d.direction, d.person) === key && !(delta > 0 && d.status === 'forgiven'))
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') * (delta < 0 ? -1 : 1));
   let rest = Math.abs(delta);
   const order = [first, ...others];
@@ -6262,7 +6328,7 @@ function adjustDebtPaid(r, delta) {
     rest = r2(rest - step);
     const next = r2(paid + (delta < 0 ? -step : step));
     if (isGoneDebt(d) && next <= 0.004) return del('Debts', d.id);
-    up('Debts', { ...d, paid: next, status: next >= num(d.amount) - 0.004 ? 'settled' : 'open' });
+    up('Debts', { ...d, paid: next, status: debtStatus(d, next) });
   });
 }
 /* ---------- Items marked as debt ----------
@@ -6369,7 +6435,7 @@ function writeLinks(oldKey, newKey, links, fresh = []) {
       // Marked as settled by hand: only what is added now is open.
       const byHand = !!was && was.status === 'settled' && paidWas < before - 0.004, paid = byHand && v > 0 ? before : paidWas;
       const row = was || { id, person: d.person, direction: d.direction, date: parts[0].date, dueDate: d.dueDate || '', note: d.note || '', accountId: parts[0].accountId || '' };
-      up('Debts', { ...row, ...own, amount, paid, status: paid >= amount - 0.004 || (byHand && v < 0) ? 'settled' : 'open' });
+      up('Debts', { ...row, ...own, amount, paid, status: byHand && v < 0 ? 'settled' : debtStatus(row, paid, amount) });
     });
     const base = [oldKey, newKey].filter(Boolean).map(k => LINK_ROW + k.slice(LINK_PREFIX.length) + '_');
     const mine = DB.records.filter(r => isLinkRow(r) && base.some(b => r.id.startsWith(b) && /^\d+$/.test(r.id.slice(b.length))));
@@ -6408,11 +6474,12 @@ function separateDebts() {
     jobs.forEach(({ d, move, rest }) => {
       const byHand = d.status === 'settled', swap = new Map(); let paid = num(d.paid);
       const take = (a, last) => { const p = last ? paid : Math.min(a, paid); paid = r2(paid - p); return r2(p); };
-      const status = (a, p) => byHand || p >= a - 0.004 ? 'settled' : 'open', restPaid = take(rest);
+      const status = (a, p) => byHand ? 'settled' : debtStatus(d, p, a), stamp = DB.settings[DEBT_STAMP + d.id], restPaid = take(rest);
       move.forEach((x, n) => {
         const key = dlKey(x.rec); let id = ITEM_DEBT + key.slice(LINK_PREFIX.length) + '_' + x.i + '_' + d.id; while (debtById(id)) id += 'x';
         const p = take(x.a, n === move.length - 1);
         up('Debts', { id, person: d.person, direction: 'lent', dueDate: d.dueDate || '', ...itemDebtInfo(x.rec, x.name, x), amount: x.a, paid: p, status: status(x.a, p) });
+        if (stamp !== undefined && debtDay(d) && debtState(debtById(id)) === debtState(d)) setSetting(DEBT_STAMP + id, stamp);
         if (!swap.has(key)) swap.set(key, new Map()); swap.get(key).set(x.i, id); made++;
       });
       swap.forEach((ids, key) => {
@@ -7025,7 +7092,7 @@ function debtSheet(id, o = {}) {
     + fld('Amount', `<input type="number" id="d-amt" ${lock} data-sug="damt" inputmode="decimal" step="any" min="0" value="${x ? num(x.amount).toFixed(2) : ''}" placeholder="0.00">`, 1)
     + (own ? `<div class="debt-prev"><p>${itemDebtText(own)}</p><small>The name, amount and date follow this transaction.</small><button type="button" class="btn sm" id="d-open" style="margin-top:8px">Open transaction</button></div>` : from.length ? `<div class="debt-prev"><b>${fmt(linked)} comes from linked items</b>${from.map(l => `<p><span>${esc(l.name)}</span><span>${fmt(l.a)}</span></p>`).join('')}<small>Change or remove these in their transactions.</small></div>` : '')
     + `<div class="two">${fld('Date', `<input type="date" id="d-date" ${lock} value="${x ? x.date : today()}">`)}${fld('Due date (optional)', `<input type="date" id="d-due" value="${x ? x.dueDate : ''}">`)}</div>`
-    + (x ? `<label class="chk"><input type="checkbox" role="switch" id="d-settled" ${x.status === 'settled' ? 'checked' : ''}><div>Mark as settled</div></label>` : '')
+    + (x ? `<label class="chk"><input type="checkbox" role="switch" id="d-settled" ${x.status === 'settled' ? 'checked' : ''}><div>Mark as settled<small>${x.status === 'forgiven' ? 'This debt is forgiven. Turn this on only if it was paid. To make it active again, use Restore in Settled debts.' : 'Shows as Paid in Settled debts, without recording a payment.'}</small></div></label>` : '')
     + `<label class="chk" ${own ? 'hidden style="display:none"' : ''}><input type="checkbox" role="switch" id="d-rec" ${!x || loan ? 'checked' : ''}><div>Add to an account<small>Borrowed money is added to the account as income, lent money is deducted as an expense.</small></div></label><div id="d-accw" ${!x || loan ? '' : 'hidden'}>${fld('Account', `<select id="d-acc">${loan && !accById(usedAcc) ? '<option value="" selected>Choose account</option>' : ''}${accOpts(usedAcc || defaultAccount())}</select>`)}</div>${x ? `<div class="debt-prev" id="d-prev" aria-live="polite" ${own ? 'style="display:none"' : ''}></div>` : ''}`;
   const d = sheet(x ? 'Edit debt' : addOn ? `Add debt · ${esc(o.person)}` : 'Record debt', body, `${x ? `<button class="btn danger" id="d-del" style="flex:none">${ic('del', 18)}</button>` : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="d-save">Save</button>`);
   // What saving does to each balance: the linked record as it is now is taken out, then the new amount goes in.
@@ -7446,7 +7513,7 @@ function planEvents(end) {
         const nx = nextOccurrence(cur); if (!nx) break; cur = { ...cur, nextDue: nx };
       }
     });
-    DB.debts.filter(d => d.dueDate && d.status !== 'settled' && d.dueDate <= end && num(d.amount) - num(d.paid) > 0).forEach(d => ev.push({ d: d.dueDate < t ? t : d.dueDate, due: d.dueDate, name: (d.direction === 'owe' ? 'Pay ' : 'Collect from ') + d.person, amt: (d.direction === 'owe' ? -1 : 1) * (num(d.amount) - num(d.paid)), k: 'Debt', cat: 'debt', sub: '' }));
+    DB.debts.filter(d => d.dueDate && !debtClosed(d) && d.dueDate <= end && num(d.amount) - num(d.paid) > 0).forEach(d => ev.push({ d: d.dueDate < t ? t : d.dueDate, due: d.dueDate, name: (d.direction === 'owe' ? 'Pay ' : 'Collect from ') + d.person, amt: (d.direction === 'owe' ? -1 : 1) * (num(d.amount) - num(d.paid)), k: 'Debt', cat: 'debt', sub: '' }));
     return ev.sort((a, b) => a.d.localeCompare(b.d));
   });
 }
@@ -7804,7 +7871,7 @@ function sAssets() {
   const sums = Array.from(groups).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
   const aTot = sums.reduce((s, x) => s + x[1], 0);
   const cardOwed = accs.filter(isCredit).reduce((s, a) => s + Math.max(0, -b[a.id]), 0);
-  const rem = d => Math.max(0, num(d.amount) - num(d.paid)), dOwe = DB.debts.filter(d => d.direction === 'owe' && d.status !== 'settled').reduce((s, d) => s + rem(d), 0), dLent = DB.debts.filter(d => d.direction === 'lent' && d.status !== 'settled').reduce((s, d) => s + rem(d), 0);
+  const rem = d => Math.max(0, num(d.amount) - num(d.paid)), dOwe = DB.debts.filter(d => d.direction === 'owe' && !debtClosed(d)).reduce((s, d) => s + rem(d), 0), dLent = DB.debts.filter(d => d.direction === 'lent' && !debtClosed(d)).reduce((s, d) => s + rem(d), 0);
   const liab = cardOwed + dOwe, net = aTot + dLent - liab, pos = sums.filter(x => x[1] > 0), pt = pos.reduce((s, x) => s + x[1], 0);
   return stTiles('fa') + `<div class="pad">${accountSortField()}</div><div class="kpis">${kpi('Net worth', fmt(net), net < 0 ? 'neg' : 'pos')}${kpi('Assets', fmt(aTot))}${kpi('Money lent', fmt(dLent))}${kpi('Liabilities', fmt(liab), liab ? 'neg' : '')}</div>
   <div class="card"><h3>Where your money is</h3>${pt ? `<div style="display:flex;height:16px;border-radius:8px;overflow:hidden;margin:6px 0 14px">${pos.map((x, i) => `<i style="width:${x[1] / pt * 100}%;background:${PALETTE[i % 10]}"></i>`).join('')}</div>` : ''}
