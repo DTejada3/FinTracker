@@ -1185,17 +1185,34 @@ const LS = {
 // IndexedDB key/value store for data too large for localStorage (the signed-in ledger).
 // Every call settles: reads give undefined and writes give false when IndexedDB is unavailable.
 const deviceStore = (() => {
-  let opened;
-  const open = () => opened ||= new Promise((resolve, reject) => {
-    const req = indexedDB.open('finance-tracker', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('kv');
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+  let opened = null;
+  const open = () => {
+    if (opened) return opened;
+    // A failed or closed connection is forgotten, so the next call opens a new one.
+    const forget = () => { if (opened === mine) opened = null; };
+    const mine = opened = new Promise((resolve, reject) => {
+      const req = indexedDB.open('finance-tracker', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onclose = forget;
+        db.onversionchange = () => { db.close(); forget(); };
+        resolve(db);
+      };
+      req.onerror = () => reject(req.error);
+    });
+    mine.catch(forget);
+    return mine;
+  };
   const run = async (mode, fn) => {
-    const db = await open();
+    let tx;
+    // Nothing was read or written yet when this part fails, so trying once more is safe.
+    for (let tries = 0; !tx; tries++) {
+      try { tx = (await open()).transaction('kv', mode); }
+      catch (err) { opened = null; if (tries) throw err; }
+    }
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('kv', mode), req = fn(tx.objectStore('kv'));
+      const req = fn(tx.objectStore('kv'));
       tx.oncomplete = () => resolve(req.result);
       tx.onerror = tx.onabort = () => reject(tx.error);
     });
@@ -1234,6 +1251,22 @@ function logPerformance(stage, ms, status = 'ok', characters) {
   performanceLog.push({ at: Date.now(), stage, ms: Math.round(ms), status, characters });
   if (performanceLog.length > 100) performanceLog.shift();
 }
+// Errors and slow requests are kept on this device for each account (newest PROBLEMS_MAX), so they are still in the
+// performance log after a restart. Only the step, the time and the message; never what a request or reply contained.
+const PROBLEMS_MAX = 50, SLOW_MS = 10000, earlyProblems = [];
+const problemsKey = () => cacheKey('problems'), problemList = () => { const list = LS.get(problemsKey(), []); return Array.isArray(list) ? list : []; };
+function noteProblem(stage, ms, why) {
+  const entry = { at: Date.now(), stage, ms: Math.round(ms), why: String(why || '').replace(/[^\s@]+@[^\s@]+/g, '(email)').slice(0, 200) };
+  if (managedMode && !managedSession) { if (earlyProblems.length < 10) earlyProblems.push(entry); return; }
+  const list = problemList(), last = list.at(-1);
+  // The same problem again and again, such as retries without a connection, is one entry with a count.
+  if (last && last.stage === stage && last.why === entry.why && entry.why) Object.assign(last, { at: entry.at, ms: entry.ms, n: (last.n || 1) + 1 });
+  else list.push(entry);
+  LS.set(problemsKey(), list.slice(-PROBLEMS_MAX));
+}
+const keepEarlyProblems = () => earlyProblems.splice(0).forEach(p => noteProblem(p.stage, p.ms, p.why));
+window.addEventListener('error', e => { if (e.message) noteProblem('App error', 0, e.message + (e.lineno ? ` (line ${e.lineno})` : '')); });
+window.addEventListener('unhandledrejection', e => noteProblem('App error', 0, e.reason?.message || e.reason));
 function measureLocal(stage, fn) {
   const started = performance.now();
   let ok = false;
@@ -1666,7 +1699,7 @@ function gasCall(body, timeoutMs = 90000) {
 }
 async function api(action, payload = {}, auth = managedSession, timeoutMs = 90000) {
   const started = performance.now();
-  let status = 'failed';
+  let status = 'failed', why = '';
   try {
     if (GAS && !auth && !CFG.key) throw new ConnError('nokey', 'Enter your access key');
     const url = auth ? managedUrl : CFG.url;
@@ -1714,9 +1747,16 @@ async function api(action, payload = {}, auth = managedSession, timeoutMs = 9000
     if (writesReportExclusion && j.capabilities?.reportExclusion !== true) throw new Error(reportExclusionUpgrade);
     status = j.snapshotError || j.errors?.length ? 'partial' : 'ok';
     if (auth && auth === managedSession && j.pinSet === false) setTimeout(() => choosePinSheet());
+    if (status === 'partial') why = j.snapshotError || String(j.errors[0]);
     return j;
+  } catch (err) {
+    why = err.message || 'Failed';
+    throw err;
   } finally {
-    logPerformance('Request · ' + action, performance.now() - started, status);
+    const ms = performance.now() - started;
+    logPerformance('Request · ' + action, ms, status);
+    // Requests made while signed out (sign-in, codes) are left out.
+    if (auth && auth === managedSession && (why || ms >= SLOW_MS)) noteProblem('Request · ' + action, ms, why);
   }
 }
 async function fetchScript(body, url, timeoutMs) {
@@ -1925,7 +1965,7 @@ async function sync(manual, block) {
     setSync('offline');
     processPlanned();
     if (manual) toast('You are offline. Changes are saved on this device and will sync when you reconnect.');
-    if ((!managedMode || managedSession) && (!driveProfile || ledgerStore)) renderAfterSync();
+    if ((!managedMode || managedSession) && (!driveProfile || ledgerStore)) refreshAfterSync();
     bgSyncDone('offline');
     return;
   }
@@ -1973,7 +2013,7 @@ async function sync(manual, block) {
     if (lock) setBusy(false);
     logPerformance('Sync · total', performance.now() - started, status);
   }
-  if ((!managedMode || managedSession) && (!driveProfile || ledgerStore)) { renderAfterSync(); if (status !== 'failed' || RULE_RUN.news) ruleNews(); }
+  if ((!managedMode || managedSession) && (!driveProfile || ledgerStore)) { refreshAfterSync(); if (status !== 'failed' || RULE_RUN.news) ruleNews(); }
   // The background page stays open while more pictures are waiting to go.
   if (status !== 'partial' || !QUEUE.some(op => !attempted.has(op))) bgSyncDone(status === 'partial' ? 'ok' : status);
   if (repeatManualSync) {
@@ -1985,6 +2025,10 @@ async function sync(manual, block) {
 }
 
 let syncRenderField;
+function refreshAfterSync() {
+  const now = screenKey();
+  if (!now || now !== drawn) renderAfterSync();
+}
 function renderAfterSync() {
   const field = document.activeElement;
   if (!field?.matches('#view input, #view select, #view textarea')) {
@@ -2313,6 +2357,10 @@ function fitTileNames() {
 let fitTilesT = 0;
 window.addEventListener('resize', () => { clearTimeout(fitTilesT); fitTilesT = setTimeout(() => { if (UI.view === 'home') fitTileNames(); }, 120); });
 document.fonts?.ready.then(() => { if (UI.view === 'home') fitTileNames(); });
+// What a screen was drawn from. A sync that changes none of it leaves the screen alone (refreshAfterSync). Settings and the
+// reminder screens also show the time or the connection, so they are always drawn again.
+let drawn = '';
+const screenKey = () => ['settings', ...REM_GROUP].includes(UI.view) && !['notes', 'receipts'].includes(UI.view) ? '' : [UI.view, ver, today(), greetingText(), MASK.on].join('|');
 function render() {
   if (managedMode && !managedSession) return;
   if (HDRAG) { HDRAG.redraw = true; return; } // it would replace the card being held
@@ -2337,6 +2385,7 @@ function render() {
     }
   }
   renderNav();
+  drawn = screenKey();
   logPerformance('Render · ' + UI.view, performance.now() - started);
 }
 function go(view, o = {}) {
@@ -5713,10 +5762,14 @@ ACT.wipe = () => confirmDlg('Remove all data stored on this device, including ch
 
 function showPerformanceLog() {
   const dialog = sheet('Performance log',
-    '<p class="mut">Recent timings from this session. Browser wait includes the network and any server work listed below.</p><p data-perf-status></p><div data-perf-entries></div>',
+    '<p class="mut">Timings of this visit and recent problems. Browser wait includes the network and any server work listed below.</p><p data-perf-status></p><div data-perf-problems></div><div data-perf-entries></div>',
     '<button class="btn" data-perf-refresh>Refresh</button><button class="btn" data-perf-copy>Copy log</button><button class="btn pri" data-act="lclose">Done</button>');
   function refresh() {
     $('[data-perf-status]', dialog).textContent = syncing ? 'Sync is running…' : '';
+    const problems = problemList();
+    $('[data-perf-problems]', dialog).innerHTML = `<h3 style="margin:14px 0 4px">Problems and slow requests</h3><p class="mut" style="margin:0 0 6px">The last ${PROBLEMS_MAX} on this device, also from earlier visits. Signing out removes them.</p>`
+      + (problems.slice().reverse().map(p => `<div class="item"><div class="mid"><b style="white-space:normal">${esc(p.stage)}${p.n > 1 ? ` · ${p.n} times` : ''}</b><small style="white-space:normal;overflow-wrap:anywhere">${esc(new Date(p.at).toLocaleString())} · ${esc(p.why || 'Slow')}</small></div>${p.ms ? `<div class="amt">${p.ms.toLocaleString()} ms</div>` : ''}</div>`).join('') || '<p>None.</p>')
+      + '<h3 style="margin:18px 0 4px">This visit</h3>';
     $('[data-perf-entries]', dialog).innerHTML = performanceLog.slice().reverse().map(entry =>
       `<div class="item"><div class="mid"><b style="white-space:normal">${esc(entry.stage)}</b><small>${esc(new Date(entry.at).toLocaleTimeString())} · ${esc(entry.status)}${entry.characters ? ' · ' + entry.characters.toLocaleString() + ' characters' : ''}</small></div><div class="amt">${entry.ms.toLocaleString()} ms</div></div>`
     ).join('');
@@ -5724,7 +5777,7 @@ function showPerformanceLog() {
   $('[data-perf-refresh]', dialog).onclick = refresh;
   $('[data-perf-copy]', dialog).onclick = async () => {
     try {
-      await navigator.clipboard.writeText(JSON.stringify(performanceLog, null, 2));
+      await navigator.clipboard.writeText(JSON.stringify({ problems: problemList(), log: performanceLog }, null, 2));
       toast('Performance log copied');
     } catch (err) {
       toast('Clipboard access is unavailable in this browser');
@@ -8971,6 +9024,7 @@ function endManagedSession(message) {
   endChat();
   closeAllLayers();
   forgetCachedPictures();
+  if (managedSession) LS.del(problemsKey());
   forgetManagedSession(managedSession?.token);
   managedSession = STORE = null;
   serverRev = null;
@@ -8984,7 +9038,7 @@ function endManagedSession(message) {
   saveNavigation({ depth: 0, guarded: navigation.guarded, view: UI.view, stat: UI.stat }, 'replaceState');
   clearProtectedImages();
   for (const id of ['hdr', 'view', 'nav']) $('#' + id).replaceChildren();
-  performanceLog.length = 0;
+  performanceLog.length = earlyProblems.length = 0;
   resetManagedLogin();
   showManagedLogin(message);
 }
@@ -9040,7 +9094,12 @@ function saveManagedLedger() {
   if (!session?.token || !isCompleteManagedLedger(DB)) return;
   const started = performance.now();
   deviceStore.set(managedLedgerSnapshotKey(), { token: session.token, accountId: session.accountId, data: DB, rev: serverRev, savedAt: Date.now() })
-    .then(ok => logPerformance('Device · save ledger copy', performance.now() - started, ok ? 'ok' : 'failed'));
+    .then(ok => {
+      logPerformance('Device · save ledger copy', performance.now() - started, ok ? 'ok' : 'failed');
+      if (ok || managedSession !== session) return;
+      dbDirty = true;   // saved again with the next change, or when the app is left
+      noteProblem('Device · save ledger copy', 0, 'The device could not save its offline copy');
+    });
 }
 
 function openManagedLedger(auth, result, cached = false) {
@@ -9071,6 +9130,18 @@ function openManagedLedger(auth, result, cached = false) {
   loadPendingPictures();
   chatRestore();
   if (!GAS) LS.set('ft_managed_connected', true);
+  forgetOldConnection();
+  keepEarlyProblems();
+}
+
+// The connection from before accounts left its address, access key and ledger copy on the device. They are removed once an
+// account is open, but only when that copy came from a Sheet and has no change that never got there.
+function forgetOldConnection() {
+  if (GAS || !managedSession) return;
+  const cfg = LS.get('ft_cfg', null), waiting = LS.get('ft_queue', []);
+  if (!cfg?.url || !cfg.key || !Array.isArray(waiting) || waiting.length || LS.get('ft_drive_profile', null)) return;
+  if (LS.get('ft_db', null) && !(LS.get('ft_meta', null)?.last > 0)) return;   // never synced: maybe the only copy
+  ['ft_db', 'ft_queue', 'ft_meta', 'ft_cfg', 'ft_report_exclusion_url'].forEach(LS.del);
 }
 
 function showManagedRestore(message, retry) {
