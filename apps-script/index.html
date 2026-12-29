@@ -1342,12 +1342,23 @@ async function loadPendingPictures() {
     if (old && Date.now() - old.at > 864e5 && !pendSaved.has(key.slice(prefix.length))) deviceStore.del(key);
   }
 }
+// Google Sheets holds at most 50,000 characters in a cell. A longer change stays on this device and isn't sent,
+// because the Sheet would refuse it every time; the sync message names it, and shortening it sends it.
+const CELL_MAX = 49900;
+const isLongOp = op => !!op.row && Object.entries(op.row).some(([k, v]) => typeof v === 'string' && v.length > CELL_MAX && !(k === 'image' && /^(?:data|pend):/.test(v)));
+function longWarning() {
+  const long = QUEUE.filter(isLongOp); if (!long.length) return '';
+  const r = long[0].row; let x = r;
+  if (long[0].sheet === 'Settings') { try { x = JSON.parse(r.value) || {}; } catch (e) { x = {}; } }
+  const name = String(x.title || x.item || x.name || x.person || x.payee || '').slice(0, 40);
+  return `${name ? '“' + name + '”' : 'An entry'}${long.length > 1 ? ` and ${long.length - 1} more are` : ' is'} too long to sync. Shorten the text or split it in two.`;
+}
 // One request carries at most this many new pictures, so it never runs into the time limit. The rest follow.
 const SYNC_PICS = 6, SYNC_PIC_CHARS = 8e6;
 function takeOps(list) {
   let n = 0, chars = 0;
   return list.filter(op => {
-    if (isPendPic(op)) return false;
+    if (isPendPic(op) || isLongOp(op)) return false;
     if (!isDataPic(op)) return true;
     n++; chars += op.row.image.length;
     return n === 1 || (n <= SYNC_PICS && chars <= SYNC_PIC_CHARS);
@@ -1895,7 +1906,7 @@ async function sync(manual, block) {
     return;
   }
   const lock = !!(block || manual);
-  const started = performance.now(), sent = takeOps(QUEUE), attempted = new Set(sent);
+  const started = performance.now(), sent = takeOps(QUEUE), attempted = new Set(sent.concat(QUEUE.filter(isLongOp)));
   let status = 'failed';
   lastSyncStart = Date.now();
   syncing = true; setSync('syncing');
@@ -1917,7 +1928,8 @@ async function sync(manual, block) {
     // Pictures left for the next request wait; everything else added meanwhile goes now.
     const added = QUEUE.filter(op => !attempted.has(op) && !isDataPic(op) && !isPendPic(op));
     added.forEach(op => attempted.add(op));
-    await flush(added);
+    await flush(added.filter(op => !isLongOp(op)));
+    SYNC.warn = SYNC.warn || longWarning();
     status = SYNC.warn || QUEUE.length ? 'partial' : 'ok';
     if (status === 'ok') { META.last = Date.now(); LS.set(cacheKey('meta'), META); }
     setSync(SYNC.warn ? 'err' : QUEUE.length ? 'pend' : 'ok', SYNC.warn);
@@ -4603,7 +4615,7 @@ function noteSheet(id) {
     bullets: !!x?.bullets, grid: x?.type === 'table' ? textToTable(x.table) : [['', ''], ['', '']], pinned: !!x?.pinned };
   const body = fld('Title', `<input type="text" id="nt-title" maxlength="80" value="${esc(S.title)}" placeholder="e.g. Grocery prices" autocomplete="off">`)
     + `<div class="fld"><span>Type</span><div class="seg" id="nt-type">${NOTE_TYPES.map(([t, l, i]) => `<button type="button" data-nt="${t}">${ic(i, 18)}${l}</button>`).join('')}</div></div>
-    <div id="nt-body"></div>
+    <div id="nt-body"></div><div class="bskip" id="nt-long" role="status" hidden></div>
     <div class="fld"><span>Images (optional)</span><div class="picbox"></div></div>
     <label class="chk"><input type="checkbox" role="switch" id="nt-pin"${S.pinned ? ' checked' : ''}><span>Pin to the top</span></label>`;
   const d = sheet(x ? 'Edit note' : 'New note', body, `${x ? `<button class="btn danger" id="nt-del" style="flex:none" aria-label="Delete">${ic('del', 18)}</button>` : ''}<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="nt-save">${ic('check', 18)}Save</button>`);
@@ -4626,13 +4638,20 @@ function noteSheet(id) {
         <small style="display:block;margin-top:8px">The first row is the header. Empty rows and columns are removed when you save.</small></div>`;
     }
     if (focus) { const f = box.querySelector(focus); if (f) f.focus(); }
+    sizeNote();
   }
+  // Counted as it is stored: line breaks and quotes take two characters each.
+  const noteSize = () => JSON.stringify(S.type === 'text' ? S.text : S.type === 'list' ? S.items : tableToText(S.grid)).length;
+  const noteRoom = CELL_MAX - 1500;   // the title, dates and images need some of it
+  const sizeNote = () => { const n = noteSize(), el = g('#nt-long'), over = n - noteRoom; el.hidden = n < noteRoom * .9;
+    if (!el.hidden) el.textContent = over > 0 ? `Too long by about ${over.toLocaleString()} characters. Shorten it or split it into two notes.` : `Room for about ${(-over).toLocaleString()} more characters.`; return over; };
   // Typing updates the draft; structural buttons redraw it.
   box.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'nt-text') S.text = t.value;
     else if (t.dataset.li !== undefined) S.items[+t.dataset.li].t = t.value;
     else if (t.dataset.r !== undefined) S.grid[+t.dataset.r][+t.dataset.c] = t.value;
+    sizeNote();
   });
   box.addEventListener('change', e => {
     const t = e.target;
@@ -4666,6 +4685,7 @@ function noteSheet(id) {
   if (x) g('#nt-del').onclick = () => { closeLayer(d); ACT.notedel({ dataset: { id: x.id } }); };
   g('#nt-save').onclick = () => {
     if (picsBusy(P)) return;
+    if (sizeNote() > 0) { g('#nt-long').scrollIntoView({ block: 'center' }); return toast('This note is too long to sync. Shorten it or split it into two notes.'); }
     const items = S.items.map(i => ({ t: i.t.trim(), d: !!i.d })).filter(i => i.t);
     const grid = trimTable(S.grid), table = tableToText(grid);
     const empty = S.type === 'text' ? !S.text.trim() : S.type === 'list' ? !items.length : !table.trim();
@@ -9195,13 +9215,41 @@ function clearProtectedImages() {
   for (const url of driveImages.values()) url.then(src => { if (src) URL.revokeObjectURL(src); });
   driveImages.clear();
 }
+// At most PIC_SLOTS pictures load at once, newest request first, so fast scrolling never runs into Google's limit on
+// simultaneous requests (all accounts share it). One that fails for a passing reason is tried twice more.
+const PIC_SLOTS = 5, PIC_RETRY = [1500, 5000], picWaiting = [];
+let picsLoading = 0;
+function picSlot(fn) {
+  return new Promise((resolve, reject) => { picWaiting.push({ fn, resolve, reject }); nextPic(); });
+}
+function nextPic() {
+  while (picsLoading < PIC_SLOTS && picWaiting.length) {
+    const job = picWaiting.pop();
+    picsLoading++;
+    job.fn().then(job.resolve, job.reject).finally(() => { picsLoading--; nextPic(); });
+  }
+}
+// Trying again helps, unless the picture is gone or the sign-in ended.
+const picPassing = err => err?.kind !== 'managedauth' && !/unavailable|Unsupported|Sign in/i.test(err?.message || '');
 async function readManagedReceipt(ref) {
-  if (!managedSession) throw new Error('Sign in to open this receipt.');
-  const data = await api('managedImage', { id: ref.slice('managed:'.length) });
+  const session = managedSession;
+  let data;
+  for (let tries = 0; !data; tries++) {
+    try {
+      data = await picSlot(async () => {
+        if (!managedSession || managedSession.accountId !== session?.accountId) throw new Error('Sign in to open this receipt.');
+        return api('managedImage', { id: ref.slice('managed:'.length) }, managedSession, 45000);
+      });
+    } catch (err) {
+      if (tries >= PIC_RETRY.length || isOffline() || !picPassing(err)) throw err;
+      await new Promise(done => setTimeout(done, PIC_RETRY[tries]));
+    }
+  }
   if (!/^image\/(?:jpeg|png|webp|gif)$/.test(data.contentType)) throw new Error('Unsupported image.');
   const bytes = Uint8Array.from(atob(data.base64), char => char.charCodeAt(0));
   return new Blob([bytes], { type: data.contentType });
 }
+const picLater = new Set(), PIC_LATER_MS = 30000;   // pictures that failed for a passing reason
 const driveImageObserver = new IntersectionObserver(entries => {
   for (const {target, isIntersecting} of entries) {
     const ref = target.dataset.driveImage;
@@ -9211,13 +9259,19 @@ const driveImageObserver = new IntersectionObserver(entries => {
     let url = driveImages.get(ref);
     if (!url) {
       const read = isManaged ? cachedPicture(ref, () => readManagedReceipt(ref)) : ledgerStore.readImage(ref);
-      url = read.then(blob => URL.createObjectURL(blob)).catch(() => {
+      url = read.then(blob => URL.createObjectURL(blob)).catch(err => {
         driveImages.delete(ref);
+        if (picPassing(err)) picLater.add(ref);
         return null;
       });
       driveImages.set(ref, url);
     }
-    url.then(src => { if (src && target.isConnected) target.src = src; });
+    url.then(src => {
+      if (!target.isConnected) return;
+      if (src) { target.src = src; picLater.delete(ref); }
+      // Still on the screen after half a minute: try once more.
+      else if (picLater.has(ref)) setTimeout(() => { if (target.isConnected && !target.getAttribute('src')) driveImageObserver.observe(target); }, PIC_LATER_MS);
+    });
   }
 });
 function watchDriveImages() {

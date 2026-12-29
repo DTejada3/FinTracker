@@ -306,7 +306,7 @@ function beforeLock_(props, req, timings) {
   if (!session || !session.user.folderId) return null;
   const user = session.user;
   if (poll) {
-    if (trackerBackupDue_(props, user) || session.entry.expires - Date.now() < TRACKER_SESSION_LIFETIME - 86400000) return null;
+    if (trackerBackupNow_(props, user) || session.entry.expires - Date.now() < TRACKER_SESSION_LIFETIME - 86400000) return null;
     const rev = timed_(timings, 'check', () => ledgerRev_(props, user.sheetId));
     return revMatches_(rev, req.since) ? { user, reply: { ok: true, unchanged: true, rev: req.since } } : { user, rev };
   }
@@ -315,7 +315,7 @@ function beforeLock_(props, req, timings) {
     const folder = managedImageFolder_(props, user, true);
     ops.forEach((op, i) => {
       if (!isPictureOp_(op)) return;
-      try { saved[i] = 'managed:' + storeImage_(props, user, trackerImageBlob_(op.row.image, op.row.id, imageSize_(op)), folder); }
+      try { saved[i] = 'managed:' + uploadOnce_(props, user, op, folder); }
       catch (err) { errors[i] = err; }
     });
   });
@@ -640,7 +640,7 @@ function runBatch_(ss, ops, timings = {}, user, uploads) {
             const size = imageSize_(op);
             if (user) {
               if (!imageFolder) imageFolder = managedImageFolder_(PropertiesService.getScriptProperties(), user, true);
-              return 'managed:' + storeImage_(PropertiesService.getScriptProperties(), user, trackerImageBlob_(row.image, row.id, size), imageFolder);
+              return 'managed:' + uploadOnce_(PropertiesService.getScriptProperties(), user, op, imageFolder);
             }
             if (!imageFolder) {
               const folders = DriveApp.getFoldersByName(IMAGE_FOLDER);
@@ -1199,7 +1199,31 @@ function trackerUserFolder_(props, user) {
 
 /** Copies the ledger's tabs into Backups about once a day. Copying tabs leaves out any bound script. */
 const trackerBackupKey_ = user => 'TRACKER_BACKUP_' + sha_(user.sheetId);
-const trackerBackupDue_ = (props, user) => Date.now() - Number(props.getProperty(trackerBackupKey_(user)) || 0) >= TRACKER_BACKUP_HOURS * 3600000;
+const trackerBackupAt_ = (props, user) => Number(props.getProperty(trackerBackupKey_(user)) || 0);
+const trackerBackupDue_ = (props, user) => Date.now() - trackerBackupAt_(props, user) >= TRACKER_BACKUP_HOURS * 3600000;
+// The reminder trigger makes the backups, so nobody waits for one. If it hasn't run for a day, a request makes it, as before.
+const trackerBackupNow_ = (props, user) => trackerBackupDue_(props, user) && Date.now() - Number(props.getProperty('TRACKER_TIMER_AT') || 0) > 86400000;
+
+/**
+ * Backs up the ledgers that changed since their last backup, longest waiting first. Runs without the Sheet lock.
+ * It stops starting new ones 3 minutes into the run (Google ends a run after 6); the next run goes on from there.
+ */
+function backupLedgers_(props, users, started) {
+  const cache = CacheService.getScriptCache(), due = [];
+  users.forEach(user => { if (user.folderId && !trackerDeletion_(user) && trackerBackupDue_(props, user)) due.push(user); });
+  due.sort((a, b) => trackerBackupAt_(props, a) - trackerBackupAt_(props, b));
+  for (const user of due) {
+    if (Date.now() - started > 180000) return;
+    // An unchanged ledger isn't looked at again until the app writes to it, or 6 hours pass (for edits in the Sheet).
+    const same = 'BACKUP_SAME_' + user.sheetId, marker = props.getProperty('LEDGER_REV_' + user.sheetId) || '0';
+    if (cache.get(same) === marker) continue;
+    try {
+      const at = trackerBackupAt_(props, user);
+      if (at && Number(marker) <= at && DriveApp.getFileById(user.sheetId).getLastUpdated().getTime() <= at) { cache.put(same, marker, 21600); continue; }
+      trackerBackup_(props, user, trackerUserFolder_(props, user));
+    } catch (err) { console.warn('Backup of ' + user.sheetId + ' failed: ' + (err && err.message || err)); }
+  }
+}
 function trackerBackup_(props, user, folder) {
   const key = trackerBackupKey_(user);
   if (!trackerBackupDue_(props, user)) return;
@@ -1209,16 +1233,25 @@ function trackerBackup_(props, user, folder) {
     const backups = trackerSubfolder_(folder, 'Backups', true);
     const source = SpreadsheetApp.openById(user.sheetId);
     const stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
-    const copy = SpreadsheetApp.create('Ledger backup ' + stamp);
-    const blank = copy.getSheets()[0];
-    source.getSheets().forEach(sheet => sheet.copyTo(copy).setName(sheet.getName()));
-    copy.deleteSheet(blank);
-    DriveApp.getFileById(copy.getId()).moveTo(backups);
+    // The tabs are copied one by one, so a change saved meanwhile could leave them out of step. Then it copies once more.
+    for (let tries = 0; tries < 2; tries++) {
+      const marker = props.getProperty('LEDGER_REV_' + user.sheetId);
+      const copy = SpreadsheetApp.create('Ledger backup ' + stamp);
+      const blank = copy.getSheets()[0];
+      source.getSheets().forEach(sheet => sheet.copyTo(copy).setName(sheet.getName()));
+      copy.deleteSheet(blank);
+      const file = DriveApp.getFileById(copy.getId());
+      if (!tries && props.getProperty('LEDGER_REV_' + user.sheetId) !== marker) { file.setTrashed(true); continue; }
+      file.moveTo(backups);
+      break;
+    }
     const files = [];
     const it = backups.getFilesByType(MimeType.GOOGLE_SHEETS);
     while (it.hasNext()) files.push(it.next());
     files.sort((a, b) => b.getDateCreated() - a.getDateCreated()).slice(TRACKER_BACKUP_KEEP).forEach(f => f.setTrashed(true));
   } catch (err) {
+    // Tried again in about 2 hours.
+    props.setProperty(key, String(Date.now() - (TRACKER_BACKUP_HOURS - 2) * 3600000));
     console.warn('Backup of ' + user.sheetId + ' failed: ' + (err && err.message || err));
   }
 }
@@ -1234,10 +1267,11 @@ function backupOwnLedger_(props, user, folder) {
   found.files.slice(TRACKER_BACKUP_KEEP).forEach(f => driveCall_(token, 'patch', '/files/' + f.id + '?fields=id', { trashed: true }));
 }
 
-// Drive is opened only when the user has no folder yet or a backup is due, so routine syncs and checks skip it.
+// Drive is opened only when the user has no folder yet or a backup can't wait for the trigger, so routine syncs and checks skip it.
 function trackerUpkeep_(props, user) {
-  if (user.folderId && !trackerBackupDue_(props, user)) return;
-  try { trackerBackup_(props, user, trackerUserFolder_(props, user)); }
+  const backup = trackerBackupNow_(props, user);
+  if (user.folderId && !backup) return;
+  try { const folder = trackerUserFolder_(props, user); if (backup) trackerBackup_(props, user, folder); }
   catch (err) { console.warn('Folder upkeep for ' + user.sheetId + ' failed: ' + (err && err.message || err)); }
 }
 
@@ -1694,6 +1728,21 @@ function storeImage_(props, user, blob, folder) {
     { name: blob.getName(), mimeType: blob.getContentType(), parents: [folder.getId()] }, blob.getBytes()).id;
 }
 
+/**
+ * Uploads the picture of a change, or returns the file from an earlier try. A phone sends the same change again when the
+ * first request was too busy or its reply got lost, and each try used to leave another copy in Drive. Kept for 6 hours.
+ */
+function uploadOnce_(props, user, op, folder) {
+  const cache = CacheService.getScriptCache();
+  const key = 'TRACKER_UP_' + sha_([user.sheetId, user.folderId, op.sheet, op.row.id, op.row.image].join('|'));
+  const before = cache.get(key);
+  // The earlier file must still be in this person's Receipts folder.
+  try { if (before && managedImageFile_(props, user, before)) return before; } catch (err) { /* upload it again */ }
+  const id = storeImage_(props, user, trackerImageBlob_(op.row.image, op.row.id, imageSize_(op)), folder);
+  try { cache.put(key, id, 21600); } catch (err) { /* only a retry would notice */ }
+  return id;
+}
+
 function movedImages_(ss) {
   const sh = ss.getSheetByName(MOVED_TAB), map = Object.create(null);
   if (sh && sh.getLastRow() > 0) sh.getRange(1, 1, sh.getLastRow(), 2).getValues().forEach(r => { if (r[0]) map[String(r[0])] = String(r[1] || ''); });
@@ -2057,14 +2106,16 @@ function installReminderTrigger() {
 }
 
 function sendReminderEmails() {
-  const props = PropertiesService.getScriptProperties();
+  const props = PropertiesService.getScriptProperties(), started = Date.now();
+  props.setProperty('TRACKER_TIMER_AT', String(started));
   try { if (managedTrackerEnabled_(props)) trashOldCopies_(props); }
   catch (err) { console.warn('Old copies: ' + (err && err.message || err)); }
   try { const ids = readJson_(props, VERYFI_DELETE, []); if (ids.length && backupReady_(props)) deleteVeryfi_(props, ids); }
   catch (err) { console.warn('Backup reader: ' + (err && err.message || err)); }
   const ledgers = [];
+  let users = null;
   if (managedTrackerEnabled_(props)) {
-    const users = trackerRegistry_(props, false).users;
+    users = trackerRegistry_(props, false).users;
     users.forEach(user => { if (!trackerDeletion_(user)) ledgers.push({ sheetId: user.sheetId, email: user.email }); });
     try { purgeDeletedAccounts_(props, users); }
     catch (err) { console.warn('Account deletion: ' + (err && err.message || err)); }
@@ -2076,6 +2127,8 @@ function sendReminderEmails() {
     try { remindLedger_(props, ledger, tz, now); }
     catch (err) { console.warn('Reminders for ' + ledger.sheetId + ': ' + (err && err.message || err)); }
   });
+  // Last, so a slow backup never delays an email.
+  if (users) backupLedgers_(props, users, started);
 }
 
 function remindLedger_(props, ledger, tz, now) {
