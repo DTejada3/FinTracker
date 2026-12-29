@@ -828,6 +828,7 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .tdisc.tax b{color:var(--txt)}.itl .off{color:var(--green)}
 .additem{border-style:dashed;margin:-2px 0 14px}
 .itemlist{border:1px solid var(--line);border-radius:14px;padding:2px 12px;margin:12px 0}
+.itemlist.psum{margin:0 0 12px}.itemlist.psum .itl{padding:6px 0}
 .itemlist>b{display:block;padding:9px 0 7px}
 .itl{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .itemlist>.itl:first-child{border-top:0}.itl>div{min-width:0;overflow-wrap:anywhere}
@@ -1495,13 +1496,37 @@ function nextOccurrence(p) {
     default: return null;
   }
 }
+// A planned expense's discount and tax are the Settings row psum:<plan id>: { u: subtotal, d, dt: discount, x, xt: tax } (t is
+// 'f' amount or 'p' percent). The plan's amount is always the final total. When the two don't add up, an older app version
+// changed the amount, so the row is ignored and the amount counts.
+const PLAN_SUMS = 'psum:';
+function planParts(p) {
+  const plain = { u: num(p.amount), disc: null, tax: null };
+  if (p.type !== 'expense') return plain;
+  try {
+    const x = JSON.parse((DB.settings || {})[PLAN_SUMS + p.id] || 'null'); if (!x) return plain;
+    const one = (v, t) => num(v) > 0 ? { v: num(v), t: t === 'p' ? 'p' : 'f' } : null, m = { u: num(x.u), disc: one(x.d, x.dt), tax: one(x.x, x.xt) };
+    return r2(planSums(m).total) === r2(num(p.amount)) ? m : plain;
+  } catch (e) { return plain; }
+}
+const planSums = m => itemSums([{ q: 1, u: num(m.u) }], m.disc, m.tax);
+const planTotal = (p, m) => p.type === 'expense' && (m.disc || m.tax) ? planSums(m).total : num(m.u);
+// Saves a plan's subtotal, discount and tax, or removes the row when there is neither (or m is null).
+function writePlanSums(id, m) {
+  const k = PLAN_SUMS + id, s = m && planSums(m), old = (DB.settings || {})[k];
+  if (s && (s.off > 0 || s.tax > 0)) {
+    const v = JSON.stringify({ u: r2(num(m.u)), ...(s.off > 0 && { d: num(m.disc.v), dt: m.disc.t }), ...(s.tax > 0 && { x: num(m.tax.v), xt: m.tax.t }) });
+    if (v !== old) setSetting(k, v);
+  } else if (old !== undefined) del('Settings', k);
+}
 function settlePlanned(p, o = {}) {
   if (!o.skip) {
     const id = 'pp_' + p.id + '_' + p.nextDue;
     if (!DB.records.some(r => r.id === id)) {
-      const amt = o.amount != null ? o.amount : num(p.amount);
+      const m = o.sums || planParts(p), amt = o.sums || o.amount == null ? planTotal(p, m) : o.amount, both = !!(m.disc || m.tax), unit = both ? r2(num(m.u)) : amt;
       const tr = p.type === 'transfer', ru = o.noRules ? null : planRules(p), k = ru || p;
-      up('Records', { id, date: o.date || p.nextDue, type: p.type, accountId: o.accountId || p.accountId, toAccountId: tr ? (o.toAccountId || p.toAccountId || '') : '', qty: 1, item: tr ? 'Transfer' : ru ? ru.item : p.name, categoryId: tr ? '' : (k.categoryId || ''), subCategoryId: tr ? '' : (k.subCategoryId || ''), unitAmount: amt, amount: amt, payee: tr ? '' : (k.payee || ''), note: tr ? [p.name, p.note].filter(Boolean).join(' · ') : (k.note || ''), image: '', plannedId: p.id, debtId: '', createdAt: new Date().toISOString() });
+      up('Records', { id, date: o.date || p.nextDue, type: p.type, accountId: o.accountId || p.accountId, toAccountId: tr ? (o.toAccountId || p.toAccountId || '') : '', qty: 1, item: tr ? 'Transfer' : ru ? ru.item : p.name, categoryId: tr ? '' : (k.categoryId || ''), subCategoryId: tr ? '' : (k.subCategoryId || ''), unitAmount: unit, amount: amt, payee: tr ? '' : (k.payee || ''), note: tr ? [p.name, p.note].filter(Boolean).join(' · ') : (k.note || ''), image: '', plannedId: p.id, debtId: '', createdAt: new Date().toISOString() });
+      if (both) writeItems(null, ITEMS_PREFIX + id, [{ q: 1, u: unit }], m.disc, m.tax);
       if (o.noRules) keepNew({ id }, planRules(p));
     }
   }
@@ -4927,7 +4952,7 @@ function vPlanned() {
      <div class="item" style="border:0;padding-top:0"><div class="dot" style="background:${planBg(p)}">${ic(p.type === 'transfer' ? 'swap' : 'clock', 22)}</div>
       <div class="mid"><b style="font-size:calc(18px*var(--fz,1))">${esc(p.name)}${p.autoConfirm ? '<span class="tag">AUTO</span>' : ''}</b><small>${p.type === 'transfer' ? accTag(p.accountId) + ' → ' + accTag(p.toAccountId) : accTag(p.accountId) + (c ? ' · ' + esc(c.name) : '') + (p.payee ? ' · ' + esc(p.payee) : '')}</small></div>
       <div class="amt ${p.type === 'income' ? 'inc' : p.type === 'transfer' ? 'trf' : 'exp'}" style="font-size:calc(18px*var(--fz,1))">${p.type === 'income' ? '+' : p.type === 'transfer' ? '' : '-'}${fmt(p.amount)}</div></div>
-     <div class="row" style="margin:2px 0 12px"><div><small>Next due</small><br><b class="${over ? 'neg' : ''}">${fmtD(p.nextDue)}</b> <small class="${over ? 'neg' : ''}">${over ? `· ${-d} day${d === -1 ? '' : 's'} overdue` : now ? '· today' : `· in ${d} day${d === 1 ? '' : 's'}`}</small></div><div style="text-align:right;flex:none"><small>Repeats</small><br>${esc(repLabel(p))}</div></div>
+     ${planBlock(p)}<div class="row" style="margin:2px 0 12px"><div><small>Next due</small><br><b class="${over ? 'neg' : ''}">${fmtD(p.nextDue)}</b> <small class="${over ? 'neg' : ''}">${over ? `· ${-d} day${d === -1 ? '' : 's'} overdue` : now ? '· today' : `· in ${d} day${d === 1 ? '' : 's'}`}</small></div><div style="text-align:right;flex:none"><small>Repeats</small><br>${esc(repLabel(p))}</div></div>
      <div class="row"><button class="btn ${due ? 'pri' : ''} sm" data-act="plconfirm" data-id="${esc(p.id)}">${ic('check', 18)}${due ? 'Confirm' : 'Pay early'}</button><button class="btn sm" data-act="plskip" data-id="${esc(p.id)}" title="Move to the next due date without recording a payment">${ic('skip', 18)}Skip</button><button class="btn sm" data-act="pledit" data-id="${esc(p.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="pldel" data-id="${esc(p.id)}">${ic('del', 18)}</button></div></div>`;
   }).join('');
   return `<div class="sec"><h2>${list.length} planned</h2><button class="btn sm pri" data-act="newplan">${ic('plus', 18)}New</button></div>
@@ -4951,7 +4976,7 @@ function planSkip(id) {
     toast(next ? 'Skipped. Next due ' + fmtD(next) : 'Skipped');
   }, false);
 }
-ACT.pldel = t => { const p = DB.planned.find(x => x.id === t.dataset.id); confirmDlg(`Delete the planned payment <b>${esc(p.name)}</b>? Records already created from it stay in your history.`, 'Delete', () => { del('Planned', p.id); render(); toast('Deleted'); }); };
+ACT.pldel = t => { const p = DB.planned.find(x => x.id === t.dataset.id); confirmDlg(`Delete the planned payment <b>${esc(p.name)}</b>? Records already created from it stay in your history.`, 'Delete', () => { del('Planned', p.id); writePlanSums(p.id, null); render(); toast('Deleted'); }); };
 
 const debtLeft = d => d.status === 'settled' ? 0 : Math.max(0, num(d.amount) - num(d.paid));
 const isDebtSettled = d => debtLeft(d) <= 0.004;
@@ -5688,8 +5713,11 @@ function duplicateToPlanned(r) {
   const live = id => { const a = accById(id); return a && !a.archived ? id : ''; };
   const cat = catById(head.categoryId), catOk = !tr && cat && cat.type === head.type;
   const to = tr ? live(head.toAccountId) : '';
-  // Planned payments have no item rows, discount or tax, so those are listed in the note. The amount is the final total.
-  const its = itemsOf(head), disc = discOf(head), tax = taxOf(head), many = its.length > 1;
+  // Planned payments have no item rows, so items are listed in the note. An expense's discount and tax get their own fields,
+  // on the subtotal left after the item discounts; income has no such fields, so there they are listed too.
+  const its = itemsOf(head), many = its.length > 1, whole = r2(parts.reduce((t, x) => t + num(x.amount), 0)), full = sumsOf(head, its), own = head.type === 'expense' && r2(full.total) === whole;
+  const sums = own && (full.off > 0 || full.tax > 0) ? { u: full.net, disc: full.off > 0 ? discOf(head) : null, tax: full.tax > 0 ? taxOf(head) : null } : null;
+  const disc = sums ? null : discOf(head), tax = sums ? null : taxOf(head);
   const itNote = (many ? 'Items: ' : '') + [...(many ? its.map(x => `${x.n} ${itemCalc(x)}`) : disc || tax ? [`Subtotal ${fmt(sumsOf(head).gross)}`] : []), ...(disc ? [`Discount${discTag(disc.v, disc.t)} -${fmt(disc.a)}`] : []), ...(tax ? [`Tax${discTag(tax.v, tax.t)} +${fmt(tax.a)}`] : [])].join(', ');
   planSheet(null, {
     type: tr ? 'transfer' : head.type === 'income' ? 'income' : 'expense',
@@ -5697,7 +5725,7 @@ function duplicateToPlanned(r) {
     accountId: live(head.accountId) || defaultAccount(), toAccountId: to,
     categoryId: catOk ? head.categoryId : '', subCategoryId: catOk ? (head.subCategoryId || '') : '',
     amount: split ? '' : (num(head.amount) || ''), payee: tr ? '' : (head.payee || ''), note: [head.note || '', itNote].filter(Boolean).join('\n'),
-    split: split ? parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) || '' })) : null,
+    sums, split: split ? parts.map(x => ({ accountId: live(x.accountId), amount: num(x.amount) || '' })) : null,
     fromItem: tr ? 'Transfer' : (head.item || 'record'), fromDate: head.date
   });
 }
@@ -5890,13 +5918,17 @@ function cleanItems() {
 }
 // Checks the discount and tax of the form against its items (or its single item).
 function sumsOk(list) {
-  const s = formSums(list), d = formDisc(), t = formTax(), bad = m => { toast(m); return false; };
-  if (d && num(d.v) < 0) return bad('Enter the discount without a minus sign');
-  if (d && discTooBig(s.net, d.v, d.t)) return bad('The discount is more than the total');
-  if (!(s.base > 0)) return bad('The total after discounts must be more than zero');
-  if (t && num(t.v) < 0) return bad('Enter the tax without a minus sign');
-  if (t && t.t === 'p' && num(t.v) > 100) return bad('The tax can’t be more than 100%');
-  return true;
+  const m = sumsBad(formSums(list), formDisc(), formTax()); if (m) toast(m);
+  return !m;
+}
+// What is wrong with a discount or tax, or '' when both are fine. Planned payments use it too.
+function sumsBad(s, d, t) {
+  if (d && num(d.v) < 0) return 'Enter the discount without a minus sign';
+  if (d && discTooBig(s.net, d.v, d.t)) return 'The discount is more than the total';
+  if (!(s.base > 0)) return 'The total after discounts must be more than zero';
+  if (t && num(t.v) < 0) return 'Enter the tax without a minus sign';
+  if (t && t.t === 'p' && num(t.v) > 100) return 'The tax can’t be more than 100%';
+  return '';
 }
 const splitLeft = () => r2(formTotal() - F.split.reduce((t, x) => t + num(x.amount), 0));
 function updSplit() {
@@ -6562,13 +6594,17 @@ function linkDetailBtn(r, i, one) {
   return one ? `<button ${a} class="btn sm dlone">${x ? '' : ic('dlnone', 18)}${label}</button>` : `<button ${a} class="idup dlin ${dir}" title="${label}" aria-label="${label}, ${esc((itemsOf(r)[i] || {}).n || '')}">${ic('dl' + dir, 20)}</button>`;
 }
 // The item list in a record's details. An item's category shows only when it differs from the record's.
+const sumLine = (k, n, off, plus) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : plus ? '+' : ''}${fmt(n)}</b></div>`;
+const sumLines = (s, disc, tax) => `${s.itemOff || s.off || s.tax ? sumLine('Subtotal', s.gross) : ''}${s.itemOff ? sumLine('Item discounts', s.itemOff, 1) : ''}${s.off ? sumLine('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${s.tax ? sumLine('Tax' + discTag(tax.v, tax.t), s.tax, 0, 1) : ''}${sumLine('Total', s.total)}`;
+// The breakdown on a planned payment's card, only when it has a discount or tax.
+function planBlock(p) { const m = planParts(p); return m.disc || m.tax ? `<div class="itemlist psum">${sumLines(planSums(m), m.disc, m.tax)}</div>` : ''; }
 function itemsBlock(r, its, hit = -1) {
   const disc = discOf(r), tax = taxOf(r), many = its.length > 1; if (!many && !disc && !tax) return '';
-  const s = sumsOf(r, its), line = (k, n, off, plus) => `<div class="itl${off ? '' : ' tot'}"><span class="${off ? 'off' : ''}">${k}</span><b class="${off ? 'off' : ''}">${off ? '-' : plus ? '+' : ''}${fmt(n)}</b></div>`;
+  const s = sumsOf(r, its);
   return `<div class="itemlist">${many ? `<b>Items · ${its.length}</b>` : ''}${(many ? its : []).map((x, xi) => {
     const k = itemCat(r, x), own = k.categoryId !== (r.categoryId || '') || k.subCategoryId !== (r.subCategoryId || ''), sc = subById(k.subCategoryId), cutAt = x.n.length - x.n.lastIndexOf(' ') - 1 > 14 ? x.n.length : x.n.lastIndexOf(' ') + 1;
     return `<div class="itl li${xi === hit ? ' on' : ''}"><div>${esc(x.n.slice(0, cutAt))}<span class="inow">${esc(x.n.slice(cutAt))}<button type="button" class="idup" data-act="itemdup" data-id="${esc(r.id)}" data-i="${xi}" title="Duplicate as single entry" aria-label="Duplicate ${esc(x.n)} as single entry">${ic('copy', 18)}</button>${linkDetailBtn(r, xi)}</span>${clipBtn(`itm|${r.id}|${xi}`, picSrcs(itemPics(x)).length, x.n)}${own ? `<small>${esc(catName({ ...k, type: r.type }) + (sc ? ' › ' + sc.name : ''))}</small>` : ''}${linkTag(r, xi)}</div><span class="icalc">${x.d ? `${itemQty(x)}<br><span class="off">Discount${discTag(x.d, x.dt)} -${fmt(r2(itemGross(x) - x.a))}</span><br><b>${fmt(x.a)}</b>` : `${x.q === 1 ? '' : `${x.q} × ${itemPrice(x.u)} = `}<b>${fmt(x.a)}</b>`}</span></div>`;
-  }).join('')}${s.itemOff || s.off || s.tax ? line('Subtotal', s.gross) : ''}${s.itemOff ? line('Item discounts', s.itemOff, 1) : ''}${s.off ? line('Discount' + discTag(disc.v, disc.t), s.off, 1) : ''}${s.tax ? line('Tax' + discTag(tax.v, tax.t), s.tax, 0, 1) : ''}${line('Total', s.total)}</div>`;
+  }).join('')}${sumLines(s, disc, tax)}</div>`;
 }
 // hit is the line item a search result was opened from.
 function recDetail(id, hit = -1) {
@@ -6738,6 +6774,43 @@ ACT.newsub = t => subSheet(null, { catId: t.dataset.cat || '' });
 ACT.editsub = t => subSheet(t.dataset.id);
 
 let PS = null;
+// Subtotal, discount, tax and total of a planned expense, in the plan form and in Confirm payment. T is { u, disc, tax }.
+const planMoney = T => {
+  const row = (k, l) => `<div class="fld"><span>${l} (optional)</span><div class="tdisc${k === 'tax' ? ' tax' : ''}"><input type="number" data-pm="${k}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(T[k].v)}" aria-label="${l}">${discType(`data-pmt="${k}"`, T[k].t, l + ' type')}<b data-pmo="${k}"></b></div>${k === 'tax' ? '<small style="display:block;margin-top:5px">Leave empty if the price already includes tax.</small>' : ''}</div>`;
+  return fld('Subtotal', `<input type="number" data-pm="u" data-sug="pamt" inputmode="decimal" step="any" min="0" value="${esc(T.u)}" placeholder="0.00">`, 1) + row('disc', 'Discount') + row('tax', 'Tax') + fld('Total amount (after discount and tax)', '<input type="text" data-pmo="total" readonly>');
+};
+const planForm = m => ({ u: num(m.u) || '', disc: { v: '', t: 'f', ...m.disc }, tax: { v: '', t: 'f', ...m.tax } });
+function planMoneyShow(box, T) {
+  const s = planSums(T), put = (k, v) => { const e = $(`[data-pmo="${k}"]`, box); if (e) e[k === 'total' ? 'value' : 'textContent'] = v; };
+  put('total', s.total ? fmt(s.total) : ''); put('disc', s.off ? '-' + fmt(s.off) : ''); put('tax', s.tax ? '+' + fmt(s.tax) : '');
+}
+// Keeps T in step with those fields. True when the event was for one of them.
+function planMoneyEdit(e, box, T) {
+  const { pm, pmt } = e.target.dataset; if (!pm && !pmt) return false;
+  if (pm === 'u') T.u = e.target.value; else if (pm) T[pm].v = e.target.value; else T[pmt].t = e.target.value;
+  planMoneyShow(box, T); return true;
+}
+const planMoneyBad = T => !(r2(num(T.u)) > 0) ? 'Enter the amount' : sumsBad(planSums(T), T.disc, T.tax);
+// One account's share of a split payment's discount and tax. Percentages stay as they are when they give the same total;
+// amounts are shared out by the running total, so all the parts add up to the centavo.
+function planShares(split, m) {
+  const s = planSums(m), all = r2(split.reduce((t, y) => t + num(y.amount), 0)); let run = 0;
+  if (!(all > 0)) return [];
+  const pct = [m.disc, m.tax].every(x => !x || x.t === 'p'), cut = (n, a, b) => r2(r2(n * b / all) - r2(n * a / all)), k = all / s.total;
+  const parts = split.map(y => {
+    const a = r2(num(y.amount)), from = run; run = r2(run + a);
+    const off = cut(r2(s.off * k), from, run), tax = cut(r2(s.tax * k), from, run), u = r2(a + off - tax);
+    return { a, m: { u, disc: off > 0 ? { v: off, t: 'f' } : null, tax: tax > 0 ? { v: tax, t: 'f' } : null } };
+  });
+  if (pct) { const same = parts.map(x => ({ a: x.a, m: { u: x.m.u, disc: m.disc, tax: m.tax } })); if (same.every(x => planSums(x.m).total === x.a)) return same; }
+  return parts;
+}
+// The shares of a split copy, added up, under the account amounts.
+function planSplitNote(T) {
+  if (!T.sums) return ''; const p = planShares(T.split, T.sums).map(x => planSums(x.m)); if (!p.length) return '';
+  const add = k => r2(p.reduce((t, x) => t + x[k], 0)), s = { gross: add('gross'), off: add('off'), tax: add('tax'), total: add('total') };
+  return `<div class="itemlist">${sumLines(s, T.sums.disc || {}, T.sums.tax || {})}</div><small class="mut">Each account gets its share of the discount and tax.</small>`;
+}
 function planFields() {
   const T = PS, tr = T.type === 'transfer', sp = T.split;
   const when = fld(T.edit ? 'Next due date' : 'First due date', `<input type="date" data-ps="nextDue" value="${esc(T.nextDue)}">`, 1)
@@ -6746,12 +6819,13 @@ function planFields() {
   let h = T.copy ? `<div class="plan-from">Copied from “${esc(T.fromItem)}” on ${fmtD(T.fromDate)}. Nothing is taken from your balances until a payment is confirmed.</div><div class="plan-when"><b>When should it be paid?</b>${when}</div>` : '';
   h += fld('Type', `<select data-ps="type" ${sp ? 'disabled' : ''}><option value="expense" ${T.type === 'expense' ? 'selected' : ''}>Expense (payment)</option><option value="income" ${T.type === 'income' ? 'selected' : ''}>Income</option><option value="transfer" ${tr ? 'selected' : ''}>Balance transfer</option></select>`)
     + fld('Name', `<input type="text" data-ps="name" data-sug="pname" value="${esc(T.name)}" placeholder="${tr ? 'e.g. Credit card payment' : 'e.g. Rent, Netflix, Salary'}" autocomplete="off">`, 1)
-    + (sp ? `<div class="plan-split"><b>Split payment · ${sp.length} accounts</b>${sp.map((x, i) => `<div class="splitrow"><select data-psplit="acc" data-i="${i}" aria-label="Account ${i + 1}"><option value="">Select account</option>${accOpts(x.accountId)}</select><input type="number" data-psplit="amt" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.amount)}" placeholder="0.00" aria-label="Amount ${i + 1}"></div>`).join('')}<small class="mut">Total <b id="ps-total">${fmt(r2(sp.reduce((t, x) => t + num(x.amount), 0)))}</b>. Saves as ${sp.length} planned payments, one per account.</small></div>`
+    + (sp ? `<div class="plan-split"><b>Split payment · ${sp.length} accounts</b>${sp.map((x, i) => `<div class="splitrow"><select data-psplit="acc" data-i="${i}" aria-label="Account ${i + 1}"><option value="">Select account</option>${accOpts(x.accountId)}</select><input type="number" data-psplit="amt" data-i="${i}" inputmode="decimal" step="any" min="0" value="${esc(x.amount)}" placeholder="0.00" aria-label="Amount ${i + 1}"></div>`).join('')}<small class="mut">Total <b id="ps-total">${fmt(r2(sp.reduce((t, x) => t + num(x.amount), 0)))}</b>. Saves as ${sp.length} planned payments, one per account.</small><div id="ps-share">${planSplitNote(T)}</div></div>`
       : fld(tr ? 'From account' : 'Account', `<select data-ps="accountId">${accOpts(T.accountId)}</select>`, 1));
   if (tr) h += fld('To account', `<select data-ps="toAccountId">${accOpts(T.toAccountId, T.accountId)}</select>`, 1)
     + fld('Amount', `<input type="number" data-ps="amount" data-sug="pamt" inputmode="decimal" step="any" min="0" value="${esc(T.amount)}" placeholder="0.00">`, 1);
   else h += `<div class="two">${fld('Category', `<select data-ps="categoryId">${catOpts(T.type, T.categoryId)}</select>`, 1)}${fld('Sub category', `<select data-ps="subCategoryId" id="ps-sub">${subOpts(T.categoryId, T.subCategoryId)}</select>`)}</div>`
     + (sp ? fld('Payee', `<input type="text" data-ps="payee" data-sug="payee" value="${esc(T.payee)}" autocomplete="off">`)
+      : T.type === 'expense' ? planMoney(T.m) + fld('Payee', `<input type="text" data-ps="payee" data-sug="payee" value="${esc(T.payee)}" autocomplete="off">`)
       : `<div class="two">${fld('Amount', `<input type="number" data-ps="amount" data-sug="pamt" inputmode="decimal" step="any" min="0" value="${esc(T.amount)}" placeholder="0.00">`, 1)}${fld('Payee', `<input type="text" data-ps="payee" data-sug="payee" value="${esc(T.payee)}" autocomplete="off">`)}</div>`);
   if (!T.copy) h += when;
   return h + `<label class="chk"><input type="checkbox" role="switch" data-ps="autoConfirm" ${T.autoConfirm ? 'checked' : ''}><div>Auto confirm<small>When due, it is added to your records automatically. Leave it off to confirm each ${tr ? 'transfer' : 'payment'} yourself.</small></div></label>`
@@ -6761,15 +6835,18 @@ function planSheet(id, copy) {
   const p = id ? DB.planned.find(x => x.id === id) : null;
   PS = p ? { ...p, edit: true, customDays: p.customDays || 30 } : { type: 'expense', name: '', accountId: defaultAccount(), toAccountId: '', categoryId: '', subCategoryId: '', amount: '', payee: '', nextDue: today(), repeat: 'monthly', customDays: 30, autoConfirm: false, note: '' };
   if (!p && copy) { Object.assign(PS, copy, { copy: true, dueSet: false }); PS.nextDue = planNextCycle(PS.fromDate, PS.repeat, PS.customDays); }
+  PS.was = PS.type; PS.left = PS.type === 'expense' ? null : '';
+  PS.m = planForm(p ? planParts(p) : PS.sums && !PS.split ? PS.sums : { u: PS.amount });
   const d = sheet(p ? 'Edit planned payment' : 'New planned payment', '<div id="ps-body"></div>', `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="p-save">Save</button>`);
-  const body = $('#ps-body', d), draw = () => { body.innerHTML = planFields(); };
+  const body = $('#ps-body', d), draw = () => { body.innerHTML = planFields(); planMoneyShow(body, PS.m); };
   const otherAcc = () => (activeAccounts().find(a => a.id !== PS.accountId) || {}).id || '';
   draw();
   const onEdit = e => {
+    if (planMoneyEdit(e, body, PS.m)) return;
     const sk = e.target.dataset.psplit;
     if (sk && PS.split) {
       const row = PS.split[+e.target.dataset.i]; if (!row) return;
-      if (sk === 'acc') row.accountId = e.target.value; else { row.amount = e.target.value; const t = $('#ps-total', body); if (t) t.textContent = fmt(r2(PS.split.reduce((s, x) => s + num(x.amount), 0))); }
+      if (sk === 'acc') row.accountId = e.target.value; else { row.amount = e.target.value; const t = $('#ps-total', body); if (t) t.textContent = fmt(r2(PS.split.reduce((s, x) => s + num(x.amount), 0))); $('#ps-share', body).innerHTML = planSplitNote(PS); }
       return;
     }
     const k = e.target.dataset.ps; if (!k) return;
@@ -6778,7 +6855,8 @@ function planSheet(id, copy) {
     if (k === 'autoConfirm') { PS.autoConfirm = e.target.checked; return; }
     PS[k] = e.target.value;
     if (e.type === 'input' && e.target.tagName !== 'SELECT') return;
-    if (k === 'type') { if (PS.type === 'transfer') { if (!PS.toAccountId || PS.toAccountId === PS.accountId) PS.toAccountId = otherAcc(); } else if (PS.categoryId && (catById(PS.categoryId) || {}).type !== PS.type) { PS.categoryId = ''; PS.subCategoryId = ''; } draw(); }
+    // The amount typed so far moves along when the type changes; the discount and tax come back with Expense.
+    if (k === 'type') { if (PS.was === 'expense' && PS.type !== 'expense') PS.amount = PS.left = planSums(PS.m).total || ''; else if (PS.type === 'expense' && PS.was !== 'expense' && PS.amount !== PS.left) PS.m = planForm({ u: PS.amount }); PS.was = PS.type; if (PS.type === 'transfer') { if (!PS.toAccountId || PS.toAccountId === PS.accountId) PS.toAccountId = otherAcc(); } else if (PS.categoryId && (catById(PS.categoryId) || {}).type !== PS.type) { PS.categoryId = ''; PS.subCategoryId = ''; } draw(); }
     else if (k === 'categoryId') { PS.subCategoryId = ''; $('#ps-sub', body).innerHTML = subOpts(PS.categoryId, ''); }
     else if (k === 'accountId' && PS.type === 'transfer') { if (PS.toAccountId === PS.accountId) PS.toAccountId = otherAcc(); draw(); }
     else if (k === 'repeat' || (k === 'customDays' && PS.copy && !PS.dueSet)) draw();
@@ -6786,32 +6864,35 @@ function planSheet(id, copy) {
   body.addEventListener('input', onEdit); body.addEventListener('change', onEdit);
   $('#p-save', d).onclick = () => {
     const x = PS, tr = x.type === 'transfer', name = (x.name || '').trim(), sp = !p && x.split;
-    const amt = sp ? r2(sp.reduce((t, y) => t + num(y.amount), 0)) : num(x.amount);
+    const money = !sp && x.type === 'expense' ? x.m : null, amt = sp ? r2(sp.reduce((t, y) => t + num(y.amount), 0)) : money ? planTotal(x, money.disc.v || money.tax.v ? money : { u: money.u }) : num(x.amount);
     if (!name) return toast('Enter a name');
     if (sp) { if (sp.some(y => !y.accountId)) return toast('Select an account for each part'); if (sp.some(y => !(num(y.amount) > 0))) return toast('Enter the amount for each account'); }
     else if (!x.accountId) return toast(tr ? 'Select the account to transfer from' : 'Select an account');
     if (tr) { if (!x.toAccountId) return toast('Select the account to transfer to'); if (x.toAccountId === x.accountId) return toast('Choose two different accounts'); }
     else if (!x.categoryId) return toast('Select a category');
+    const wrong = money && planMoneyBad(money); if (wrong) return toast(wrong);
     if (!(amt > 0)) return toast('Enter the amount'); if (!x.nextDue) return toast('Pick the due date');
     if (x.repeat === 'custom' && !(num(x.customDays) >= 1)) return toast('Enter the number of days');
     const row = { id: p ? p.id : uid(), name, type: x.type, accountId: x.accountId, toAccountId: tr ? x.toAccountId : '', categoryId: tr ? '' : x.categoryId, subCategoryId: tr ? '' : (x.subCategoryId || ''), amount: amt, payee: tr ? '' : (x.payee || '').trim(), startDate: p ? (p.startDate || x.nextDue) : x.nextDue, nextDue: x.nextDue, repeat: x.repeat, customDays: x.repeat === 'custom' ? Math.round(num(x.customDays)) : 0, autoConfirm: !!x.autoConfirm, active: true, note: (x.note || '').trim() };
     if (p && p.nextDue !== row.nextDue) row.startDate = row.nextDue;
-    if (sp) { sp.forEach((y, i) => up('Planned', { ...row, id: i ? uid() : row.id, accountId: y.accountId, amount: r2(num(y.amount)) })); closeLayer(d); if (row.autoConfirm) processPlanned(); render(); return toast(`Saved ${sp.length} planned payments`); }
-    up('Planned', row); closeLayer(d); if (row.autoConfirm) processPlanned(); render(); toast('Saved');
+    if (sp) { const parts = x.sums ? planShares(sp, x.sums) : []; sp.forEach((y, i) => { const id = i ? uid() : row.id; up('Planned', { ...row, id, accountId: y.accountId, amount: r2(num(y.amount)) }); if (parts[i]) writePlanSums(id, parts[i].m); }); closeLayer(d); if (row.autoConfirm) processPlanned(); render(); return toast(`Saved ${sp.length} planned payments`); }
+    up('Planned', row); writePlanSums(row.id, money); closeLayer(d); if (row.autoConfirm) processPlanned(); render(); toast('Saved');
   };
 }
 function planConfirm(id) {
-  const p = DB.planned.find(x => x.id === id); if (!p) return; const tr = p.type === 'transfer';
+  const p = DB.planned.find(x => x.id === id); if (!p) return; const tr = p.type === 'transfer', T = p.type === 'expense' ? planForm(planParts(p)) : null;
   const body = `<p style="margin:0 0 14px;line-height:1.4">Has <b>${esc(p.name)}</b> (due ${fmtD(p.nextDue)}) been ${p.type === 'income' ? 'received' : tr ? 'transferred' : 'paid'}? Confirming adds it to your records.</p>`
-    + fld('Date', `<input type="date" id="pc-date" value="${esc(p.nextDue <= today() ? p.nextDue : today())}">`) + fld('Amount', `<input type="number" id="pc-amt" data-sug="pamt" inputmode="decimal" step="any" value="${esc(p.amount)}">`)
+    + fld('Date', `<input type="date" id="pc-date" value="${esc(p.nextDue <= today() ? p.nextDue : today())}">`) + (T ? `<div id="pc-money">${planMoney(T)}</div><p class="mut" style="margin:-4px 0 14px;font-size:calc(14px*var(--fz,1))">Changes here are for this payment only.</p>` : fld('Amount', `<input type="number" id="pc-amt" data-sug="pamt" inputmode="decimal" step="any" value="${esc(p.amount)}">`))
     + fld(tr ? 'From account' : 'Account', `<select id="pc-acc">${accOpts(p.accountId)}</select>`) + (tr ? fld('To account', `<select id="pc-to">${accOpts(p.toAccountId)}</select>`) : '') + '<div class="rulebox" id="pc-rule" role="status"></div>';
   let noRules = false;
   const d = sheet('Confirm ' + (tr ? 'transfer' : 'payment'), body, `<button class="btn" id="pc-skip">Skip this one</button><button class="btn pri" id="pc-ok">${ic('check', 18)}Confirm</button>`);
   const hint = () => { const el = $('#pc-rule', d); el.innerHTML = ruleText(planRules(p), noRules); const b = $('button', el); if (b) b.onclick = () => { noRules = !noRules; hint(); }; }; hint();
+  if (T) { const box = $('#pc-money', d), on = e => planMoneyEdit(e, box, T); planMoneyShow(box, T); box.addEventListener('input', on); box.addEventListener('change', on); }
   $('#pc-ok', d).onclick = () => {
-    const amt = num($('#pc-amt', d).value); if (!(amt > 0)) return toast('Enter the amount');
+    const wrong = T && planMoneyBad(T); if (wrong) return toast(wrong);
+    const amt = T ? planSums(T).total : num($('#pc-amt', d).value); if (!(amt > 0)) return toast('Enter the amount');
     const to = tr ? $('#pc-to', d).value : ''; if (tr && to === $('#pc-acc', d).value) return toast('Choose two different accounts');
-    settlePlanned(p, { date: $('#pc-date', d).value || p.nextDue, amount: amt, accountId: $('#pc-acc', d).value, toAccountId: to, noRules }); closeLayer(d); render(); toast('Added to records' + (noRules ? '' : ruleSaid(planRules(p))));
+    settlePlanned(p, { date: $('#pc-date', d).value || p.nextDue, amount: amt, sums: T && { u: T.u, disc: num(T.disc.v) > 0 ? T.disc : null, tax: num(T.tax.v) > 0 ? T.tax : null }, accountId: $('#pc-acc', d).value, toAccountId: to, noRules }); closeLayer(d); render(); toast('Added to records' + (noRules ? '' : ruleSaid(planRules(p))));
   };
   $('#pc-skip', d).onclick = () => { closeLayer(d); planSkip(p.id); };
 }
