@@ -543,6 +543,9 @@ b,strong{font-weight:700}
 /* Floating + button (every tab but Home) and its Income / Expense / Transfer menu. */
 .fab{position:fixed;right:max(18px,calc(50% - 430px + 18px));bottom:calc(88px + env(safe-area-inset-bottom));width:64px;height:60px;border-radius:20px;color:#fff;display:grid;place-items:center;z-index:16;background:var(--gloss-blue);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 22px -6px rgba(29,78,216,.6)}
 .fab[hidden],.fabmenu[hidden]{display:none}
+.fab{transition:transform .2s ease,opacity .2s ease}
+.fab.away{transform:translateY(calc(100% + 40px));opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.fab{transition:none}}
 .fab:active{filter:brightness(.92)}
 .fab svg{transition:transform .18s ease}
 .fab.open svg{transform:rotate(45deg)}
@@ -1020,6 +1023,27 @@ html[data-theme="dark"]:root{--c1:#338CED;--c2:#E76624;--c3:#00A888;--c4:#D28E05
 .st-gap{margin-top:14px}.st-none{margin:10px 0}.st-mid{text-align:center;margin:4px 0}.st-link{color:var(--blue);min-height:44px;padding:4px 0;font-size:calc(15px*var(--fz,1))}.st-sel{width:120px;max-width:none!important}
 .per-more{margin-top:6px}
 @media(max-width:400px){.st-g3{gap:8px;font-size:calc(14px*var(--fz,1))}}
+/* Layout (version 106): Stats tabs in one row, one Records summary box, debt totals as tabs, readable menu text. */
+.stabs{display:flex;gap:8px;overflow-x:auto;padding:14px 16px 4px;scrollbar-width:none;overscroll-behavior-x:contain}
+.stabs::-webkit-scrollbar{display:none}
+.stab{flex:none;display:flex;align-items:center;gap:7px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--card);font-size:calc(15px*var(--fz,1));font-weight:600;white-space:nowrap}
+.stab .ic{color:var(--teal)}
+.stab.on{background:var(--gloss-blue);border-color:transparent;color:#fff}.stab.on .ic{color:#fff}
+.per-row{display:flex;gap:8px;align-items:stretch}.per-row .seg{flex:1;min-width:0}
+.per-img{flex:none;width:48px;min-height:44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.recsum{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(125px*var(--fz,1))),1fr));gap:6px 12px}
+.recsum p{grid-column:1/-1;margin:4px 0 0;padding-top:8px;border-top:1px solid var(--line);color:var(--mut);font-size:calc(14px*var(--fz,1))}
+#rlist{padding-bottom:70px}
+.dot.ink{color:#0f172a;text-shadow:none}
+.debt-sides{padding-top:14px}.debt-sides .kpi{text-align:left;border-width:2px;padding:11px}
+.debt-sides .kpi.on{border-color:var(--blue2);background:#EFF6FF}html[data-theme="dark"] .debt-sides .kpi.on{background:#172554}
+/* A box that can't be used yet needs no arrow, so its text has more room. */
+.two select:disabled{background-image:none;padding-right:4px}
+.debt-actions{width:100%}.debt-help{font-size:calc(13.5px*var(--fz,1));margin:10px 0 0}
+.ntile{color:#475569}html[data-theme="dark"] .ntile{color:#A3B1C6}.ntile span{font-size:clamp(10px,3.05vw,calc(11px*var(--fz,1)));letter-spacing:-.25px}
+.ntile.on{color:#1D4ED8}html[data-theme="dark"] .ntile.on{color:#DBEAFE}
+@media(max-width:479px){.stabs{padding-inline:12px}}
+@media(min-width:700px){.stabs{flex-wrap:wrap}}
 </style>
 </head>
 <body>
@@ -2181,7 +2205,7 @@ function periodUI(key, next) {
   let extra = '';
   if (p.mode === 'year' || p.mode === 'month') extra = `<div class="pnav"><button class="hbtn" data-act="pnav" data-d="-1">${ic('left')}</button><b>${p.mode === 'year' ? p.year : ML[p.month] + ' ' + p.year}</b><button class="hbtn" data-act="pnav" data-d="1">${ic('right')}</button></div>`;
   if (p.mode === 'custom') extra = `<div class="pdates"><label class="fld" style="margin:0"><span>From</span><input type="date" value="${esc(p.from)}" data-chg="pdate" data-f="from"></label><label class="fld" style="margin:0"><span>To</span><input type="date" value="${esc(p.to)}" data-chg="pdate" data-f="to"></label></div>`;
-  const quick = key === 'stats' ? `<div class="seg" role="group" aria-label="Period">${Object.entries(RANGES).map(([k, x]) => { const on = p.r === k && (next || p.mode === 'r'); return `<button data-act="prange" data-r="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${next ? 'Next' : 'Last'} ${x.n}">${k}</button>`; }).join('')}${next ? '' : `<button data-act="pmode" data-m="month" class="${p.mode === 'r' ? '' : 'on'}" aria-pressed="${p.mode !== 'r'}">More</button>`}</div>` : '';
+  const quick = key === 'stats' ? `<div class="per-row"><div class="seg" role="group" aria-label="Period">${Object.entries(RANGES).map(([k, x]) => { const on = p.r === k && (next || p.mode === 'r'); return `<button data-act="prange" data-r="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${next ? 'Next' : 'Last'} ${x.n}">${k}</button>`; }).join('')}${next ? '' : `<button data-act="pmode" data-m="month" class="${p.mode === 'r' ? '' : 'on'}" aria-pressed="${p.mode !== 'r'}">More</button>`}</div><button class="per-img" data-act="summaryimg" aria-label="Download summary as image" title="Download summary as image">${ic('download', 22)}</button></div>` : '';
   if (quick && (next || p.mode === 'r')) return `<div class="period" data-pk="${key}">${quick}</div>`;
   return `<div class="period" data-pk="${key}">${quick}<div class="seg${quick ? ' per-more' : ''}">${modes.map(([m, l]) => `<button data-act="pmode" data-m="${m}" class="${p.mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>${extra}</div>`;
 }
@@ -2191,7 +2215,7 @@ ACT.pmode = t => { pOf(t).mode = t.dataset.m; render(); };
 ACT.pnav = t => { const p = pOf(t), d = +t.dataset.d; if (p.mode === 'year') p.year += d; else { p.month += d; if (p.month < 0) { p.month = 11; p.year--; } if (p.month > 11) { p.month = 0; p.year++; } } render(); };
 CHG.pdate = t => { pOf(t)[t.dataset.f] = t.value; render(); };
 
-const TITLES = { home: 'Home', records: 'Records', planned: 'Planned payments', debts: 'Debts', stats: 'Statistics', settings: 'Settings', receipts: 'Receipts', reminders: 'Reminders', birthdays: 'Birthdays', notes: 'Notes' };
+const TITLES = { home: 'Home', records: 'Records', planned: 'Planned', debts: 'Debts', stats: 'Statistics', settings: 'Settings', receipts: 'Receipts', reminders: 'Reminders', birthdays: 'Birthdays', notes: 'Notes' };
 // The status line under the page title: Synced, Syncing, Offline, Waiting or Sync error.
 function syncStatus() {
   if (!hasConnection()) return { cls: '', text: 'On this device' };
@@ -2301,6 +2325,7 @@ function render() {
   $('#view').innerHTML = v();
   at.forEach(([k, y]) => { const e = y && $(`#view .ms.open .msopts[data-ms="${k}"]`); if (e) e.scrollTop = y; });
   if (UI.view === 'home') fitTileNames();
+  if (UI.view === 'stats') fitStabs();
   if (UI.view === 'records') bindRecords();
   if (UI.view === 'receipts') bindReceipts();
   if (UI.view === 'birthdays') bindBirthdays();
@@ -2325,7 +2350,7 @@ function go(view, o = {}) {
 function showView(view, stat) {
   if (view !== 'records') recSelExit(false);
   homeDragEnd(false, false);
-  UI.msQ = {};
+  UI.msQ = {}; UI.debtSet = false;
   closeAllLayers(); fabMenu(false); UI.view = view; UI.stat = stat; rememberView(); render(); window.scrollTo(0, 0);
 }
 // The open tab is kept in this browser tab's session storage, so a reload or pull-to-refresh reopens it.
@@ -2342,7 +2367,7 @@ function renderNav() {
   const n = dueCount(), rn = remDueCount();
   const on = REM_GROUP.includes(UI.view) ? 'reminders' : UI.view;
   const count = v => v === 'planned' ? n : v === 'reminders' ? rn : 0;
-  $('#nav').innerHTML = NAV.map(([v, l, i]) => `<button class="ntile ${on === v ? 'on' : ''}" data-act="go" data-v="${v}"${v === 'reminders' && rn ? ` aria-label="Reminders, ${rn} due"` : ''}>${ic(i, 26)}<span>${l}</span>${count(v) ? `<i class="badge">${count(v)}</i>` : ''}</button>`).join('');
+  $('#nav').innerHTML = NAV.map(([v, l, i]) => `<button class="ntile ${on === v ? 'on' : ''}" data-act="go" data-v="${v}"${v === 'reminders' ? ` aria-label="Reminders${rn ? `, ${rn} due` : ''}"` : ''}>${ic(i, 26)}<span>${v === 'reminders' ? 'Remind' : l}</span>${count(v) ? `<i class="badge">${count(v)}</i>` : ''}</button>`).join('');
 }
 ACT.gostat = t => go('stats', { stat: t.dataset.s });
 
@@ -2629,21 +2654,25 @@ function moveReceipt(from, to) { DB.receipts.filter(x => x.recordId === from).fo
 // Records multi-select. ids are the ids of the rows shown (a split payment's lead part);
 // vis is every row the current search, filters and period show, for Select all.
 const RSEL = { on: false, ids: new Set(), vis: [], held: false, timer: 0, start: null };
+// Black or white, whichever reads better on every one of these colors.
+const lumOf = hex => { const [a, b, c] = [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * a + 0.7152 * b + 0.0722 * c; };
+const darkInk = colors => { const l = colors.map(lumOf), white = Math.min(...l.map(x => 1.05 / (x + 0.05))), dark = Math.min(...l.map(x => (x + 0.05) / 0.0585)); return dark > white; };
 // terms are the words searched for: they are marked, and the line items that match are listed under the row.
 const HITS_MAX = 5;
 function recRow(r, terms) {
-  let title, subH, cls, sign = '', amt = num(r.amount), c1 = accColor(r.accountId), bg = c1;
-  if (r.type === 'transfer') { title = 'Transfer'; bg = `linear-gradient(135deg, ${c1} 50%, ${accColor(r.toAccountId)} 50%)`; subH = `${accTag(r.accountId)} → ${accTag(r.toAccountId)}${r.note ? ' · ' + esc(r.note) : ''}`; cls = 'trf'; }
+  let title, subH, cls, sign = '', amt = num(r.amount), c1 = accColor(r.accountId), bg = c1, inks = [c1];
+  if (r.type === 'transfer') { title = 'Transfer'; bg = `linear-gradient(135deg, ${c1} 50%, ${accColor(r.toAccountId)} 50%)`; inks = [c1, accColor(r.toAccountId)]; subH = `${accTag(r.accountId)} → ${accTag(r.toAccountId)}${r.note ? ' · ' + esc(r.note) : ''}`; cls = 'trf'; }
   else if (r.type === 'adjust') { title = 'Balance adjustment'; subH = accTag(r.accountId); cls = amt >= 0 ? 'inc' : 'exp'; sign = amt >= 0 ? '+' : '-'; amt = Math.abs(amt); }
   else {
     title = (r.type === 'expense' && num(r.qty) !== 1 ? `${r.qty}× ` : '') + (r.item || catName(r));
     const s = subById(r.subCategoryId), c = catName(r);
     const accs = r._splitAccounts ? r._splitAccounts.map(accTag).join(' + ') : accTag(r.accountId);
     subH = [hiText(c + (s ? ' › ' + s.name : ''), terms), r.payee && String(r.payee).trim() !== String(r.item || '').trim() ? hiText(r.payee, terms) : '', accs].filter(Boolean).join(' · ');
+    if (r._splitAccounts) inks = r._splitAccounts.map(accColor);
     if (r._splitAccounts) bg = `conic-gradient(${r._splitAccounts.map((id, i, a) => `${accColor(id)} ${i / a.length * 360}deg ${(i + 1) / a.length * 360}deg`).join(', ')})`;
     cls = r.type === 'income' ? 'inc' : 'exp'; sign = r.type === 'income' ? '+' : '-';
   }
-  const pics = recPics(r).filter(p => p.src), lead = pics.length ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(thumb(pics[0].src, 400))}" data-act="picview" data-ref="rec|${esc(r.id)}" alt="View ${pics.length > 1 ? pics.length + ' images' : 'the image'}"><span class="pcnt pclip">${ic('clip', 13)}${pics.length > 1 ? pics.length : ''}</span></div>` : `<div class="dot" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
+  const pics = recPics(r).filter(p => p.src), lead = pics.length ? `<div class="dot sq" style="box-shadow:0 0 0 3px ${c1}"><img loading="lazy" src="${esc(thumb(pics[0].src, 400))}" data-act="picview" data-ref="rec|${esc(r.id)}" alt="View ${pics.length > 1 ? pics.length + ' images' : 'the image'}"><span class="pcnt pclip">${ic('clip', 13)}${pics.length > 1 ? pics.length : ''}</span></div>` : `<div class="dot${darkInk(inks) ? ' ink' : ''}" style="background:${bg}">${esc((title.replace(/^\d+(\.\d+)?× /, '')[0] || '?').toUpperCase())}</div>`;
   const nIt = itemsOf(r).length, badge = (nIt > 1 ? `<span class="report-badge split-badge">${nIt} items</span>` : '') + (cardPayInfo(r) ? '<span class="report-badge split-badge">Card payment</span>' : '') + (r._splitAccounts ? `<span class="report-badge split-badge">Split · ${r._splitAccounts.length} accounts</span>` : splitInfo(r) ? '<span class="report-badge split-badge">Part of a split payment</span>' : '')
     + (excludedFromReport(r) && r.type !== 'transfer' && r.type !== 'adjust' ? '<span class="report-badge">Excluded from report</span>' : '')
     + (isLinkRow(r) ? '<span class="report-badge split-badge">Linked to a purchase</span>' : linkBadges(r));
@@ -2842,6 +2871,7 @@ const FAB_PLUS = $('#fab').innerHTML;
 function paintFab() {
   const b = $('#fab'), chat = !!(CHAT && CHAT.min), picking = UI.view === 'records' && RSEL.on, on = !picking && (chat || UI.view === 'home' || UI.view === 'records');
   b.hidden = !on; if (!on || chat) fabMenu(false);
+  if (!on || chat || UI.view !== 'records') b.classList.remove('away');
   if (chat !== b.classList.contains('chat')) {
     b.classList.toggle('chat', chat); b.innerHTML = chat ? ic('chat', 30) : FAB_PLUS; $('#fabx').innerHTML = `<span>${ic('close', 16)}</span>`;
     if (chat) { b.removeAttribute('aria-haspopup'); b.removeAttribute('aria-expanded'); } else { b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false'); }
@@ -2849,6 +2879,18 @@ function paintFab() {
   const busy = chat && CHAT.busy(); b.classList.toggle('busy', busy);
   if (chat || $('#fabmenu').hidden) b.setAttribute('aria-label', chat ? 'Open chat' + (busy ? ', something is not finished' : '') : 'Add a record');
 }
+// On Records the + button slides away while scrolling down, so it doesn't stay on the amounts, and comes back when
+// scrolling up. The chat icon always stays. It is only moved, not removed, so the keyboard and screen readers still reach it.
+let fabY = 0;
+function fabSlide() {
+  const y = Math.max(0, Math.min(scrollY, document.documentElement.scrollHeight - innerHeight)), b = $('#fab');
+  if (UI.view !== 'records' || y <= 10 || b.classList.contains('chat') || b.classList.contains('open') || b.matches(':focus-visible')) b.classList.remove('away');
+  else if (Math.abs(y - fabY) < 8) return;
+  else b.classList.toggle('away', y > fabY);
+  fabY = y;
+}
+window.addEventListener('scroll', fabSlide, { passive: true });
+$('#fab').addEventListener('focus', fabSlide);
 ACT.fab = () => CHAT && CHAT.min ? chatOpen() : fabMenu();
 ACT.fabclose = () => fabMenu(false);
 ACT.fabpick = t => { fabMenu(false); ({ income: ACT.addincome, expense: ACT.addexpense, transfer: ACT.addtransfer, chat: chatSheet })[t.dataset.t](); };
@@ -3666,7 +3708,7 @@ function recList() {
   if (RSEL.on) { const v = new Set(RSEL.vis); [...RSEL.ids].forEach(id => { if (!v.has(id)) RSEL.ids.delete(id); }); }
   if (!list.length) return `<div class="empty">No matching records.</div>`;
   let inc = 0, exp = 0; list.forEach(r => { if (r.debtId) return; if (r.type === 'income') inc += num(r.amount); if (r.type === 'expense') exp += num(r.amount) - lentAmount(r); });
-  let html = `<div class="kpis" style="padding-top:14px"><div class="kpi"><span class="lbl">Entries</span><b>${list.length}</b></div><div class="kpi"><span class="lbl">Income</span><b class="pos">${fmt(inc)}</b></div><div class="kpi"><span class="lbl">Expenses</span><b class="neg">${fmt(exp)}</b></div></div><div class="pad">`;
+  let html = `<div class="kpis" style="padding-top:14px"><div class="kpi recsum"><div><span class="lbl">Income</span><b class="pos">${fmt(inc)}</b></div><div><span class="lbl">Expenses</span><b class="neg">${fmt(exp)}</b></div><p>${list.length.toLocaleString('en-US')} ${list.length === 1 ? 'entry' : 'entries'}</p></div></div><div class="pad">`;
   let last = '';
   list.slice(0, f.limit).forEach(r => {
     if (r.date !== last) { last = r.date; html += `<div class="dayhdr"><span>${fmtD(r.date)}</span></div>`; }
@@ -5154,7 +5196,7 @@ function forgiveSheet(ids) {
   const many = l.length > 1, who = `<b>${esc(l[0].person.trim())}</b>`, sum = f => r2(l.reduce((t, d) => t + f(d), 0)), paid = sum(d => num(d.paid)), line = (a, b) => `<p><span>${a}</span><span>${b}</span></p>`;
   const d = sheet(many ? `Forgive ${l.length} debts?` : 'Forgive this debt?', `<p style="margin:0 0 10px;line-height:1.45">${l[0].direction === 'owe' ? `${who} no longer expects you to pay this.` : `${who} no longer has to pay you this.`}</p>
     <div class="debt-prev">${l.map(x => line(esc(x.note || 'No reason given'), fmt(debtLeft(x)))).join('')}${many ? line('<b>Total forgiven</b>', `<b>${fmt(sum(debtLeft))}</b>`) : ''}${paid > 0.004 ? `<small>${fmt(paid)} already paid stays in the history.</small>` : ''}</div>
-    <p class="mut" style="margin:0 0 10px">Your account balances don’t change. You can restore ${many ? 'them' : 'it'} from Settled debts.</p>`, '<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="df-ok">Forgive</button>');
+    <p class="mut" style="margin:0 0 10px">Your account balances don’t change. You can restore ${many ? 'them' : 'it'} from Settled &amp; forgiven.</p>`, '<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="df-ok">Forgive</button>');
   $('#df-ok', d).onclick = () => {
     const now = l.map(x => debtById(x.id)).filter(x => x && !isDebtSettled(x)).map(x => x.id); closeLayer(d);
     if (!now.length) { render(); return toast('Already settled'); }
@@ -5215,7 +5257,10 @@ function itemDebtText(x) {
   return [from ? 'From ' + esc(from) : '', names ? 'Taken from ' + names : ''].filter(Boolean).join(' · ') + (x.m ? linkCut(itemTotals(r)[x.i] || 0, linksAt(dlKey(r)).filter(y => y.i === x.i && debtById(y.d)), debtById) : '') + (r.note ? `<span style="display:block">Note: ${esc(r.note)}</span>` : '');
 }
 function vDebts() {
-  const groups = { owe: debtGroups('owe'), lent: debtGroups('lent') }, tab = UI.debtTab, opened = debtOpenSet();
+  const groups = { owe: debtGroups('owe'), lent: debtGroups('lent') };
+  // Each visit opens on the side that has debts. After that only the person changes it.
+  if (!UI.debtSet && groups.owe.length + groups.lent.length) { UI.debtSet = true; if (!groups[UI.debtTab].length) UI.debtTab = UI.debtTab === 'owe' ? 'lent' : 'owe'; }
+  const tab = UI.debtTab, opened = debtOpenSet();
   const sum = dir => groups[dir].reduce((s, group) => s + group.left, 0);
   const loans = new Map(DB.records.filter(r => r.debtId && r.accountId && !isLinkRow(r) && r.type === (tab === 'owe' ? 'income' : 'expense')).map(r => [r.debtId, r.accountId]));
   const inAcc = d => { const a = accById(loans.get(d.id)); return a ? (tab === 'owe' ? 'Added to ' : 'Taken from ') + esc(a.name) : 'Not in an account'; };
@@ -5229,11 +5274,10 @@ function vDebts() {
      <div class="debt-body" id="${bodyId}">${g.items.map(d => `<div class="entry"><div class="mid"><b>${esc(d.note || 'No reason given')}</b><small>${fmtDS(d.date)}${d.dueDate ? ' · due ' + fmtDS(d.dueDate) : ''}</small><small style="display:block">${about(d)}</small></div><div style="text-align:right;flex:none"><b>${fmt(debtLeft(d))}</b><small style="display:block">of ${fmt(d.amount)}</small></div><button class="hbtn" style="width:38px;height:38px;color:var(--green)" data-act="debtpay" data-id="${esc(d.id)}" title="Record payment for this debt">${ic('check', 22)}</button><button class="hbtn" style="width:38px;height:38px" data-act="debtedit" data-id="${esc(d.id)}" title="Edit">${ic('edit', 20)}</button><div class="debt-more"><button class="link" data-act="debtforgive" data-id="${esc(d.id)}">Forgive debt</button></div></div>`).join('')}
      <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn sm pri" data-act="debtpayall" data-p="${esc(g.person)}" data-dir="${tab}">${tab === 'owe' ? 'I paid' : 'They paid'}${g.items.length > 1 ? ' (all)' : ''}</button><button class="btn sm" data-act="debtadd" data-p="${esc(g.person)}" data-dir="${tab}">${ic('plus', 18)}Add debt</button>${g.items.length > 1 ? `<button class="btn sm" data-act="debtforgall" data-p="${esc(g.person)}" data-dir="${tab}">Forgive all</button>` : ''}</div></div></div>`;
   }).join('');
-  return `<div class="sec debt-heading"><h2>Debts</h2><div class="debt-actions"><button class="btn sm pri" data-act="debtnew">${ic('plus', 18)}Record debt</button><button class="btn sm" data-act="debtsettled">View settled debt</button></div></div>
-  <div class="kpis"><div class="kpi"><span class="lbl">I owe</span><b class="neg">${fmt(sum('owe'))}</b></div><div class="kpi"><span class="lbl">Owed to me</span><b class="pos">${fmt(sum('lent'))}</b></div></div>
-  <div class="pad" style="margin:14px 0"><div class="seg"><button class="${tab === 'owe' ? 'on' : ''}" data-act="debttab" data-t="owe">I owe (${groups.owe.length})</button><button class="${tab === 'lent' ? 'on' : ''}" data-act="debttab" data-t="lent">Owed to me (${groups.lent.length})</button></div></div>
-  <div class="pad mut" style="font-size:calc(13.5px*var(--fz,1));margin:-4px 0 12px">Debts are grouped by name. Use “Add debt” on a person to add another debt with a different reason under the same name. Each item you mark as Owed to me has its own debt here.</div>
-  ${cards || '<div class="empty">No active debts in this group.</div>'}`;
+  const side = (dir, label, c) => `<button class="kpi${tab === dir ? ' on' : ''}" data-act="debttab" data-t="${dir}" aria-pressed="${tab === dir}"><span class="lbl">${label} (${groups[dir].length})</span><b class="${c}">${fmt(sum(dir))}</b></button>`;
+  return `<div class="kpis debt-sides" role="group" aria-label="Which debts to show">${side('owe', 'I owe', 'neg')}${side('lent', 'Owed to me', 'pos')}</div>
+  <div class="pad" style="margin:10px 0 12px"><div class="debt-actions"><button class="btn sm pri" data-act="debtnew">${ic('plus', 18)}Record debt</button><button class="btn sm" data-act="debtsettled">Settled &amp; forgiven</button></div></div>
+  ${cards || `<div class="empty">${tab === 'owe' ? 'You don’t owe anyone.' : 'No one owes you.'}<p class="mut debt-help">Debts are grouped by name. Use “Add debt” on a person to add another debt with a different reason under the same name. Each item you mark as Owed to me has its own debt here.</p></div>`}`;
 }
 function settledDebtSections() {
   const settled = DB.debts.filter(d => isDebtSettled(d) && !isGoneDebt(d)).map(d => ({ d, day: debtDay(d) })).sort((a, b) => (b.day || b.d.date || '').localeCompare(a.day || a.d.date || ''));
@@ -5249,10 +5293,10 @@ function settledDebtSections() {
   }).join('');
 }
 ACT.debtsettled = () => {
-  const panel = sheet('Settled debts', settledDebtSections(), '<button class="btn" data-act="lclose">Back to active debts</button>', 'settled-debts');
+  const panel = sheet('Settled &amp; forgiven', settledDebtSections(), '<button class="btn" data-act="lclose">Back to active debts</button>', 'settled-debts');
   $('.sh-b', panel).dataset.version = String(ver);
 };
-ACT.debttab = t => { UI.debtTab = t.dataset.t; render(); };
+ACT.debttab = t => { UI.debtTab = t.dataset.t; UI.debtSet = true; render(); };
 ACT.debtnew = () => debtSheet(null, { direction: UI.debtTab });
 ACT.debtadd = t => debtSheet(null, { person: t.dataset.p, direction: t.dataset.dir });
 ACT.debtedit = t => debtSheet(t.dataset.id);
@@ -5727,7 +5771,7 @@ document.addEventListener('click', e => { const t = e.target.closest('[data-act]
 document.addEventListener('change', e => { const t = e.target.closest('[data-chg]'); if (!t) return; const f = CHG[t.dataset.chg]; if (f) f(t, e); if (UI.view === 'settings') setSums(); });
 
 const accOpts = (sel, exclude) => DB.accounts.filter(a => a.id !== exclude && (!a.archived || a.id === sel)).sort((a, b) => (a.order || 0) - (b.order || 0)).map(a => `<option value="${esc(a.id)}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
-const catOpts = (type, sel, allowNew) => `<option value="">Select category</option>` + userCats(type).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + (allowNew ? `<option value="__new">＋ New category…</option>` : '');
+const catOpts = (type, sel, allowNew) => `<option value="">Select</option>` + userCats(type).map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + (allowNew ? `<option value="__new">＋ New category…</option>` : '');
 const subsOf = catId => DB.subcategories.filter(s => s.categoryId === catId).sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
 const subOpts = (catId, sel, allowNew) => `<option value="">None</option>` + subsOf(catId).map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}</option>`).join('') + (allowNew && catId ? `<option value="__new">＋ New sub category…</option>` : '');
 // A sub category that belongs to the category: the same id, or one with the same name under it. '' when there is none.
@@ -5737,7 +5781,7 @@ const subFit = (catId, subId) => {
   const same = subsOf(catId).find(y => chNorm(y.name) === chNorm(x.name)); return same ? same.id : '';
 };
 // Sub category choices of the record form and the receipt card. The first line says what to do, or why there is nothing to pick.
-const subPick = (catId, sel, allowNew) => subOpts(catId, sel, allowNew).replace('>None<', '>' + (!catId ? 'Select a category first' : subsOf(catId).length ? 'Select sub category' : 'No sub categories') + '<');
+const subPick = (catId, sel, allowNew) => subOpts(catId, sel, allowNew).replace('>None<', '>' + (!catId ? 'Category first' : subsOf(catId).length ? 'Select' : 'None yet') + '<');
 // An item without its own category follows the record's, so it offers that category's sub categories.
 const itemSubCat = x => x.c || F.categoryId || '';
 const itemSubs = x => { const c = itemSubCat(x); return x.c ? subPick(c, x.s) : !c || !subsOf(c).length ? `<option value="">${c ? 'No sub categories' : 'Same as record'}</option>` : subOpts(c, '').replace('>None<', '>Same as record<'); };
@@ -7834,12 +7878,22 @@ ACT.stshare = async t => {
 };
 
 function vStats() {
-  const tiles = STAT_TABS.map(([k, l, i]) => `<button class="tile ${UI.stat === k ? 'on' : ''}" data-act="statsel" data-s="${k}">${ic(i, 28)}<span>${l}</span></button>`).join('');
+  const tiles = STAT_TABS.map(([k, l, i]) => `<button class="stab ${UI.stat === k ? 'on' : ''}" data-act="statsel" data-s="${k}" aria-pressed="${UI.stat === k}">${ic(i, 20)}<span>${esc(l)}</span></button>`).join('');
   const fn = { tips: sTips, balance: sBalance, outlook: sOutlook, cashflow: sCashflow, spending: sSpending, credit: sCredit, reports: sReports, assets: sAssets, breakdown: sBreakdown }[UI.stat], P = UI.periods.stats;
   const wrong = P.mode === 'custom' && P.from && P.to && P.from > P.to && UI.stat !== 'outlook';
-  return `<div class="tiles">${tiles}</div>${periodUI('stats', UI.stat === 'outlook')}<div class="pad" style="margin:12px 0 0"><button class="btn full" data-act="summaryimg">${ic('download', 20)}Download summary as image</button></div><div style="height:12px"></div>${wrong ? empty('The From date is after the To date.') : fn()}`;
+  return `<div class="stabs" id="stabs" role="group" aria-label="Statistics">${tiles}</div>${periodUI('stats', UI.stat === 'outlook')}<div style="height:12px"></div>${wrong ? empty('The From date is after the To date.') : fn()}`;
 }
 ACT.statsel = t => go('stats', { stat: t.dataset.s });
+// The row of Stats tabs is drawn again with the screen, so it goes back to where it was, then shows the open tab in full.
+let stabsX = 0;
+function fitStabs() {
+  const row = $('#stabs'), on = row && row.querySelector('.stab.on'); if (!on) return;
+  row.scrollLeft = stabsX;
+  const a = row.getBoundingClientRect(), b = on.getBoundingClientRect(), peek = 36;
+  if (b.left < a.left + 12 || b.right > a.right - peek) row.scrollLeft += b.left + b.width / 2 - a.left - a.width / 2;
+  stabsX = row.scrollLeft;
+  row.onscroll = () => { stabsX = row.scrollLeft; };
+}
 
 function sBalance() {
   const r = statRange(), x = statData().total, extra = creditExtra(), start = ownAt(addDays(r.a, -1)), end = ownAt(r.b); let lo = Math.min(start, end), hi = Math.max(start, end);
