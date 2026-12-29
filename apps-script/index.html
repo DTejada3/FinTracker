@@ -892,6 +892,19 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .fold-bd{display:none;padding:12px 14px 14px;border-top:1px solid var(--line)}
 .fold-card.open .fold-bd{display:block}
 .fold-card.done .fold-hd{opacity:.62}
+/* Planned payments: the name may wrap, and the body opens smoothly. */
+.plan-card{margin-top:0}.plan-card .fold-hd .mid b,.plan-card .fold-hd .mid small{white-space:normal;overflow-wrap:anywhere}.plan-card .fold-hd .amt{flex:none;font-size:calc(17px*var(--fz,1))}
+.plan-card .fold-bd,.plan-card.open .fold-bd{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:0fr;padding:0;border:0;transition:grid-template-rows .18s ease-out}.plan-card.open .fold-bd{grid-template-rows:1fr}
+.pl-w{min-height:0;overflow:hidden;visibility:hidden;transition:visibility .18s}.plan-card.open .pl-w{visibility:visible}
+.pl-in{padding:10px 14px 14px;border-top:1px solid var(--line)}.pl-in .itemlist.psum{margin:0 0 6px}
+.pl-r{display:flex;justify-content:space-between;gap:14px;padding:5px 0}.pl-r>span:first-child{flex:none;color:var(--mut)}.pl-r>span:last-child{min-width:0;text-align:right;overflow-wrap:anywhere}.pl-in>.row{margin-top:10px;flex-wrap:wrap;gap:8px}.pl-in>.row .btn{flex:1 0 auto;padding-inline:8px}
+.pl-top{display:flex;align-items:center;gap:12px;margin:-4px 0 12px;font-size:calc(14px*var(--fz,1))}.pl-top>span{flex:1;min-width:0}.pl-top .link{flex:none;min-height:44px;padding:0 4px;font-size:calc(15px*var(--fz,1));font-weight:600;text-decoration:none}
+/* Home cards that move by the dots */
+#hcards{position:relative}.hcard-h{display:flex;align-items:center;margin:0 0 6px -12px}.hcard-h h3{flex:1;min-width:0;margin:0}.hcard-h .hbtn{flex:none}
+.grip{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mut);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.hcard.lift{position:relative;z-index:5;border-color:var(--blue2);box-shadow:0 0 0 1px var(--blue2),0 16px 36px -6px rgba(15,23,42,.45)}.hcard.lift .grip{color:var(--blue);cursor:grabbing}
+#hcards.dragging,#hcards.dragging *{user-select:none;-webkit-user-select:none}
+@media(prefers-reduced-motion:reduce){.plan-card .fold-bd,.pl-w{transition:none}}
 .set-list{padding-top:2px}.set-top{display:flex;justify-content:flex-end;padding:0 16px}.set-top .link{background:none;border:0;min-height:44px;padding:0 4px;font-size:calc(15px*var(--fz,1));font-weight:600;text-decoration:none;cursor:pointer}
 .sv-opt{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}.sv-opt input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--blue2)}.sv-opt b{display:block;font-weight:500}.sv-opt small{display:block;margin-top:2px}.sv-opt.off{opacity:.6;cursor:default}
 .sv-now{display:flex;align-items:center;gap:10px;margin:0 0 12px 34px;padding:8px 8px 8px 12px;background:var(--card2);border:1px solid var(--line);border-radius:14px}.sv-now span{flex:1;min-width:0;overflow-wrap:anywhere}.sv-now svg{color:var(--blue);flex:none}
@@ -1084,6 +1097,7 @@ const ICONS = {
   search: 'M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
   gear: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+  grip: 'M9 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zM9 16a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm6 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z',
   list: 'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z',
   bars: 'M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z',
   pie: 'M11 2v20c-5.07-.5-9-4.79-9-10s3.93-9.5 9-10zm2.03 0v8.99H22c-.47-4.74-4.24-8.52-8.97-8.99zm0 11.01V22c4.74-.47 8.5-4.25 8.97-8.99h-8.97z',
@@ -1938,6 +1952,7 @@ function renderAfterSync() {
 
 function newPeriod(mode = 'month') { const n = new Date(); return { mode, r: '1Y', year: n.getFullYear(), month: n.getMonth(), from: '', to: '' }; }
 const ACT = {}, CHG = {};
+let HDRAG = null; // the Home card being moved, see homeOrder()
 const newUI = () => ({
   view: 'home', stat: 'balance', selAcc: null, statsOpen: false,
   periods: { stats: newPeriod('r'), rec: newPeriod('all'), rcp: newPeriod('all') }, rcp: { q: '', limit: 60 },
@@ -2251,6 +2266,7 @@ window.addEventListener('resize', () => { clearTimeout(fitTilesT); fitTilesT = s
 document.fonts?.ready.then(() => { if (UI.view === 'home') fitTileNames(); });
 function render() {
   if (managedMode && !managedSession) return;
+  if (HDRAG) { HDRAG.redraw = true; return; } // it would replace the card being held
   const started = performance.now();
   CUR = DB.settings.currency || '₱';
   renderHeader();
@@ -2283,6 +2299,7 @@ function go(view, o = {}) {
 }
 function showView(view, stat) {
   if (view !== 'records') recSelExit(false);
+  homeDragEnd(false, false);
   UI.msQ = {};
   closeAllLayers(); fabMenu(false); UI.view = view; UI.stat = stat; rememberView(); render(); window.scrollTo(0, 0);
 }
@@ -2693,11 +2710,78 @@ function vHome() {
    <button class="chip" data-act="gostat" data-s="outlook">${ic('eye', 24)}Outlook</button>
    <button class="chip" data-act="go" data-v="stats">${ic('line', 24)}Statistics</button>
    <button class="chip" data-act="addtransfer">${ic('swap', 24)}Transfer</button></div>
-  <div class="card"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">Upcoming Planned Payments</h3><button class="hbtn" style="flex:none" data-act="go" data-v="planned">${ic('right')}</button></div>
-   ${plans.length ? plans.map(plannedMini).join('') : `<div class="empty" style="padding:18px">No planned payments yet.<br><button class="btn sm" style="margin-top:10px" data-act="newplan">${ic('plus', 18)}Add one</button></div>`}</div>
-  <div class="card"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">Latest records${sel ? ` · ${esc(sel.name)}` : ''}</h3><button class="hbtn" style="flex:none" data-act="recfor">${ic('right')}</button></div>
-   ${recs.length ? recs.map(recRow).join('') : `<div class="empty" style="padding:18px">No records yet. Tap + to add your first one.</div>`}</div>`;
+  <div id="hcards">${homeOrder().map(k => k === 'planned' ? `<div class="card hcard" data-card="planned"><div class="hcard-h">${homeGrip(k)}<h3>Upcoming Planned Payments</h3><button class="hbtn" data-act="go" data-v="planned" aria-label="See all planned payments">${ic('right')}</button></div>
+   ${plans.length ? plans.map(plannedMini).join('') : `<div class="empty" style="padding:18px">No planned payments yet.<br><button class="btn sm" style="margin-top:10px" data-act="newplan">${ic('plus', 18)}Add one</button></div>`}</div>` : `<div class="card hcard" data-card="records"><div class="hcard-h">${homeGrip(k)}<h3>Latest records${sel ? ` · ${esc(sel.name)}` : ''}</h3><button class="hbtn" data-act="recfor" aria-label="See all records">${ic('right')}</button></div>
+   ${recs.length ? recs.map(recRow).join('') : `<div class="empty" style="padding:18px">No records yet. Tap + to add your first one.</div>`}</div>`).join('')}</div>`;
 }
+/* Home cards that can be moved by their dots. The order is kept per account on this device (devicePrefKey('homeCards')).
+ * The held card never leaves its place in the page (its neighbour is moved past it), or the phone would drop the touch. */
+const HOME_CARDS = { planned: 'Upcoming Planned Payments', records: 'Latest records' };
+function homeOrder() {
+  const a = LS.get(devicePrefKey('homeCards'), []), l = (Array.isArray(a) ? a : []).filter((k, i, all) => Object.hasOwn(HOME_CARDS, k) && all.indexOf(k) === i);
+  return l.concat(Object.keys(HOME_CARDS).filter(k => !l.includes(k)));
+}
+const homeGrip = k => `<button type="button" class="grip" aria-label="Move ${HOME_CARDS[k]}. Drag, or press the up or down arrow.">${ic('grip', 24)}</button>`;
+const homeShown = () => [...document.querySelectorAll('#hcards>.hcard')].map(c => c.dataset.card);
+const homeSave = () => { const o = homeShown(); if (o.length && o.join() !== homeOrder().join()) LS.set(devicePrefKey('homeCards'), o); };
+const homeSlide = (el, from) => { if (from && !matchMedia('(prefers-reduced-motion:reduce)').matches) el.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' }); };
+function homeHop(card, dir) {
+  const n = dir < 0 ? card.previousElementSibling : card.nextElementSibling; if (!n) return false;
+  const y = n.offsetTop; if (dir < 0) card.after(n); else card.before(n);
+  homeSlide(n, y - n.offsetTop); return true;
+}
+// Puts the held card under the finger, and swaps it with a neighbour once it covers half of it.
+function homeDragMove() {
+  const { card: c, box } = HDRAG, want = HDRAG.y - box.getBoundingClientRect().top - HDRAG.grab;
+  for (let i = 0; i < Object.keys(HOME_CARDS).length; i++) {
+    const p = c.previousElementSibling, n = c.nextElementSibling;
+    if (n && want + c.offsetHeight > n.offsetTop + n.offsetHeight / 2) homeHop(c, 1);
+    else if (p && want < p.offsetTop + p.offsetHeight / 2) homeHop(c, -1);
+    else break;
+  }
+  HDRAG.dy = Math.max(-24, Math.min(box.offsetHeight - c.offsetHeight + 24, want)) - c.offsetTop;
+  c.style.transform = `translateY(${HDRAG.dy}px)`;
+}
+// Scrolls the page while the card is held near the header or the bottom menu.
+function homeDragScroll() {
+  if (!HDRAG) return;
+  if (!HDRAG.card.isConnected) return homeDragEnd(false);
+  const up = HDRAG.y - $('#hdr').getBoundingClientRect().bottom, down = $('#nav').getBoundingClientRect().top - HDRAG.y, v = up < 70 ? (up - 70) / 6 : down < 70 ? (70 - down) / 6 : 0;
+  if (v && HDRAG.moved) { const was = scrollY; window.scrollBy(0, Math.max(-12, Math.min(12, v))); if (scrollY !== was) homeDragMove(); }
+  HDRAG.raf = requestAnimationFrame(homeDragScroll);
+}
+function homeDragEnd(keep, redraw = true) {
+  if (!HDRAG) return;
+  const d = HDRAG; HDRAG = null; cancelAnimationFrame(d.raf); document.documentElement.style.overflowAnchor = '';
+  if (d.card.isConnected) {
+    if (!keep) d.was.forEach(k => d.box.append($(`[data-card="${k}"]`, d.box)));
+    d.card.classList.remove('lift'); d.box.classList.remove('dragging'); d.card.style.transform = '';
+    if (keep) { homeSave(); homeSlide(d.card, d.dy); if (!d.moved) toast('Drag the dots to move this card'); }
+  }
+  if (d.redraw && redraw) setTimeout(render, 200);
+}
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest?.('.grip'); if (!g || HDRAG || e.button || !e.isPrimary) return;
+  const card = g.closest('.hcard');
+  document.documentElement.style.overflowAnchor = 'none';
+  HDRAG = { id: e.pointerId, card, box: $('#hcards'), y: e.clientY, y0: e.clientY, grab: e.clientY - card.getBoundingClientRect().top, dy: 0, was: homeShown(), moved: false, redraw: false, raf: 0 };
+  card.classList.add('lift'); HDRAG.box.classList.add('dragging'); homeDragScroll();
+});
+document.addEventListener('pointermove', e => {
+  if (!HDRAG || e.pointerId !== HDRAG.id) return;
+  HDRAG.y = e.clientY; if (!HDRAG.moved && Math.abs(HDRAG.y - HDRAG.y0) < 5) return;
+  HDRAG.moved = true; homeDragMove();
+});
+document.addEventListener('pointerup', e => { if (HDRAG && e.pointerId === HDRAG.id) homeDragEnd(true); });
+document.addEventListener('pointercancel', e => { if (HDRAG && e.pointerId === HDRAG.id) homeDragEnd(false); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) homeDragEnd(false); });
+window.addEventListener('blur', () => homeDragEnd(false));
+document.addEventListener('contextmenu', e => { if (e.target.closest?.('.grip')) e.preventDefault(); });
+document.addEventListener('keydown', e => {
+  if (HDRAG) { if (e.key === 'Escape') { e.preventDefault(); homeDragEnd(false); } return; }
+  const g = e.target.closest?.('.grip'), d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (!g || !d) return;
+  e.preventDefault(); if (homeHop(g.closest('.hcard'), d)) { homeSave(); g.scrollIntoView({ block: 'center' }); toast('Card moved ' + (d < 0 ? 'up' : 'down')); }
+});
 function plannedMini(p) {
   const d = daysBetween(today(), p.nextDue), over = d < 0, now = d === 0;
   return `<div class="item" data-act="go" data-v="planned" style="cursor:pointer"><div class="dot" style="background:${planBg(p)}">${ic(p.type === 'transfer' ? 'swap' : 'clock', 22)}</div><div class="mid"><b>${esc(p.name)}</b><small class="${over ? 'neg' : ''}">${over ? `Overdue ${-d}d` : now ? 'Due today' : 'Due ' + fmtDS(p.nextDue) + ` · in ${d}d`}</small></div><div class="amt ${p.type === 'income' ? 'inc' : p.type === 'transfer' ? 'trf' : 'exp'}">${fmt(p.amount)}</div></div>`;
@@ -4303,20 +4387,27 @@ const openCardsKey = () => devicePrefKey('openCards');
 const openCards = () => new Set(LS.get(openCardsKey(), []));
 // srcs: the attached pictures. They get a paperclip on the card, which opens them without opening the card.
 // act: what follows the title in the header, such as a button. The title is then the button that opens the card, and covers the header.
-function foldCard(key, lead, title, summary, body, cls = '', srcs = [], name = '', act = '') {
+// end: shown before the arrow, such as an amount.
+function foldCard(key, lead, title, summary, body, cls = '', srcs = [], name = '', act = '', end = '') {
   const open = openCards().has(key);
   return `<div class="card fold-card ${cls}${open ? ' open' : ''}${srcs.length ? ' has-clip' : ''}">${clipBtn('set|' + key, srcs.length, name, 'fold-clip')}
    ${act ? `<div class="fold-hd note-hd">${lead}<div class="mid"><div class="note-tl"><button type="button" class="note-op" data-act="cardfold" data-k="${esc(key)}" aria-expanded="${open}">${title}</button>${act}</div><small>${summary}</small></div><span class="fold-arr">${ic('down', 24)}</span></div>`
-    : `<button type="button" class="fold-hd" data-act="cardfold" data-k="${esc(key)}" aria-expanded="${open}">${lead}<span class="mid"><b>${title}</b><small>${summary}</small></span><span class="fold-arr">${ic('down', 24)}</span></button>`}
+    : `<button type="button" class="fold-hd" data-act="cardfold" data-k="${esc(key)}" aria-expanded="${open}">${lead}<span class="mid"><b>${title}</b><small>${summary}</small></span>${end}<span class="fold-arr">${ic('down', 24)}</span></button>`}
    <div class="fold-bd">${body}</div></div>`;
 }
-ACT.cardfold = t => {
-  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id)]);
-  const set = new Set([...openCards()].filter(k => live.has(k))), k = t.dataset.k;
-  if (set.has(k)) set.delete(k); else set.add(k);
-  LS.set(openCardsKey(), [...set]);
-  const card = t.closest('.fold-card'); card.classList.toggle('open', set.has(k)); t.setAttribute('aria-expanded', String(set.has(k)));
-};
+const PLAN_CARD = 'plan:', planKeys = () => DB.planned.filter(p => p.active).map(p => PLAN_CARD + p.id);
+// Opens or closes cards in place and remembers it, leaving out cards that are gone.
+function foldCards(keys, on) {
+  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id), ...planKeys()]);
+  const set = new Set([...openCards()].filter(k => live.has(k)));
+  keys.forEach(k => on ? set.add(k) : set.delete(k)); LS.set(openCardsKey(), [...set]);
+  foldStill();
+  document.querySelectorAll('#view [data-act="cardfold"]').forEach(t => { if (!keys.includes(t.dataset.k)) return; t.closest('.fold-card').classList.toggle('open', on); t.setAttribute('aria-expanded', String(on)); });
+  const all = $('#view [data-act="planall"]'); if (all) all.textContent = planAllLabel();
+}
+const planAllLabel = () => { const o = openCards(); return planKeys().every(k => o.has(k)) ? 'Close all' : 'Open all'; };
+ACT.cardfold = t => foldCards([t.dataset.k], !openCards().has(t.dataset.k));
+ACT.planall = () => foldCards(planKeys(), planAllLabel() === 'Open all');
 
 /* Notes: Settings rows "note:<id>" holding JSON { title, type: text | list | table, text, items: [{ t, d }],
  * bullets, table, pinned, createdAt, updatedAt }. A table is stored flat: cells joined by a tab,
@@ -4947,16 +5038,16 @@ function vPlanned() {
   const list = DB.planned.filter(p => p.active).sort((a, b) => a.nextDue.localeCompare(b.nextDue));
   const cards = list.map(p => {
     const d = daysBetween(today(), p.nextDue), over = d < 0, now = d === 0, due = d <= 0;
-    const c = catById(p.categoryId);
-    return `<div class="card ${over ? 'due-over' : now ? 'due-now' : ''}" style="margin-top:0">
-     <div class="item" style="border:0;padding-top:0"><div class="dot" style="background:${planBg(p)}">${ic(p.type === 'transfer' ? 'swap' : 'clock', 22)}</div>
-      <div class="mid"><b style="font-size:calc(18px*var(--fz,1))">${esc(p.name)}${p.autoConfirm ? '<span class="tag">AUTO</span>' : ''}</b><small>${p.type === 'transfer' ? accTag(p.accountId) + ' → ' + accTag(p.toAccountId) : accTag(p.accountId) + (c ? ' · ' + esc(c.name) : '') + (p.payee ? ' · ' + esc(p.payee) : '')}</small></div>
-      <div class="amt ${p.type === 'income' ? 'inc' : p.type === 'transfer' ? 'trf' : 'exp'}" style="font-size:calc(18px*var(--fz,1))">${p.type === 'income' ? '+' : p.type === 'transfer' ? '' : '-'}${fmt(p.amount)}</div></div>
-     ${planBlock(p)}<div class="row" style="margin:2px 0 12px"><div><small>Next due</small><br><b class="${over ? 'neg' : ''}">${fmtD(p.nextDue)}</b> <small class="${over ? 'neg' : ''}">${over ? `· ${-d} day${d === -1 ? '' : 's'} overdue` : now ? '· today' : `· in ${d} day${d === 1 ? '' : 's'}`}</small></div><div style="text-align:right;flex:none"><small>Repeats</small><br>${esc(repLabel(p))}</div></div>
-     <div class="row"><button class="btn ${due ? 'pri' : ''} sm" data-act="plconfirm" data-id="${esc(p.id)}">${ic('check', 18)}${due ? 'Confirm' : 'Pay early'}</button><button class="btn sm" data-act="plskip" data-id="${esc(p.id)}" title="Move to the next due date without recording a payment">${ic('skip', 18)}Skip</button><button class="btn sm" data-act="pledit" data-id="${esc(p.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="pldel" data-id="${esc(p.id)}">${ic('del', 18)}</button></div></div>`;
+    const c = catById(p.categoryId), sub = subById(p.subCategoryId), tr = p.type === 'transfer';
+    const row = (k, v) => v ? `<div class="pl-r"><span>${k}</span><span>${v}</span></div>` : '';
+    const when = over ? `${-d} day${d === -1 ? '' : 's'} overdue` : now ? 'today' : `in ${d} day${d === 1 ? '' : 's'}`;
+    const body = `${planBlock(p)}${row(tr ? 'From' : 'Account', accTag(p.accountId))}${tr ? row('To', accTag(p.toAccountId)) : row('Category', c ? esc(c.name) + (sub ? ' › ' + esc(sub.name) : '') : '')}${row('Payee', esc(p.payee || ''))}${row('Repeats', esc(repLabel(p)))}${row('Note', p.note ? nl2br(p.note) : '')}
+     <div class="row"><button class="btn ${due ? 'pri' : ''} sm" data-act="plconfirm" data-id="${esc(p.id)}">${ic('check', 18)}${due ? 'Confirm' : 'Pay early'}</button><button class="btn sm" data-act="plskip" data-id="${esc(p.id)}" title="Move to the next due date without recording a payment">${ic('skip', 18)}Skip</button><button class="btn sm" data-act="pledit" data-id="${esc(p.id)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" style="flex:none" data-act="pldel" data-id="${esc(p.id)}" aria-label="Delete">${ic('del', 18)}</button></div>`;
+    return foldCard(PLAN_CARD + p.id, '', esc(p.name) + (p.autoConfirm ? '<span class="tag">AUTO</span>' : ''), `<span class="${over ? 'neg' : ''}">${fmtD(p.nextDue)} · ${when}</span>`, `<div class="pl-w"><div class="pl-in">${body}</div></div>`,
+      'plan-card' + (over ? ' due-over' : now ? ' due-now' : ''), [], '', '', `<span class="amt ${p.type === 'income' ? 'inc' : tr ? 'trf' : 'exp'}">${p.type === 'income' ? '+' : tr ? '' : '-'}${fmt(p.amount)}</span>`);
   }).join('');
   return `<div class="sec"><h2>${list.length} planned</h2><button class="btn sm pri" data-act="newplan">${ic('plus', 18)}New</button></div>
-  <div class="pad mut" style="font-size:calc(14px*var(--fz,1));margin:-4px 0 12px">Sorted by due date. Items marked AUTO are added to your records automatically once due.</div>
+  <div class="pad pl-top"><span class="mut">Sorted by due date. Items marked AUTO are added to your records automatically once due.</span>${list.length > 1 ? `<button type="button" class="link" data-act="planall">${planAllLabel()}</button>` : ''}</div>
   ${cards || `<div class="empty">No planned payments.<br>Add rent, subscriptions, salary or any recurring bill.</div>`}`;
 }
 ACT.newplan = () => planSheet();
@@ -5119,12 +5210,15 @@ function setSection(k, body) {
   return `<section class="card set-sec${on ? ' open' : ''}" data-k="${k}"><h2><button type="button" class="set-hd" data-act="setfold" aria-expanded="${on}" aria-controls="set-${k}"><span class="mid"><b>${esc(x.t)}</b><small>${x.sum()}</small></span><span class="fold-arr">${ic('down', 24)}</span></button></h2>
    <div class="set-w" id="set-${k}"><div class="set-c"><div class="set-in">${body}</div></div></div></section>`;
 }
+function foldStill() {
+  const root = document.documentElement; root.style.overflowAnchor = 'none';
+  clearTimeout(foldStill.t); foldStill.t = setTimeout(() => { root.style.overflowAnchor = ''; }, 300);
+}
 // Opens or closes sections in place, without redrawing the screen. What was typed is saved first (blur), and stays in its field.
 function setFold(keys, on) {
   const s = setOpen(); keys.forEach(k => on ? s.add(k) : s.delete(k)); saveSetOpen(s);
   // Scroll anchoring would hold what is below in place and push the tapped header away, so it is off while sections move.
-  const root = document.documentElement; root.style.overflowAnchor = 'none';
-  clearTimeout(setFold.t); setFold.t = setTimeout(() => { root.style.overflowAnchor = ''; }, 300);
+  foldStill();
   const at = document.activeElement;
   if (!on && at && keys.includes(at.closest('.set-in')?.closest('.set-sec')?.dataset.k)) at.blur();
   keys.forEach(k => {
