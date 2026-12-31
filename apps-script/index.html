@@ -783,6 +783,10 @@ html[data-theme="dark"] .splash-bar{background:#334155}
 .splitbox #f-splits{display:grid;gap:8px;margin-bottom:10px}
 .splitrow{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
 .splitrow .hbtn:disabled{opacity:.35}
+.splitacts{display:flex;flex-wrap:wrap;gap:8px}
+.splitacts .btn{min-height:44px;padding:8px 13px}
+.splitacts .btn[aria-pressed="true"]{border-color:var(--blue);color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.spliteq-hint{margin-top:8px;font-size:calc(13.5px*var(--fz,1));color:var(--mut)}
 .splitsum{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 12px;border-radius:12px;font-size:calc(14px*var(--fz,1));background:var(--card2);border:1px solid var(--line)}
 .itembox{border:1px solid var(--line);border-radius:16px;padding:10px 10px 6px}
 .itembox #f-items{display:grid;gap:8px;margin-bottom:6px}
@@ -1111,6 +1115,7 @@ const fmtC = n => { if (MASK.on) return MASKED; const a = Math.abs(n), s = n < 0
 const ICONS = {
   menu: 'M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z',
   bell: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
+  equal: 'M19 10H5V8h14v2zm0 6H5v-2h14v2z',
   plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
   minus: 'M19 13H5v-2h14v2z',
   logout: 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z',
@@ -3656,7 +3661,7 @@ function chatEntry(e, hist) {
 }
 // What is typed in the open record form, in the shape openRecord takes as a copy.
 function formCopy() {
-  const s = {}; for (const k of ['type', 'date', 'accountId', 'toAccountId', 'payee', 'note', 'categoryId', 'subCategoryId', 'item', 'qty', 'unit', 'amount', 'splitOn', 'expiryDate', 'excludeFromReport', 'scan', 'noRules', 'L', 'L0', 'newDebts']) if (F[k] !== undefined) s[k] = F[k];
+  const s = {}; for (const k of ['type', 'date', 'accountId', 'toAccountId', 'payee', 'note', 'categoryId', 'subCategoryId', 'item', 'qty', 'unit', 'amount', 'splitOn', 'splitEq', 'expiryDate', 'excludeFromReport', 'scan', 'noRules', 'L', 'L0', 'newDebts']) if (F[k] !== undefined) s[k] = F[k];
   return { ...s, split: (F.split || []).map(x => ({ ...x })), disc: { ...F.disc }, tax: { ...F.tax }, pics: F.P.list.slice(), items: F.items ? F.items.map(({ P, ...x }) => ({ ...x, pics: P ? P.list.slice() : x.pics })) : null };
 }
 // The same fields for the normal record form (Edit).
@@ -6156,7 +6161,8 @@ function splitField() {
   if (!F.splitOn) return toggle;
   const rows = F.split.map((x, i) => `<div class="splitrow"><select data-split="acc" data-i="${i}" aria-label="Account ${i + 1}">${accOpts(x.accountId)}</select><input type="number" data-split="amt" data-i="${i}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.amount)}" aria-label="Amount from account ${i + 1}"><button type="button" class="hbtn" data-act="splitdel" data-i="${i}" aria-label="Remove account ${i + 1}" ${F.split.length <= 2 ? 'disabled' : ''}>${ic('close', 20)}</button></div>`).join('');
   return toggle + `<div class="fld splitbox"><span>Paid from <i>*</i></span><div id="f-splits">${rows}</div>
-    <button type="button" class="btn sm" data-act="splitadd" ${F.split.length >= activeAccounts().length ? 'disabled' : ''}>${ic('plus', 18)}Add account</button>
+    <div class="splitacts"><button type="button" class="btn sm" data-act="splitadd" ${F.split.length >= activeAccounts().length ? 'disabled' : ''}>${ic('plus', 18)}Add account</button><button type="button" class="btn sm" id="f-spliteq" data-act="spliteq"></button></div>
+    <div class="spliteq-hint" id="f-spliteqh" hidden></div>
     <div class="splitsum" id="f-splitsum" role="status" aria-live="polite"></div></div>`;
 }
 // Tax, and a discount on a single item, are for expenses only, and not for debt payments (their amount goes to the debt).
@@ -6235,8 +6241,25 @@ function sumsBad(s, d, t) {
   return '';
 }
 const splitLeft = () => r2(formTotal() - F.split.reduce((t, x) => t + num(x.amount), 0));
+// Equal shares of a total for n accounts. Centavos that don't divide go to the first ones, one each, so the shares always
+// add up to the total.
+function equalShares(total, n) {
+  const c = Math.round(total * 100), each = Math.floor(c / n), more = c % n;
+  return Array.from({ length: n }, (_, i) => c > 0 ? (each + (i < more ? 1 : 0)) / 100 : '');
+}
+// While "Split equally" is on (F.splitEq), the shares follow the total and the accounts. Typing a share turns it off.
+function updSplitEq() {
+  const b = g('f-spliteq'), h = g('f-spliteqh'), on = !!F.splitEq; if (!b) return;
+  if (b.getAttribute('aria-pressed') !== String(on)) { b.setAttribute('aria-pressed', String(on)); b.innerHTML = ic(on ? 'check' : 'equal', 18) + 'Split equally'; }
+  h.hidden = !on; if (!on) return;
+  const total = formTotal(), n = F.split.length, more = Math.round(total * 100) % n;
+  equalShares(total, n).forEach((v, i) => { F.split[i].amount = v === '' ? '' : v.toFixed(2); const e = $(`#f-splits [data-split="amt"][data-i="${i}"]`, FL); if (e && e.value !== F.split[i].amount) e.value = F.split[i].amount; });
+  h.textContent = !(total > 0) ? 'The shares fill in once you enter the amount.' : total * 100 < n - .5 ? 'The total is too small to split between these accounts.' : !more ? 'Every account pays the same.' : more === 1 ? 'The extra centavo is on the first account.' : `The extra centavos are on the first ${more} accounts.`;
+}
+ACT.spliteq = () => { F.splitEq = !F.splitEq; updSplit(); };
 function updSplit() {
   const el = g('f-splitsum'); if (!el) return;
+  updSplitEq();
   const total = formTotal(), left = splitLeft(), alloc = r2(total - left);
   el.className = 'splitsum ' + (left === 0 && total > 0 ? 'ok' : left < 0 ? 'over' : 'left');
   el.innerHTML = `<span>Allocated <b>${fmtRaw(alloc)}</b> of ${fmtRaw(total)}</span><b>${!total ? 'Enter the amount first' : left === 0 ? 'Fully allocated' : left > 0 ? fmtRaw(left) + ' remaining' : fmtRaw(-left) + ' over'}</b>`;
@@ -6298,7 +6321,8 @@ function bindForm() {
     const read = e => {
       const el = e.target.closest('[data-split]'); if (!el) return;
       const row = F.split[+el.dataset.i]; if (!row) return;
-      if (el.dataset.split === 'acc') { row.accountId = el.value; el.style.borderLeft = '6px solid ' + accColor(el.value); } else row.amount = el.value;
+      if (el.dataset.split === 'acc') { row.accountId = el.value; el.style.borderLeft = '6px solid ' + accColor(el.value); }
+      else { if (el.value !== String(row.amount)) F.splitEq = false; row.amount = el.value; }
       updSplit();
     };
     rows.addEventListener('input', read); rows.addEventListener('change', read);
