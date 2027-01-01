@@ -909,6 +909,17 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .pl-w{min-height:0;overflow:hidden;visibility:hidden;transition:visibility .18s}.plan-card.open .pl-w{visibility:visible}
 .pl-in{padding:10px 14px 14px;border-top:1px solid var(--line)}.pl-in .itemlist.psum{margin:0 0 6px}
 .pl-r{display:flex;justify-content:space-between;gap:14px;padding:5px 0}.pl-r>span:first-child{flex:none;color:var(--mut)}.pl-r>span:last-child{min-width:0;text-align:right;overflow-wrap:anywhere}.pl-in>.row{margin-top:10px;flex-wrap:wrap;gap:8px}.pl-in>.row .btn{flex:1 0 auto;padding-inline:8px}
+.inst-card h4{margin:14px 0 8px;font-size:calc(15px*var(--fz,1));font-weight:600}.inst-card small,.in-box small,.in-bal small{color:var(--mut);font-size:calc(13.5px*var(--fz,1))}
+.in-bal>b{display:block;font-size:calc(25px*var(--fz,1));line-height:1.25;overflow-wrap:anywhere}.in-bal small{display:block}.in-all{margin-top:0}.inst-card .in-bal{margin-bottom:12px}
+.in-bar{height:8px;margin:5px 0 4px;border-radius:4px;background:var(--line);overflow:hidden}.in-bar i{display:block;height:100%;background:var(--green)}.in-ok{color:var(--green)}
+.in-h{display:flex;justify-content:space-between;align-items:center;gap:6px 12px}.in-h>*{min-width:0;overflow-wrap:anywhere}.in-h>b:last-child{flex:none}
+.in-g{padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px}.in-g.next{border-color:var(--blue);background:rgba(37,99,235,.08)}.in-g .btn.full{margin-top:8px}
+.in-g summary{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:28px;cursor:pointer;list-style:none}.in-g summary::-webkit-details-marker{display:none}.in-g summary>span::before{content:"";display:inline-block;margin:0 9px 2px 1px;border:solid var(--mut);border-width:0 2px 2px 0;padding:3px;transform:rotate(-45deg);transition:transform .18s}.in-g[open] summary>span::before{transform:rotate(45deg)}
+.in-l{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.in-h+.in-l,summary+.in-l{margin-top:8px}.in-l>div:first-child{min-width:0;overflow-wrap:anywhere}.in-l small{display:block}.in-r{flex:none;text-align:right}
+.inst-card .link,.in-box .link,.in-more{min-height:44px;padding:4px 2px;font-size:calc(14.5px*var(--fz,1));font-weight:600;text-decoration:none}.in-r .link{display:block;margin-left:auto}.in-it{margin-bottom:12px}
+.in-box{padding:6px 12px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:16px}.in-box>.in-h{min-height:44px}.in-box .tag{margin-right:auto}.in-vt{display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:6px}.in-vt select{padding-left:10px}
+.in-calc{padding:10px 12px;border-radius:12px;font-size:calc(14px*var(--fz,1));line-height:1.5;background:rgba(37,99,235,.1);overflow-wrap:anywhere}.in-calc b{font-size:calc(17px*var(--fz,1))}#ip-first{margin-top:12px}
+.in-ck{padding:4px 0 12px;margin-bottom:8px;border-bottom:1px solid var(--line)}.in-ck .chk{padding-bottom:8px}.in-ck .chk>div{flex:1;min-width:0;overflow-wrap:anywhere}.in-ck .rulebox{margin:10px 0 0}.in-sum{padding:4px 0 14px;font-size:calc(18px*var(--fz,1))}.in-p{margin:0 0 12px;line-height:1.45}
 .pl-top{display:flex;align-items:center;gap:12px;margin:-4px 0 12px;font-size:calc(14px*var(--fz,1))}.pl-top>span{flex:1;min-width:0}.pl-top .link{flex:none;min-height:44px;padding:0 4px;font-size:calc(15px*var(--fz,1));font-weight:600;text-decoration:none}
 /* Home cards that move by the dots */
 #hcards{position:relative}.hcard-h{display:flex;align-items:center;margin:0 0 6px -12px}.hcard-h h3{flex:1;min-width:0;margin:0}.hcard-h .hbtn{flex:none}
@@ -1580,7 +1591,7 @@ function totals() {
   });
   return { all, owed, net: all - owed };
 }
-const dueCount = () => DB.planned.filter(p => p.active && p.nextDue && p.nextDue <= today()).length;
+const planDue = () => DB.planned.filter(p => p.active && p.nextDue && p.nextDue <= today()).length, dueCount = () => planDue() + instDue();
 
 function nextOccurrence(p) {
   const anchor = parseD(p.startDate || p.nextDue).getDate();
@@ -2058,7 +2069,7 @@ const newUI = () => ({
   bdy: { q: '', mon: [], year: [], sign: [], fopen: false },
   st: { trend: 't', cmp: 'net', grp: 'cat', sel: null, deep: null, more: false, nat: 'all', natAll: false, upAll: false }, bd: { kind: ['expense'], cat: [], sub: [], payee: [], acc: [], group: 'category' },
   catTab: 'expense', debtTab: 'owe', bannerOff: LS.get('ft_banner', false),
-  msOpen: {}, msQ: {}, expAll: false
+  msOpen: {}, msQ: {}, expAll: false, instOpen: new Set(), instFin: false
 });
 const UI = newUI();
 
@@ -2798,7 +2809,7 @@ function vHome() {
     const cr = isCredit(sel);
     selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:calc(19px*var(--fz,1));font-weight:500">${esc(sel.name)}</b></div><div class="big ${!cr && b[sel.id] < 0 ? 'neg' : ''}">${cr ? `${fmt(-b[sel.id])}<small> / ${fmt(cardLimit(sel))}</small>` : fmt(b[sel.id])}</div>`;
   } else selTop = `<div><span class="lbl">Selected account</span><br><b style="font-size:calc(19px*var(--fz,1));font-weight:500" class="mut">None selected</b></div><div class="mut" style="font-size:calc(14px*var(--fz,1));text-align:right">Tap an account to select it<br>Hold it for details</div>`;
-  const plans = DB.planned.filter(p => p.active).sort((a, b) => a.nextDue.localeCompare(b.nextDue)).slice(0, 4);
+  const plans = [...DB.planned.filter(p => p.active).map(p => [p.nextDue, () => plannedMini(p)]), ...instActive().map(p => [p.groups[0].due, () => instMini(p)])].sort((a, b) => a[0].localeCompare(b[0])).slice(0, 4);
   let recs = DB.records.filter(r => !sel || r.accountId === sel.id || r.toAccountId === sel.id); recs = sortRecs(recs).slice(0, 5);
   const banner = (!hasConnection() && !UI.bannerOff) ? `<div class="banner"><b>Preview mode</b><br>Your data is only stored on this device. Connect your Google Sheet in Settings → Data & Sync to start saving to it.<div class="row"><button class="btn sm" data-act="goset" data-k="sync">Open settings</button>${DB.records.length ? '' : `<button class="btn sm" data-act="sample">Load sample data</button>`}<button class="btn sm ghost" data-act="bannerOff">Dismiss</button></div></div>` : '';
   return `${greetBanner()}${expBanner()}${banner}
@@ -2819,7 +2830,7 @@ function vHome() {
    <button class="chip" data-act="go" data-v="stats">${ic('line', 24)}Statistics</button>
    <button class="chip" data-act="addtransfer">${ic('swap', 24)}Transfer</button></div>
   <div id="hcards">${homeOrder().map(k => k === 'planned' ? `<div class="card hcard" data-card="planned"><div class="hcard-h">${homeGrip(k)}<h3>Upcoming Planned Payments</h3><button class="hbtn" data-act="go" data-v="planned" aria-label="See all planned payments">${ic('right')}</button></div>
-   ${plans.length ? plans.map(plannedMini).join('') : `<div class="empty" style="padding:18px">No planned payments yet.<br><button class="btn sm" style="margin-top:10px" data-act="newplan">${ic('plus', 18)}Add one</button></div>`}</div>` : `<div class="card hcard" data-card="records"><div class="hcard-h">${homeGrip(k)}<h3>Latest records${sel ? ` · ${esc(sel.name)}` : ''}</h3><button class="hbtn" data-act="recfor" aria-label="See all records">${ic('right')}</button></div>
+   ${plans.length ? plans.map(x => x[1]()).join('') : `<div class="empty" style="padding:18px">No planned payments yet.<br><button class="btn sm" style="margin-top:10px" data-act="newplan">${ic('plus', 18)}Add one</button></div>`}</div>` : `<div class="card hcard" data-card="records"><div class="hcard-h">${homeGrip(k)}<h3>Latest records${sel ? ` · ${esc(sel.name)}` : ''}</h3><button class="hbtn" data-act="recfor" aria-label="See all records">${ic('right')}</button></div>
    ${recs.length ? recs.map(recRow).join('') : `<div class="empty" style="padding:18px">No records yet. Tap + to add your first one.</div>`}</div>`).join('')}</div>`;
 }
 /* Home cards that can be moved by their dots. The order is kept per account on this device (devicePrefKey('homeCards')).
@@ -2892,7 +2903,7 @@ document.addEventListener('keydown', e => {
 });
 function plannedMini(p) {
   const d = daysBetween(today(), p.nextDue), over = d < 0, now = d === 0;
-  return `<div class="item" data-act="go" data-v="planned" style="cursor:pointer"><div class="dot" style="background:${planBg(p)}">${ic(p.type === 'transfer' ? 'swap' : 'clock', 22)}</div><div class="mid"><b>${esc(p.name)}</b><small class="${over ? 'neg' : ''}">${over ? `Overdue ${-d}d` : now ? 'Due today' : 'Due ' + fmtDS(p.nextDue) + ` · in ${d}d`}</small></div><div class="amt ${p.type === 'income' ? 'inc' : p.type === 'transfer' ? 'trf' : 'exp'}">${fmt(p.amount)}</div></div>`;
+  return `<div class="item" data-act="goplan" data-t="reg" style="cursor:pointer"><div class="dot" style="background:${planBg(p)}">${ic(p.type === 'transfer' ? 'swap' : 'clock', 22)}</div><div class="mid"><b>${esc(p.name)}</b><small class="${over ? 'neg' : ''}">${over ? `Overdue ${-d}d` : now ? 'Due today' : 'Due ' + fmtDS(p.nextDue) + ` · in ${d}d`}</small></div><div class="amt ${p.type === 'income' ? 'inc' : p.type === 'transfer' ? 'trf' : 'exp'}">${fmt(p.amount)}</div></div>`;
 }
 ACT.selacc = t => { UI.selAcc = (UI.selAcc === t.dataset.id) ? null : t.dataset.id; render(); };
 ACT.clearsel = () => { UI.selAcc = null; render(); };
@@ -3941,7 +3952,7 @@ ACT.rseledit = () => {
 ACT.rseldel = () => {
   const units = recSelUnits(); if (!units.length) return toast('Nothing selected');
   const n = units.length, sp = units.filter(u => u.kind === 'split').length, cp = units.filter(u => u.kind === 'cp').length, dp = units.filter(u => u.kind !== 'cp' && u.recs.some(isDebtPayment)).length;
-  const extra = [sp ? `${sp} split payment${sp > 1 ? 's' : ''} (every part)` : '', cp ? `${cp} card payment${cp > 1 ? 's' : ''} (both linked records)` : '', dp ? `${dp} debt payment${dp > 1 ? 's' : ''}, which go back onto their debts` : ''].filter(Boolean), owed = linkDropText(units.map(u => u.head));
+  const extra = [sp ? `${sp} split payment${sp > 1 ? 's' : ''} (every part)` : '', cp ? `${cp} card payment${cp > 1 ? 's' : ''} (both linked records)` : '', dp ? `${dp} debt payment${dp > 1 ? 's' : ''}, which go back onto their debts` : ''].filter(Boolean), owed = linkDropText(units.map(u => u.head)) + instDropText(units.map(u => u.head));
   confirmDlg(`Delete <b>${n}</b> record${n > 1 ? 's' : ''}?${extra.length ? ' This includes ' + extra.join(', ') + '.' : ''}${owed} Account balances will update.`, 'Delete', () => {
     batchOps(() => units.forEach(u => { if (u.kind !== 'cp') { dropLinks(u.head); dropItems(u.head); } dropPics(picsKey(u.recs[0])); u.recs.forEach(x => { if (u.kind !== 'cp') adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); }); }));
     recSelExit(false); render(); toast(`Deleted ${n} record${n > 1 ? 's' : ''}`);
@@ -4534,16 +4545,18 @@ function foldCard(key, lead, title, summary, body, cls = '', srcs = [], name = '
 const PLAN_CARD = 'plan:', planKeys = () => DB.planned.filter(p => p.active).map(p => PLAN_CARD + p.id);
 // Opens or closes cards in place and remembers it, leaving out cards that are gone.
 function foldCards(keys, on) {
-  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id), ...planKeys()]);
+  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id), ...planKeys(), ...instKeys()]);
   const set = new Set([...openCards()].filter(k => live.has(k)));
   keys.forEach(k => on ? set.add(k) : set.delete(k)); LS.set(openCardsKey(), [...set]);
   foldStill();
   document.querySelectorAll('#view [data-act="cardfold"]').forEach(t => { if (!keys.includes(t.dataset.k)) return; t.closest('.fold-card').classList.toggle('open', on); t.setAttribute('aria-expanded', String(on)); });
   const all = $('#view [data-act="planall"]'); if (all) all.textContent = planAllLabel();
 }
-const planAllLabel = () => { const o = openCards(); return planKeys().every(k => o.has(k)) ? 'Close all' : 'Open all'; };
+// The cards of the sub-menu that is open.
+const planTabKeys = () => planTab() === 'inst' ? instActive().map(p => INST_CARD + p.id) : planKeys();
+const planAllLabel = () => { const o = openCards(); return planTabKeys().every(k => o.has(k)) ? 'Close all' : 'Open all'; };
 ACT.cardfold = t => foldCards([t.dataset.k], !openCards().has(t.dataset.k));
-ACT.planall = () => foldCards(planKeys(), planAllLabel() === 'Open all');
+ACT.planall = () => foldCards(planTabKeys(), planAllLabel() === 'Open all');
 
 /* Notes: Settings rows "note:<id>" holding JSON { title, type: text | list | table, text, items: [{ t, d }],
  * bullets, table, pinned, createdAt, updatedAt }. A table is stored flat: cells joined by a tab,
@@ -5192,6 +5205,7 @@ async function deliverReminder(r, a) {
 const REPEATS = { once: 'Does not repeat', daily: 'Every day', weekly: 'Every week', biweekly: 'Every 2 weeks', monthly: 'Every month', quarterly: 'Every 3 months', semiannual: 'Every 6 months', yearly: 'Every year', custom: 'Custom (every N days)' };
 const repLabel = p => p.repeat === 'custom' ? `Every ${p.customDays} days` : REPEATS[p.repeat] || p.repeat;
 function vPlanned() {
+  if (planTab() === 'inst') return planTabs() + vInst();
   const list = DB.planned.filter(p => p.active).sort((a, b) => a.nextDue.localeCompare(b.nextDue));
   const cards = list.map(p => {
     const d = daysBetween(today(), p.nextDue), over = d < 0, now = d === 0, due = d <= 0;
@@ -5203,7 +5217,7 @@ function vPlanned() {
     return foldCard(PLAN_CARD + p.id, '', esc(p.name) + (p.autoConfirm ? '<span class="tag">AUTO</span>' : ''), `<span class="${over ? 'neg' : ''}">${fmtD(p.nextDue)} · ${when}</span>`, `<div class="pl-w"><div class="pl-in">${body}</div></div>`,
       'plan-card' + (over ? ' due-over' : now ? ' due-now' : ''), [], '', '', `<span class="amt ${p.type === 'income' ? 'inc' : tr ? 'trf' : 'exp'}">${p.type === 'income' ? '+' : tr ? '' : '-'}${fmt(p.amount)}</span>`);
   }).join('');
-  return `<div class="sec"><h2>${list.length} planned</h2><button class="btn sm pri" data-act="newplan">${ic('plus', 18)}New</button></div>
+  return `${planTabs()}<div class="sec"><h2>${list.length} planned</h2><button class="btn sm pri" data-act="newplan">${ic('plus', 18)}New</button></div>
   <div class="pad pl-top"><span class="mut">Sorted by due date. Items marked AUTO are added to your records automatically once due.</span>${list.length > 1 ? `<button type="button" class="link" data-act="planall">${planAllLabel()}</button>` : ''}</div>
   ${cards || `<div class="empty">No planned payments.<br>Add rent, subscriptions, salary or any recurring bill.</div>`}`;
 }
@@ -5225,6 +5239,245 @@ function planSkip(id) {
   }, false);
 }
 ACT.pldel = t => { const p = DB.planned.find(x => x.id === t.dataset.id); confirmDlg(`Delete the planned payment <b>${esc(p.name)}</b>? Records already created from it stay in your history.`, 'Delete', () => { del('Planned', p.id); writePlanSums(p.id, null); render(); toast('Deleted'); }); };
+
+/* ---------- Installment plans ----------
+ * A plan has one or more items, each with its own price, discount, tax, account, category, number of installments and dates.
+ * Everything is in Settings rows (JSON), so it works offline and syncs like the rest:
+ *   ipl:<plan id>       { n: name, p: payee, at: created }
+ *   ipi:<item id>       { p: plan id, o: place, n: name, u: price, d, dt: discount, x, xt: tax, acc, c, s, k: installments,
+ *                         ev: m | q | w | b (how often), st: due date of installment number fr (counted from 0) }
+ *   ipp:<item id>:<i>   { a: amount, due } for a paid installment, or ipp:<item id>:off { left, i } for an early payoff from i on
+ * An installment counts as paid only while a record with plannedId ins:<item id>:<i> (or :off) exists, so deleting that expense
+ * makes it unpaid again, also from an older app version. Payments have rows of their own, so paying on one device and editing
+ * the plan on another never undo each other, and record ids are fixed, so two offline devices can't add the same one twice. */
+const INST_PLAN = 'ipl:', INST_ITEM = 'ipi:', INST_PAID = 'ipp:', INST_REF = 'ins:';
+const INST_EVERY = { m: 'Every month', q: 'Every 3 months', w: 'Every week', b: 'Every 2 weeks' }, INST_MAX = 120;
+const instStep = (st, n, ev) => ev === 'w' || ev === 'b' ? addDays(st, n * (ev === 'w' ? 7 : 14)) : addMonths(st, n * (ev === 'q' ? 3 : 1), parseD(st).getDate());
+const instMoney = x => ({ u: num(x.u), disc: num(x.d) > 0 ? { v: num(x.d), t: x.dt } : null, tax: num(x.x) > 0 ? { v: num(x.x), t: x.xt } : null });
+const isoDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+// Works out an item's installments. Paid ones keep their amounts and the rest is divided over what is left; centavos that don't
+// divide go to the first ones, one each, so they always add up to the price.
+function instWork(x) {
+  const c = v => Math.round(v * 100), paid = x.paid || new Map();
+  x.sums = planSums(instMoney(x)); x.total = x.sums.total;
+  const top = Math.max(-1, ...paid.keys()), n = Math.max(Math.round(num(x.k)), top + 1), open = n - paid.size;
+  const face = [...paid.values()].reduce((t, p) => t + c(p.a), 0), left = Math.max(0, c(x.total) - face), each = open > 0 ? Math.floor(left / open) : 0, more = open > 0 ? left % open : 0;
+  let k = 0;
+  x.rows = Array.from({ length: n }, (_, i) => { const p = paid.get(i), due = p && isoDate(p.due) ? p.due : x.was_due?.get(i) || instStep(x.st, i - x.fr, x.ev); return p ? { i, a: num(p.a), due, done: true } : { i, a: (each + (k++ < more ? 1 : 0)) / 100, due, done: false }; });
+  x.n_ = n; x.done = paid.size; x.next = x.off ? null : x.rows.find(r => !r.done) || null;
+  x.left = x.off ? 0 : left / 100; x.spent = r2(face / 100 + (x.off ? x.off.a : 0));
+  return x;
+}
+let _inst = null, _instVer = -1;
+function instPlans() {
+  if (_instVer === ver && _inst) return _inst;
+  const S = DB.settings || {}, read = v => { try { const o = JSON.parse(v); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } }, plans = new Map(), items = new Map(), keys = Object.keys(S);
+  keys.forEach(k => { const o = k.startsWith(INST_PLAN) && read(S[k]); if (o) plans.set(k.slice(INST_PLAN.length), { id: k.slice(INST_PLAN.length), name: String(o.n || 'Installment plan'), payee: String(o.p || ''), at: String(o.at || ''), items: [] }); });
+  if (plans.size) {
+    keys.forEach(k => {
+      const o = k.startsWith(INST_ITEM) && read(S[k]), p = o && plans.get(o.p); if (!p || !isoDate(o.st)) return;
+      const x = { id: k.slice(INST_ITEM.length), o: num(o.o), n: String(o.n || ''), u: num(o.u), d: num(o.d) || '', dt: o.dt === 'p' ? 'p' : 'f', x: num(o.x) || '', xt: o.xt === 'p' ? 'p' : 'f', acc: String(o.acc || ''), c: String(o.c || ''), s: String(o.s || ''), k: Math.min(INST_MAX, Math.max(1, Math.round(num(o.k)) || 1)), ev: INST_EVERY[o.ev] ? o.ev : 'm', st: o.st, fr: Math.round(num(o.fr)), paid: new Map(), was_due: new Map(), off: null };
+      p.items.push(x); items.set(x.id, x);
+    });
+    const spent = new Map(); DB.records.forEach(r => { const k = String(r.plannedId || ''); if (k.startsWith(INST_REF)) spent.set(k, (spent.get(k) || 0) + num(r.amount)); });
+    keys.forEach(k => {
+      if (!k.startsWith(INST_PAID)) return;
+      const at = k.lastIndexOf(':'), x = items.get(k.slice(INST_PAID.length, at)), i = k.slice(at + 1), o = x && read(S[k]), got = spent.get(INST_REF + k.slice(INST_PAID.length)); if (!o) return;
+      if (i === 'off') { if (got !== undefined) x.off = { a: r2(got), left: num(o.left), i: num(o.i) }; }
+      else if (!/^\d{1,3}$/.test(i)) return;
+      else if (got !== undefined) x.paid.set(+i, { a: num(o.a), due: o.due }); else if (isoDate(o.due)) x.was_due.set(+i, o.due);
+    });
+  }
+  _inst = [...plans.values()].filter(p => p.items.length).map(p => {
+    p.items.sort((a, b) => a.o - b.o || a.id.localeCompare(b.id)).forEach(instWork);
+    p.left = r2(p.items.reduce((t, x) => t + x.left, 0)); p.spent = r2(p.items.reduce((t, x) => t + x.spent, 0)); p.groups = instGroups(p.items);
+    return p;
+  }).sort((a, b) => (a.groups[0]?.due || '9').localeCompare(b.groups[0]?.due || '9') || a.at.localeCompare(b.at) || a.id.localeCompare(b.id));
+  _instVer = ver; return _inst;
+}
+// What is still to be paid, by due date: [{ due, sum, list: [{ x: item, r: installment, can: it is the item's next one }] }].
+function instGroups(items) {
+  const m = new Map();
+  items.forEach(x => { if (!x.off) x.rows.forEach(r => { if (r.done) return; if (!m.has(r.due)) m.set(r.due, []); m.get(r.due).push({ x, r, can: r === x.next }); }); });
+  return [...m.keys()].sort().map(due => ({ due, list: m.get(due), sum: r2(m.get(due).reduce((t, l) => t + l.r.a, 0)) }));
+}
+const instActive = () => instPlans().filter(p => p.groups.length), instDone = () => instPlans().filter(p => !p.groups.length);
+const instPlan = id => instPlans().find(p => p.id === id);
+const instDue = () => instActive().filter(p => p.groups[0].due <= today()).length;
+const INST_CARD = 'inst:', instKeys = () => instPlans().map(p => INST_CARD + p.id);
+// The Planned screen's sub-menu, remembered per account on this device.
+const planTab = () => LS.get(devicePrefKey('planTab'), 'reg') === 'inst' ? 'inst' : 'reg';
+ACT.plantab = t => { LS.set(devicePrefKey('planTab'), t.dataset.t); UI.instOpen.clear(); render(); };
+ACT.goplan = t => { LS.set(devicePrefKey('planTab'), t.dataset.t); go('planned'); };
+function planTabs() {
+  const btn = (k, l, n) => `<button type="button" class="${planTab() === k ? 'on' : ''}" data-act="plantab" data-t="${k}" aria-pressed="${planTab() === k}"${n ? ` aria-label="${l}, ${n} due"` : ''}>${l}${n ? `<span class="badge" aria-hidden="true">${n}</span>` : ''}</button>`;
+  return `<div class="pad subtabs"><div class="seg">${btn('reg', 'Regular', planDue())}${btn('inst', 'Installments', instDue())}</div></div>`;
+}
+const instWhen = d => { const n = daysBetween(today(), d); return n < 0 ? `${-n} day${n === -1 ? '' : 's'} overdue` : !n ? 'today' : `in ${n} day${n === 1 ? '' : 's'}`; };
+const instLine = (p, l, pay) => `<div class="in-l"><div>${esc(l.x.n)}<small>${l.r.i + 1} of ${l.x.n_} · ${accTag(l.x.acc)}</small></div><div class="in-r">${fmt(l.r.a)}${pay && l.can ? `<button type="button" class="link" data-act="instpay" data-id="${esc(p.id)}" data-d="${l.r.due}" data-i="${esc(l.x.id)}" aria-label="Mark ${esc(l.x.n)} as paid">Mark as paid</button>` : ''}</div></div>`;
+function instItem(p, x) {
+  const s = x.sums, c = catById(x.c), sub = subById(x.s);
+  return `<div class="in-it"><div class="in-h"><b>${esc(x.n)}</b><span>${x.off ? 'Paid off early' : `${x.done} of ${x.n_} paid`}</span></div><div class="in-bar"><i style="width:${x.off ? 100 : Math.round(x.done / x.n_ * 100)}%"></i></div>
+   <small>${fmt(x.total)} total${s.off || s.tax ? ` (${fmt(s.gross)}${s.off ? ` − ${fmt(s.off)} discount` : ''}${s.tax ? ` + ${fmt(s.tax)} tax` : ''})` : ''}${c ? ` · ${esc(c.name)}${sub ? ' › ' + esc(sub.name) : ''}` : ''}</small>
+   <div class="in-h"><span><b>${fmt(x.left)}</b> left${x.off && x.off.left > x.off.a ? ` · <span class="in-ok">${fmt(r2(x.off.left - x.off.a))} saved</span>` : ''}</span>${!x.off && x.n_ - x.done > 1 ? `<button type="button" class="link" data-act="instoff" data-id="${esc(p.id)}" data-i="${esc(x.id)}" aria-label="Pay off ${esc(x.n)} early">Pay off early</button>` : ''}</div></div>`;
+}
+function instCard(p) {
+  const g = p.groups[0], all = r2(p.left + p.spent), items = p.items.map(x => instItem(p, x)).join('');
+  const acts = `${p.payee ? `<div class="pl-r"><span>Payee</span><span>${esc(p.payee)}</span></div>` : ''}<div class="row">${g ? `<button class="btn sm" data-act="instedit" data-id="${esc(p.id)}">${ic('edit', 18)}Edit</button>` : ''}<button class="btn sm danger" data-act="instdel" data-id="${esc(p.id)}">${ic('del', 18)}Delete</button></div>`;
+  const wrap = h => `<div class="pl-w"><div class="pl-in">${h}</div></div>`;
+  if (!g) return foldCard(INST_CARD + p.id, '', esc(p.name) + '<span class="tag paid">Finished</span>', 'Nothing left to pay', wrap(items + acts), 'plan-card inst-card', [], '', '', `<span class="amt">${fmt(p.spent)}</span>`);
+  const d = daysBetween(today(), g.due), rest = p.groups.slice(1), full = UI.instOpen.has(p.id), now = g.list.filter(l => l.can), sum = r2(now.reduce((t, l) => t + l.r.a, 0));
+  const body = `<div class="in-bal"><small>Remaining balance</small><b>${fmt(p.left)}</b><div class="in-bar"><i style="width:${all > 0 ? Math.round(p.spent / all * 100) : 0}%"></i></div><small>${fmt(p.spent)} paid so far</small></div>
+   <div class="in-g next"><div class="in-h"><b>Due ${fmtD(g.due)}</b><b>${fmt(g.sum)}</b></div>${g.list.map(l => instLine(p, l, g.list.length > 1)).join('')}${now.length ? `<button class="btn pri full" data-act="instpay" data-id="${esc(p.id)}" data-d="${g.due}">${ic('check', 18)}Mark ${fmt(sum)} as paid</button>` : ''}</div>
+   ${rest.length ? `<h4>Later payments</h4>${(full ? rest : rest.slice(0, 3)).map(r => `<details class="in-g" data-inst="${esc(p.id + '|' + r.due)}" ${UI.instOpen.has(p.id + '|' + r.due) ? 'open' : ''}><summary><span>${fmtD(r.due)} <small>${r.list.length} item${r.list.length > 1 ? 's' : ''}</small></span><b>${fmt(r.sum)}</b></summary>${r.list.map(l => instLine(p, l, true)).join('')}</details>`).join('')}${rest.length > 3 ? `<button type="button" class="link in-more" data-act="install" data-id="${esc(p.id)}">${full ? 'Show fewer dates' : `Show all ${rest.length} dates`}</button>` : ''}` : ''}
+   <h4>Items</h4>${items}${acts}`;
+  return foldCard(INST_CARD + p.id, '', esc(p.name), `<span class="${d < 0 ? 'neg' : ''}">${fmtD(g.due)} · ${instWhen(g.due)}</span>${g.list.length > 1 ? ` · ${g.list.length} items` : ''}<br>${fmt(p.left)} left`, wrap(body), 'plan-card inst-card' + (d < 0 ? ' due-over' : !d ? ' due-now' : ''), [], '', '', `<span class="amt exp">-${fmt(g.sum)}</span>`);
+}
+function vInst() {
+  const act = instActive(), fin = instDone();
+  return `<div class="sec"><h2>${act.length} plan${act.length === 1 ? '' : 's'}</h2><button class="btn sm pri" data-act="instnew">${ic('plus', 18)}Create installment plan</button></div>
+  ${act.length > 1 ? `<div class="card in-bal in-all"><small>Remaining balance, all plans</small><b>${fmt(r2(act.reduce((t, p) => t + p.left, 0)))}</b></div><div class="pad pl-top"><span class="mut">Sorted by due date.</span><button type="button" class="link" data-act="planall">${planAllLabel()}</button></div>` : ''}
+  ${act.map(instCard).join('') || '<div class="empty">No installment plans.<br>Add anything you pay in parts, such as a phone or an appliance.</div>'}
+  ${fin.length ? `<div class="pad"><button type="button" class="link in-more" data-act="instfin" aria-expanded="${UI.instFin}">${UI.instFin ? 'Hide' : 'Show'} finished plans (${fin.length})</button></div>${UI.instFin ? fin.map(instCard).join('') : ''}` : ''}`;
+}
+ACT.instnew = () => instForm();
+ACT.instedit = t => instForm(t.dataset.id);
+ACT.instpay = t => instPay(t.dataset.id, t.dataset.d, t.dataset.i);
+ACT.instoff = t => instOff(t.dataset.id, t.dataset.i);
+ACT.instfin = () => { UI.instFin = !UI.instFin; render(); };
+ACT.install = t => { const s = UI.instOpen, id = t.dataset.id; s.has(id) ? s.delete(id) : s.add(id); render(); };
+document.addEventListener('toggle', e => { const k = e.target.dataset?.inst; if (k && e.target.isConnected) e.target.open ? UI.instOpen.add(k) : UI.instOpen.delete(k); }, true);
+ACT.instdel = t => {
+  const p = instPlan(t.dataset.id); if (!p) return;
+  confirmDlg(`Delete <b>${esc(p.name)}</b>${p.groups.length ? ' and its remaining payments' : ''}? Expenses already recorded stay in your history.`, 'Delete', () => {
+    batchOps(() => { p.items.forEach(x => instDropItem(x.id)); del('Settings', INST_PLAN + p.id); }); render(); toast('Deleted');
+  });
+};
+function instDropItem(id) {
+  Object.keys(DB.settings).filter(k => k.startsWith(INST_PAID + id + ':')).forEach(k => del('Settings', k)); del('Settings', INST_ITEM + id);
+}
+// Warns when deleting these records makes installments unpaid again.
+function instDropText(recs) {
+  const on = new Set(instPlans().flatMap(p => p.items.flatMap(x => [...(x.off ? ['off'] : []), ...x.paid.keys()].map(i => INST_REF + x.id + ':' + i)))), n = new Set(recs.map(r => r.plannedId).filter(k => on.has(k))).size;
+  return !n ? '' : n === 1 ? ' Its installment becomes unpaid again.' : ` ${n} installments become unpaid again.`;
+}
+// The expense of one installment, or of an early payoff (i is 'off'), before automatic rules.
+function instRecord(p, x, i, a, o) {
+  return { id: 'ins_' + x.id + '_' + i, date: o.date, type: 'expense', accountId: o.accountId, toAccountId: '', qty: 1, item: x.n, categoryId: x.c, subCategoryId: x.s, unitAmount: a, amount: a, payee: p.payee,
+    note: (i === 'off' ? `Paid off early, installments ${o.from + 1} to ${x.n_} of ${x.n_}` : `Installment ${i + 1} of ${x.n_}`) + ' · ' + p.name, image: '', plannedId: INST_REF + x.id + ':' + i, debtId: '', createdAt: new Date().toISOString() };
+}
+const instRules = r => ruleRecord('expense', { item: r.item, categoryId: r.categoryId, subCategoryId: r.subCategoryId, payee: r.payee, note: r.note });
+function instSave(r, mark, noRules) {
+  const ru = instRules(r); setSetting(INST_PAID + r.plannedId.slice(INST_REF.length), JSON.stringify(mark));
+  up('Records', ru && !noRules ? { ...r, item: ru.item, categoryId: ru.categoryId, subCategoryId: ru.subCategoryId, payee: ru.payee, note: ru.note } : r);
+  if (noRules) keepNew(r, ru);
+}
+// Takes back payments just made; anything changed on them since goes too.
+const instUndo = refs => () => { batchOps(() => refs.forEach(k => { DB.records.filter(r => r.plannedId === INST_REF + k).forEach(r => { dropLinks(r); dropItems(r); dropPics(picsKey(r)); del('Records', r.id); }); del('Settings', INST_PAID + k); })); render(); toast('Undone'); };
+const instAcc = id => (accById(id) ? '' : '<option value="">Select</option>') + accOpts(id);
+// Shows what automatic rules will change on a record, with Skip. skip is a Set of record ids.
+function instRuleBox(el, r, skip) {
+  const draw = () => { el.innerHTML = ruleText(instRules(r), skip.has(r.id)); const b = $('button', el); if (b) b.onclick = () => { skip.has(r.id) ? skip.delete(r.id) : skip.add(r.id); draw(); }; }; draw();
+}
+function instPay(id, due, only) {
+  const p = instPlan(id), l = p && p.groups.find(g => g.due === due)?.list.filter(y => y.can); if (!l || !l.length) return render();
+  const skip = new Set(), rec = (y, o = {}) => instRecord(p, y.x, y.r.i, y.r.a, { date: today(), accountId: y.x.acc, ...o });
+  const d = sheet('Mark as paid', `<p class="in-p"><b>${esc(p.name)}</b>, due ${fmtD(due)}. Each item that is on is added to your records as an expense.</p>${l.map((y, i) => `<div class="in-ck"><label class="chk"><input type="checkbox" role="switch" data-k="${i}" ${!only || only === y.x.id ? 'checked' : ''}><div>${esc(y.x.n)}<small>${y.r.i + 1} of ${y.x.n_}</small></div><b>${fmt(y.r.a)}</b></label><select data-a="${i}" aria-label="Account for ${esc(y.x.n)}">${instAcc(y.x.acc)}</select><div class="rulebox" data-r="${i}" role="status"></div></div>`).join('')}
+   <div class="in-h in-sum"><b>Total</b><b id="in-sum" role="status"></b></div>${fld('Date paid', `<input type="date" id="in-date" value="${today()}">`)}`, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="in-ok">${ic('check', 18)}Mark as paid</button>`);
+  const on = () => l.filter((y, i) => $(`[data-k="${i}"]`, d).checked), sum = () => { $('#in-sum', d).textContent = fmt(r2(on().reduce((t, y) => t + y.r.a, 0))); };
+  l.forEach((y, i) => { $(`[data-k="${i}"]`, d).onchange = sum; instRuleBox($(`[data-r="${i}"]`, d), rec(y), skip); }); sum();
+  $('#in-ok', d).onclick = () => {
+    const pick = on(), date = $('#in-date', d).value; if (!pick.length) return toast('Choose at least one item'); if (!date) return toast('Pick the date');
+    const acc = new Map(pick.map(y => [y, $(`[data-a="${l.indexOf(y)}"]`, d).value])); if ([...acc.values()].some(v => !v)) return toast('Select an account');
+    // Another device may have paid or changed it while this was open.
+    const live = instPlan(id), same = y => live?.items.find(x => x.id === y.x.id)?.next; if (pick.some(y => { const n = same(y); return !n || n.i !== y.r.i || n.a !== y.r.a; })) { closeLayer(d); render(); return toast('This plan just changed. Please check it again.'); }
+    batchOps(() => pick.forEach(y => { const r = rec(y, { date, accountId: acc.get(y) }); instSave(r, { a: y.r.a, due }, skip.has(r.id)); }));
+    closeLayer(d); render(); const end = instPlan(id);
+    toast(end && !end.groups.length ? `${p.name} is fully paid` : `Added ${pick.length} expense${pick.length > 1 ? 's' : ''} to records`, instUndo(pick.map(y => y.x.id + ':' + y.r.i)));
+  };
+}
+function instOff(id, item) {
+  const p = instPlan(id), x = p && p.items.find(y => y.id === item); if (!x || !x.next) return render();
+  const from = x.next.i, left = x.left, n = x.n_ - x.done, skip = new Set(), rec = (a, o = {}) => instRecord(p, x, 'off', a, { date: today(), accountId: x.acc, from, ...o });
+  const d = sheet('Pay off ' + esc(x.n), `<p class="in-p">This pays the ${n} installments that are left in one payment and adds one expense to your records.</p><div class="pl-r" style="margin-bottom:10px"><span>Remaining balance</span><b>${fmt(left)}</b></div>
+   ${fld('Amount paid', `<input type="number" id="io-amt" inputmode="decimal" step="any" min="0" value="${left.toFixed(2)}">`, 1)}<p class="mut in-p" id="io-note" role="status"></p>${fld('Account', `<select id="io-acc">${instAcc(x.acc)}</select>`, 1)}${fld('Date paid', `<input type="date" id="io-date" value="${today()}">`)}<div class="rulebox" id="io-rule" role="status"></div>`, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="io-ok">${ic('check', 18)}Pay off</button>`);
+  const note = () => { const v = r2(left - num($('#io-amt', d).value)); $('#io-note', d).textContent = v > 0 && v < left ? `${fmt(v)} less than the balance. It counts as saved.` : v < 0 ? `${fmt(-v)} more than the balance, such as a fee.` : 'Change it if the seller gives a rebate or adds a fee.'; };
+  $('#io-amt', d).oninput = note; note(); instRuleBox($('#io-rule', d), rec(left), skip);
+  $('#io-ok', d).onclick = () => {
+    const a = r2(num($('#io-amt', d).value)), date = $('#io-date', d).value, accountId = $('#io-acc', d).value; if (!(a > 0)) return toast('Enter the amount paid'); if (!accountId) return toast('Select an account'); if (!date) return toast('Pick the date');
+    const now = instPlan(id)?.items.find(y => y.id === item); if (!now || !now.next || now.left !== left) { closeLayer(d); render(); return toast('This plan just changed. Please check it again.'); }
+    const r = rec(a, { date, accountId }); batchOps(() => instSave(r, { left, i: from }, skip.has(r.id)));
+    closeLayer(d); render(); const end = instPlan(id); toast(end && !end.groups.length ? `${p.name} is fully paid` : `${x.n} is paid off`, instUndo([x.id + ':off']));
+  };
+}
+// The form for a new plan, or an existing one. Paid installments are never changed here.
+function instForm(id) {
+  const p = id ? instPlan(id) : null; if (id && !p) return render();
+  const add = o => ({ id: uid(), n: '', u: '', d: '', dt: 'f', x: '', xt: 'f', acc: defaultAccount(), c: '', s: '', k: 12, ev: 'm', due: today(), fr: 0, paid: new Map(), isNew: true, ...o });
+  const load = x => ({ ...x, due: x.next ? x.next.due : '', from: x.next ? x.next.due : '', evWas: x.ev, over: !x.next });
+  let L = p ? p.items.map(load) : [add()];
+  const gone = [];
+  const d = sheet(p ? 'Edit installment plan' : 'Create installment plan', `${fld('Plan name', `<input type="text" id="ip-name" maxlength="80" value="${esc(p ? p.name : '')}" placeholder="e.g. Home setup" autocomplete="off">`, 1)}${fld('Payee', `<input type="text" id="ip-payee" maxlength="80" data-sug="payee" value="${esc(p ? p.payee : '')}" placeholder="Optional" autocomplete="off">`)}<div id="ip-items"></div><button type="button" class="btn full" id="ip-add">${ic('plus', 18)}Add another item</button><div id="ip-first" class="in-calc" role="status"></div>`, `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="ip-save">Save</button>`, 'inst-form');
+  const box = $('#ip-items', d);
+  // The item as it would be saved. from: the next unpaid installment takes the typed date only when the date or rhythm changed.
+  const shape = (x, live) => { const at = live ? live.next?.i ?? 0 : 0, moved = !live || x.due !== x.from || x.ev !== x.evWas; return { ...x, k: num(x.k), paid: live ? live.paid : new Map(), was_due: moved ? new Map() : live.was_due, off: null, st: moved ? x.due : live.st, fr: moved ? at : live.fr }; };
+  const liveOf = x => x.isNew ? null : instPlan(id)?.items.find(y => y.id === x.id) || null;
+  const ready = x => planSums(instMoney(x)).total > 0 && Number.isInteger(num(x.k)) && num(x.k) >= 1 && num(x.k) <= INST_MAX && isoDate(x.due);
+  const calc = x => {
+    if (!ready(x)) return 'Enter the price, number of installments and due date.';
+    const w = instWork(shape(x, liveOf(x))), s = w.rows.filter(r => !r.done); if (!s.length || s[s.length - 1].a < .01) return 'Nothing is left to pay with these numbers.';
+    const a = s[0].a, b = s[s.length - 1].a, c = s.filter(r => r.a === a).length;
+    return `<b>${fmtRaw(a)}</b> ${{ m: 'a month', q: 'every 3 months', w: 'a week', b: 'every 2 weeks' }[x.ev]}<br>${a === b ? `${s.length} payment${s.length > 1 ? 's' : ''}` : `${c} of ${fmtRaw(a)}, then ${s.length - c} of ${fmtRaw(b)}`} · ${fmtRaw(w.left)} ${w.done ? 'left' : 'in all'}<br>Last payment ${fmtD(s[s.length - 1].due)}`;
+  };
+  const upd = () => {
+    L.forEach(x => { const e = $(`[data-calc="${x.id}"]`, box); if (e) e.innerHTML = calc(x); });
+    const g = instGroups(L.filter(x => !x.over && ready(x)).map(x => instWork(shape(x, liveOf(x)))))[0], f = $('#ip-first', d); f.hidden = !g || !(g.sum > 0);
+    if (!f.hidden) f.innerHTML = `${p ? 'Next' : 'First'} payment: <b>${fmtRaw(g.sum)}</b> on ${fmtD(g.due)}${g.list.length > 1 ? `<br>${g.list.map(l => `${esc(l.x.n.trim() || 'Item')} ${fmtRaw(l.r.a)}`).join(' + ')}` : ''}`;
+  };
+  const sum2 = (x, k, t, l) => `<div class="fld"><span>${l}</span><div class="in-vt"><input type="number" data-f="${k}" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x[k])}" aria-label="${l}">${discType(`data-f="${t}"`, x[t], l + ' type')}</div></div>`;
+  const draw = () => {
+    box.innerHTML = L.map((x, i) => `<div class="in-box" data-x="${esc(x.id)}"><div class="in-h"><b>Item ${i + 1}</b>${x.done ? `<span class="tag">${x.done} paid</span>` : ''}${L.length > 1 && (x.isNew || !x.done && !x.off) ? `<button type="button" class="link" data-rm="${esc(x.id)}" aria-label="Remove item ${i + 1}">Remove</button>` : ''}</div>${x.over ? `<div>${esc(x.n)}</div><small>${x.off ? 'Paid off early' : 'Fully paid'}. It stays as it is.</small>` : `
+     ${fld('Item name', `<input type="text" data-f="n" data-sug="item" maxlength="120" value="${esc(x.n)}" autocomplete="off">`, 1)}${fld('Price (total, not per month)', `<input type="number" data-f="u" inputmode="decimal" step="any" min="0" placeholder="0.00" value="${esc(x.u)}">`, 1)}
+     <div class="two">${sum2(x, 'd', 'dt', 'Discount')}${sum2(x, 'x', 'xt', 'Tax')}</div>${fld('Account', `<select data-f="acc">${instAcc(x.acc)}</select>`, 1)}
+     <div class="two">${fld('Category', `<select data-f="c">${catOpts('expense', x.c)}</select>`, 1)}${fld('Sub category', `<select data-f="s">${subPick(x.c, x.s)}</select>`)}</div>
+     <div class="two">${fld('Installments', `<input type="number" data-f="k" inputmode="numeric" step="1" min="1" max="${INST_MAX}" value="${esc(x.k)}">`, 1)}${fld('How often', `<select data-f="ev">${Object.entries(INST_EVERY).map(([k, v]) => `<option value="${k}" ${k === x.ev ? 'selected' : ''}>${v}</option>`).join('')}</select>`)}</div>
+     ${fld(x.done ? 'Next due date' : 'First due date', `<input type="date" data-f="due" value="${esc(x.due)}">`, 1)}<div class="in-calc" data-calc="${esc(x.id)}" role="status"></div>`}</div>`).join(''); upd();
+  };
+  box.addEventListener('input', e => {
+    const k = e.target.dataset.f, x = k && L.find(y => y.id === e.target.closest('[data-x]').dataset.x); if (!x) return; x[k] = e.target.value;
+    if (k === 'c') { x.s = ''; $('[data-f="s"]', e.target.closest('[data-x]')).innerHTML = subPick(x.c, ''); } upd();
+  });
+  box.addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b) return; gone.push(b.dataset.rm); L = L.filter(x => x.id !== b.dataset.rm); draw(); });
+  // A new item starts with the same account, category, term and date as the one above it.
+  $('#ip-add', d).onclick = () => { const t = [...L].reverse().find(x => !x.over); L.push(add(t ? { acc: t.acc, c: t.c, s: t.s, k: t.k, ev: t.ev, due: t.due || today() } : {})); draw(); box.lastElementChild.scrollIntoView({ block: 'start' }); };
+  const bad = (x, live) => {
+    const w = String(x.n).trim(), m = instMoney(x), s = planSums(m), k = num(x.k); if (!w) return 'Enter a name for each item';
+    const say = t => `${w}: ${t}`; if (!(m.u > 0)) return say('enter the price'); const sb = sumsBad(s, { v: x.d, t: x.dt }, { v: x.x, t: x.xt }); if (sb) return say(sb.charAt(0).toLowerCase() + sb.slice(1));
+    if (!accById(x.acc)) return say('select an account'); if (!catById(x.c)) return say('select a category'); if (!Number.isInteger(k) || k < 1 || k > INST_MAX) return say(`enter 1 to ${INST_MAX} installments`); if (!isoDate(x.due)) return say('pick the due date');
+    const i = instWork(shape(x, live)), open = i.rows.filter(r => !r.done); if (i.done && (k < i.n_ || !open.length || open[open.length - 1].a < .01)) return say(`${i.done} ${i.done > 1 ? 'are' : 'is'} already paid (${fmtRaw(i.spent)}), so leave something for the rest`);
+    return open[open.length - 1].a < .01 ? say(`the price is too small for ${k} installments`) : '';
+  };
+  $('#ip-save', d).onclick = () => {
+    const name = $('#ip-name', d).value.trim(), payee = $('#ip-payee', d).value.trim(); if (!name) return toast('Enter a name for the plan');
+    if (id && !instPlan(id)) { closeLayer(d); render(); return toast('This plan was deleted on another device'); }
+    for (const x of L) { const live = liveOf(x); if (live && !live.next || !live && !x.isNew) continue; const m = bad(x, live); if (m) return toast(m); }
+    const pid = id || uid(), put = (k, v) => { const t = JSON.stringify(v); if (DB.settings[k] !== t) setSetting(k, t); };
+    batchOps(() => {
+      put(INST_PLAN + pid, { n: name, p: payee, at: p ? p.at : new Date().toISOString() });
+      gone.forEach(g => { const y = id && instPlan(id)?.items.find(x => x.id === g); if (y && !y.done && !y.off) instDropItem(g); });
+      const live = new Map((id ? instPlan(id)?.items || [] : []).map(x => [x.id, x]));
+      L.forEach((x, o) => {
+        const was = live.get(x.id) || null; if (!was && !x.isNew) return;
+        const y = was && !was.next ? was : shape(x, was);   // a finished item keeps everything but its place
+        put(INST_ITEM + x.id, { p: pid, o, n: String(y.n).trim(), u: r2(num(y.u)), d: num(y.d), dt: y.dt, x: num(y.x), xt: y.xt, acc: y.acc, c: y.c, s: y.s, k: num(y.k), ev: y.ev, st: y.st, fr: y.fr });
+      });
+    });
+    if (!p) LS.set(openCardsKey(), [...openCards(), INST_CARD + pid]);
+    closeLayer(d); render(); toast('Saved');
+  };
+  draw();
+}
+const instMini = p => { const g = p.groups[0], d = daysBetween(today(), g.due); return `<div class="item" data-act="goplan" data-t="inst" style="cursor:pointer"><div class="dot" style="background:${accColor(g.list[0].x.acc)}">${ic('clock', 22)}</div><div class="mid"><b>${esc(p.name)}</b><small class="${d < 0 ? 'neg' : ''}">${d < 0 ? `Overdue ${-d}d` : !d ? 'Due today' : 'Due ' + fmtDS(g.due) + ` · in ${d}d`} · Installment</small></div><div class="amt exp">${fmt(g.sum)}</div></div>`; };
 
 // A debt's status is open, settled (paid) or forgiven. Only the unpaid part is forgiven, and no money moves: a forgiven debt keeps
 // its amount and what was paid, so restoring it (status open) brings back exactly what was left.
@@ -6980,7 +7233,7 @@ function recDetail(id, hit = -1) {
   const rb = $('#rd-rc', d); if (rb) rb.onclick = () => { closeLayer(d); if (rc) receiptDetail(rc.id); else receiptSheet(null, { title: r.payee || r.item || catName(r), date: r.date, amount: r.amount, note: r.type === 'expense' ? r.item : '', recordId: r.id }); };
   $('#rd-del', d).onclick = () => { closeLayer(d); if (cp) return confirmDlg(`Delete this card payment? Both linked records are deleted. ${fmt(num(r.amount))} goes back to <b>${esc(accById(cpX?.accountId)?.name || 'the funding account')}</b>, and <b>${esc(accById(cpC?.accountId)?.name || 'the card')}</b>’s amount owed goes back up by ${fmt(num(r.amount))}.`, 'Delete', () => {
     dropPics(picsKey(found)); cpParts.forEach(x => del('Records', x.id)); render(); toast('Card payment deleted');
-  }); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts?${linkDropText([r])} Each account's balance will update.` : isDebtPayment(r) ? `Delete this payment? ${fmt(num(r.amount))} goes back onto your debt ${debtOf(r).direction === 'owe' ? 'to' : 'from'} <b>${esc(debtOf(r).person)}</b>, and account balances will update.` : `Delete this record?${linkDropText([r])} Account balances will update.`, 'Delete', () => {
+  }); confirmDlg(split ? `Delete this split payment and all ${parts.length} of its parts?${linkDropText([r])}${instDropText([r])} Each account's balance will update.` : isDebtPayment(r) ? `Delete this payment? ${fmt(num(r.amount))} goes back onto your debt ${debtOf(r).direction === 'owe' ? 'to' : 'from'} <b>${esc(debtOf(r).person)}</b>, and account balances will update.` : `Delete this record?${linkDropText([r])}${instDropText([r])} Account balances will update.`, 'Delete', () => {
     const payment = isDebtPayment(r);
     dropLinks(r); dropItems(r); dropPics(picsKey(r));
     parts.forEach(x => { adjustDebtPaid(x, -num(x.amount)); del('Records', x.id); });
@@ -7509,6 +7762,7 @@ function pools() {
     else if (r.type === 'income') add('incamt', r.amount); else if (r.type === 'transfer') add('trfamt', r.amount);
   });
   DB.planned.forEach(p => { add('payee', p.payee); add('note', p.note); add('pname', p.name); add('pamt', p.amount); if (p.repeat === 'custom') add('days', p.customDays); });
+  instPlans().forEach(p => { add('payee', p.payee); p.items.forEach(x => add('item', x.n)); });
   DB.templates.forEach(t => { add('payee', t.payee); add('note', t.note); add('pname', t.name); add('item', t.item); add(t.type === 'income' ? 'incamt' : t.type === 'transfer' ? 'trfamt' : 'unit', t.amount); });
   DB.receipts.forEach(r => { if (isItemPic(r)) return; add('rtitle', r.title); add('rsearch', r.title); add('rsearch', r.note); add('note', r.note); });
   DB.debts.forEach(d => { add('person', d.person); add('reason', d.note); add('damt', d.amount); });
@@ -7682,6 +7936,7 @@ function planEvents(end) {
         const nx = nextOccurrence(cur); if (!nx) break; cur = { ...cur, nextDue: nx };
       }
     });
+    instActive().forEach(p => p.groups.forEach(g => { if (g.due <= end) g.list.forEach(({ x, r }) => { if (ids.has(x.acc)) ev.push({ d: g.due < t ? t : g.due, due: g.due, name: `${x.n} (${p.name})`, amt: -r.a, k: 'Planned', cat: x.c, sub: x.s }); }); }));
     DB.debts.filter(d => d.dueDate && !debtClosed(d) && d.dueDate <= end && num(d.amount) - num(d.paid) > 0).forEach(d => ev.push({ d: d.dueDate < t ? t : d.dueDate, due: d.dueDate, name: (d.direction === 'owe' ? 'Pay ' : 'Collect from ') + d.person, amt: (d.direction === 'owe' ? -1 : 1) * (num(d.amount) - num(d.paid)), k: 'Debt', cat: 'debt', sub: '' }));
     return ev.sort((a, b) => a.d.localeCompare(b.d));
   });
@@ -8153,7 +8408,7 @@ function sTips() {
   });
 
   activeAccounts().filter(a => isCredit(a) && !a.excluded && cardLimit(a) > 0).forEach(a => { const o = -balances()[a.id], u = o / cardLimit(a); if (u >= 0.5) alert.push({ html: tipCard(u >= 0.8 ? 'alert' : 'warn', 'card', `${esc(a.name)} is ${Math.round(u * 100)}% used`, `You owe ${fmt(o)} of ${fmt(cardLimit(a))}${tempLimitOn(a) ? `, including a temporary limit that expires in ${daysText(tempLimitDays(a))}` : ''}. Keeping card use under about 30% of the limit is easier on your credit and your budget.`) }); });
-  const od = DB.planned.filter(p => p.active && p.nextDue < t); if (od.length) alert.push({ html: tipCard('alert', 'clock', `${od.length} planned payment${od.length > 1 ? 's are' : ' is'} overdue`, od.slice(0, 4).map(p => `${esc(p.name)} (${daysBetween(p.nextDue, t)}d)`).join(', ') + '. Open Planned payments to confirm them.') });
+  const od = [...DB.planned.filter(p => p.active && p.nextDue < t), ...instActive().filter(p => p.groups[0].due < t).map(p => ({ name: p.name, nextDue: p.groups[0].due }))]; if (od.length) alert.push({ html: tipCard('alert', 'clock', `${od.length} planned payment${od.length > 1 ? 's are' : ' is'} overdue`, od.slice(0, 4).map(p => `${esc(p.name)} (${daysBetween(p.nextDue, t)}d)`).join(', ') + '. Open Planned payments to confirm them.') });
   DB.debts.filter(d => debtLeft(d) > 0.004 && d.dueDate && d.dueDate < t).slice(0, 4).forEach(d => alert.push({ html: tipCard('alert', 'debt', d.direction === 'owe' ? `You owe ${esc(d.person)}` : `${esc(d.person)} owes you`, `${fmt(debtLeft(d))}${d.note ? ' for ' + esc(d.note) : ''}, due ${fmtD(d.dueDate)} (${daysBetween(d.dueDate, t)} days ago).`) }));
   save.sort((a, b) => b.score - a.score); price.sort((a, b) => b.score - a.score);
   const potential = save.reduce((a, x) => a + x.lost, 0), total = save.length + price.length + habit.length + trend.length + alert.length;
@@ -8399,6 +8654,9 @@ openRecord = gate(openRecord, o => o && o.id);
 accountSheet = gate(accountSheet, id => id);
 planSheet = gate(planSheet, id => id);
 planConfirm = gate(planConfirm);
+instForm = gate(instForm, id => id);
+instPay = gate(instPay);
+instOff = gate(instOff);
 debtSheet = gate(debtSheet, id => id);
 debtPay = gate(debtPay);
 debtPayAll = gate(debtPayAll);
