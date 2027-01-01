@@ -926,6 +926,14 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .grip{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mut);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 :is(.hcard,.rule-card).lift{position:relative;z-index:5;border-color:var(--blue2);box-shadow:0 0 0 1px var(--blue2),0 16px 36px -6px rgba(15,23,42,.45)}:is(.hcard,.rule-card).lift .grip{color:var(--blue);cursor:grabbing}
 .dragging,.dragging *{user-select:none;-webkit-user-select:none}
+/* Budgets: cards in Planned and Stats, the form and the warning on Home */
+.bud-card .fold-hd{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 10px}.bud-card .fold-hd .mid{display:contents}.bud-card .fold-hd .mid small{grid-column:1/-1;grid-row:2;color:var(--mut);font-size:calc(14px*var(--fz,1));line-height:1.5}
+.bud-card small>span{display:block}.bud-card .row [data-act=budsee]{flex:1 0 100%}.bud-sp{color:var(--txt);font-weight:600;font-variant-numeric:tabular-nums}.bud-pct{font-weight:600;font-variant-numeric:tabular-nums}
+.bud-bar{height:9px;margin:9px 0 6px;border-radius:5px;background:var(--line);overflow:hidden}.bud-bar i{display:block;height:100%;border-radius:5px;background:var(--blue2)}.bud-card.near .bud-bar i{background:#D97706}.bud-card.over .bud-bar i{background:var(--red)}.bud-card.over .bud-pct,.bud-card.over .bud-left{color:var(--red);font-weight:600}
+.bud-tag{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:11px;font-size:calc(13px*var(--fz,1));font-weight:600;white-space:nowrap;background:var(--dlentbg);color:var(--dlent)}.bud-tag.no{background:var(--dowebg);color:var(--dowe)}
+.budtree{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--card2)}.budtree.long{height:280px}.budtree label{display:flex;align-items:center;gap:12px;min-height:46px;padding:6px 12px;border-bottom:1px solid var(--line);cursor:pointer}.budtree label[hidden],.budtree .msnone[hidden]{display:none}.budtree label.sub{padding-left:40px}.budtree input{width:22px;height:22px;min-height:0;flex:none;margin:0;accent-color:var(--blue2)}.budtree span{min-width:0;overflow-wrap:anywhere}.budtree label:has(input:disabled){color:var(--mut);cursor:default}
+.budrow{display:flex;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:10px 0;border-bottom:1px solid var(--line);text-align:left}.budrow>span:first-child{min-width:0;overflow-wrap:anywhere}.budrow small{display:block;color:var(--mut)}.budrow b{font-weight:500}.budrow>b{flex:none;font-variant-numeric:tabular-nums}.budtot{display:flex;justify-content:space-between;gap:12px;padding:12px 0 2px;font-weight:600}
+.budwarn{display:block;width:calc(100% - 32px);padding-bottom:12px;text-align:left}.budwarn>span{display:block;padding:4px 0;overflow-wrap:anywhere}.budwarn u{text-underline-offset:3px}@media(max-width:479px){.budwarn{width:calc(100% - 24px)}}
 @media(prefers-reduced-motion:reduce){.plan-card .fold-bd,.pl-w{transition:none}}
 .set-list{padding-top:2px}.set-top{display:flex;justify-content:flex-end;padding:0 16px}.set-top .link{background:none;border:0;min-height:44px;padding:0 4px;font-size:calc(15px*var(--fz,1));font-weight:600;text-decoration:none;cursor:pointer}
 .sv-opt{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}.sv-opt input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--blue2)}.sv-opt b{display:block;font-weight:500}.sv-opt small{display:block;margin-top:2px}.sv-opt.off{opacity:.6;cursor:default}
@@ -2412,6 +2420,7 @@ function render() {
       history.dataset.version = String(ver);
     }
   }
+  [...LAYERS].forEach(d => d.budDraw?.());
   renderNav();
   drawn = screenKey();
   logPerformance('Render · ' + UI.view, performance.now() - started);
@@ -2438,7 +2447,7 @@ function rememberedView() { const s = tabStorage.get(VIEW_KEY, null); return val
 ACT.go = t => go(t.dataset.v);
 ACT.syncnow = () => sync(true);
 
-const STAT_TABS = [['balance', 'Balance', 'chart'], ['outlook', 'Outlook', 'eye'], ['cashflow', 'Cash-flow', 'bars'], ['spending', 'Spending', 'pie'], ['credit', 'Credit', 'percent'], ['reports', 'Reports', 'doc'], ['assets', 'Assets', 'trend'], ['breakdown', 'Income & Expense', 'swap'], ['tips', 'Good to know', 'bulb']];
+const STAT_TABS = [['balance', 'Balance', 'chart'], ['outlook', 'Outlook', 'eye'], ['cashflow', 'Cash-flow', 'bars'], ['spending', 'Spending', 'pie'], ['budget', 'Budget Report', 'wallet'], ['credit', 'Credit', 'percent'], ['reports', 'Reports', 'doc'], ['assets', 'Assets', 'trend'], ['breakdown', 'Income & Expense', 'swap'], ['tips', 'Good to know', 'bulb']];
 const NAV = [['home', 'Home', 'home'], ['records', 'Records', 'search'], ['reminders', 'Reminders', 'remind'], ['planned', 'Planned', 'clock'], ['debts', 'Debts', 'debt'], ['stats', 'Stats', 'line'], ['settings', 'Settings', 'gear']];
 function renderNav() {
   const n = dueCount(), rn = remDueCount();
@@ -2824,7 +2833,7 @@ function vHome() {
   const plans = [...DB.planned.filter(p => p.active).map(p => [p.nextDue, () => plannedMini(p)]), ...instActive().map(p => [p.groups[0].due, () => instMini(p)])].sort((a, b) => a[0].localeCompare(b[0])).slice(0, 4);
   let recs = DB.records.filter(r => !sel || r.accountId === sel.id || r.toAccountId === sel.id); recs = sortRecs(recs).slice(0, 5);
   const banner = (!hasConnection() && !UI.bannerOff) ? `<div class="banner"><b>Preview mode</b><br>Your data is only stored on this device. Connect your Google Sheet in Settings → Data & Sync to start saving to it.<div class="row"><button class="btn sm" data-act="goset" data-k="sync">Open settings</button>${DB.records.length ? '' : `<button class="btn sm" data-act="sample">Load sample data</button>`}<button class="btn sm ghost" data-act="bannerOff">Dismiss</button></div></div>` : '';
-  return `${greetBanner()}${expBanner()}${banner}
+  return `${greetBanner()}${expBanner()}${budBanner()}${banner}
   <div class="sec"><h2>My Accounts in Wallet</h2><button class="pillbtn" style="padding:8px 12px;border-radius:12px" data-act="goset" data-k="acc" title="Manage accounts">${ic('right', 20)}</button></div>
   <div class="pad">${accountSortField()}</div>
   <div class="grid">${chips}<button class="achip add" data-act="addacc">Add account ${ic('plus', 26)}</button></div>
@@ -4352,9 +4361,10 @@ ACT.unexempt = t => {
 };
 // The bell: payments that are due and changes to confirm.
 ACT.bell = () => {
-  const due = dueCount(), news = ruleLog().length; if (!news) return go('planned'); if (!due) return ACT.rulelast();
+  const due = dueCount(), news = ruleLog().length, pay = () => { if (due && planTab() === 'bud') LS.set(devicePrefKey('planTab'), planDue() ? 'reg' : 'inst'); go('planned'); };
+  if (!news) return pay(); if (!due) return ACT.rulelast();
   const d = sheet('Notifications', `<button type="button" class="btn nt-row" id="nt-due">Planned payments due<span class="rl-pill">${due}</span></button><button type="button" class="btn nt-row" id="nt-news">Automatic changes to confirm<span class="rl-pill">${news}</span></button>`);
-  $('#nt-due', d).onclick = () => { closeLayer(d); go('planned'); }; $('#nt-news', d).onclick = () => { closeLayer(d); ACT.rulelast(); };
+  $('#nt-due', d).onclick = () => { closeLayer(d); pay(); }; $('#nt-news', d).onclick = () => { closeLayer(d); ACT.rulelast(); };
 };
 // A button at the top right of a sheet, before its ×.
 function sheetAll(d, label) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm sh-all'; b.textContent = label; $('.sh-h h3', d).after(b); return b; }
@@ -4752,7 +4762,7 @@ function foldCard(key, lead, title, summary, body, cls = '', srcs = [], name = '
 const PLAN_CARD = 'plan:', planKeys = () => DB.planned.filter(p => p.active).map(p => PLAN_CARD + p.id);
 // Opens or closes cards in place and remembers it, leaving out cards that are gone.
 function foldCards(keys, on) {
-  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id), ...planKeys(), ...instKeys(), ...ruleCards(), EX_CARD]);
+  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id), ...planKeys(), ...instKeys(), ...ruleCards(), EX_CARD, ...budKeys(), ...budKeys(true)]);
   const set = new Set([...openCards()].filter(k => live.has(k)));
   keys.forEach(k => on ? set.add(k) : set.delete(k)); LS.set(openCardsKey(), [...set]);
   foldStill();
@@ -4760,7 +4770,7 @@ function foldCards(keys, on) {
   const all = $('#view [data-act="planall"]'); if (all) all.textContent = planAllLabel();
 }
 // The cards of the sub-menu that is open.
-const planTabKeys = () => planTab() === 'inst' ? instActive().map(p => INST_CARD + p.id) : planKeys();
+const planTabKeys = () => UI.view === 'stats' ? budKeys(true) : planTab() === 'bud' ? budKeys() : planTab() === 'inst' ? instActive().map(p => INST_CARD + p.id) : planKeys();
 const planAllLabel = () => { const o = openCards(); return planTabKeys().every(k => o.has(k)) ? 'Close all' : 'Open all'; };
 ACT.cardfold = t => foldCards([t.dataset.k], !openCards().has(t.dataset.k));
 ACT.planall = () => foldCards(planTabKeys(), planAllLabel() === 'Open all');
@@ -5413,6 +5423,7 @@ const REPEATS = { once: 'Does not repeat', daily: 'Every day', weekly: 'Every we
 const repLabel = p => p.repeat === 'custom' ? `Every ${p.customDays} days` : REPEATS[p.repeat] || p.repeat;
 function vPlanned() {
   if (planTab() === 'inst') return planTabs() + vInst();
+  if (planTab() === 'bud') return planTabs() + vBudget();
   const list = DB.planned.filter(p => p.active).sort((a, b) => a.nextDue.localeCompare(b.nextDue));
   const cards = list.map(p => {
     const d = daysBetween(today(), p.nextDue), over = d < 0, now = d === 0, due = d <= 0;
@@ -5515,12 +5526,140 @@ const instPlan = id => instPlans().find(p => p.id === id);
 const instDue = () => instActive().filter(p => p.groups[0].due <= today()).length;
 const INST_CARD = 'inst:', instKeys = () => instPlans().map(p => INST_CARD + p.id);
 // The Planned screen's sub-menu, remembered per account on this device.
-const planTab = () => LS.get(devicePrefKey('planTab'), 'reg') === 'inst' ? 'inst' : 'reg';
+const planTab = () => { const k = LS.get(devicePrefKey('planTab'), 'reg'); return k === 'inst' || k === 'bud' ? k : 'reg'; };
 ACT.plantab = t => { LS.set(devicePrefKey('planTab'), t.dataset.t); UI.instOpen.clear(); render(); };
 ACT.goplan = t => { LS.set(devicePrefKey('planTab'), t.dataset.t); go('planned'); };
 function planTabs() {
   const btn = (k, l, n) => `<button type="button" class="${planTab() === k ? 'on' : ''}" data-act="plantab" data-t="${k}" aria-pressed="${planTab() === k}"${n ? ` aria-label="${l}, ${n} due"` : ''}>${l}${n ? `<span class="badge" aria-hidden="true">${n}</span>` : ''}</button>`;
-  return `<div class="pad subtabs"><div class="seg">${btn('reg', 'Regular', planDue())}${btn('inst', 'Installments', instDue())}</div></div>`;
+  return `<div class="pad subtabs"><div class="seg">${btn('reg', 'Regular', planDue())}${btn('inst', 'Installments', instDue())}${btn('bud', 'Budget', 0)}</div></div>`;
+}
+
+/* ---------- Budgets ----------
+ * One Settings row each: bud:<id> = { n: name, f: w | m | y (weekly, monthly, yearly), a: amount, at: created,
+ *   c: ['*'] for all spending, or 'c:<category id>' and 's:<sub category id>' }
+ * What was spent is never stored. It is worked out from the same entries as Stats (statData), so it follows every
+ * added, edited, deleted or synced expense, and every device shows the same. */
+const BUD = 'bud:', BUD_REP = 'budr:', BUD_EVERY = { w: 'Weekly', m: 'Monthly', y: 'Yearly' }, BUD_THIS = { w: 'this week', m: 'this month', y: 'this year' };
+let _bud = null, _budVer = -1;
+function budgets() {
+  if (_budVer === ver && _bud) return _bud;
+  const S = DB.settings || {};
+  _bud = Object.keys(S).filter(k => k.startsWith(BUD)).map(k => {
+    let o; try { o = JSON.parse(S[k]); } catch (e) { }
+    const a = r2(num(o?.a)); if (!(a > 0)) return null;
+    return { id: k.slice(BUD.length), n: String(o.n || 'Budget'), f: BUD_EVERY[o.f] ? o.f : 'm', a, c: Array.isArray(o.c) ? o.c.map(String) : [], at: String(o.at || '') };
+  }).filter(Boolean);
+  _budVer = ver; return _bud;
+}
+// The categories a budget still has; ones deleted since are left out.
+const budCats = b => b.c.filter(x => x === '*' || (x.startsWith('c:') ? catById(x.slice(2)) : x.startsWith('s:') && subById(x.slice(2))));
+const budCatText = x => { if (x === '*') return 'All spending'; const s = x.startsWith('s:') && subById(x.slice(2)); return s ? [catById(s.categoryId)?.name, s.name].filter(Boolean).join(' › ') : catById(x.slice(2)).name; };
+// First and last day of the current period, or of the one before. Weeks start on Monday.
+function budSpan(f, back) {
+  const t = today();
+  if (f === 'w') { const a = addDays(t, -((parseD(t).getDay() + 6) % 7) - (back ? 7 : 0)); return [a, addDays(a, 6)]; }
+  if (f === 'y') { const y = +t.slice(0, 4) - (back ? 1 : 0); return [y + '-01-01', y + '-12-31']; }
+  const m = t.slice(0, 8) + '01', a = back ? addMonths(m, -1) : m; return [a, addDays(addMonths(a, 1), -1)];
+}
+function budUse(b, back) {
+  const [from, to] = budSpan(b.f, back), D = statData(), c = new Set(budCats(b)), every = c.has('*'), list = [];
+  if (c.size) for (let i = upTo(D.dates, to) - 1, n = upTo(D.dates, addDays(from, -1)); i >= n; i--) {
+    const r = D.list[i]; if (r.type === 'expense' && (every || c.has('c:' + r.categoryId) || (r.subCategoryId && c.has('s:' + r.subCategoryId)))) list.push(r);
+  }
+  // In centavos, so exactly 90% and exactly the whole budget are never missed.
+  const s = Math.round(sumAmt(list) * 100), a = Math.round(b.a * 100), p = Math.floor(s * 100 / a), over = s > a;
+  return { b, from, to, list, spent: s / 100, left: (a - s) / 100, over, near: s * 10 >= a * 9, pct: (over && p === 100 ? 'Over 100' : p) + '%', w: Math.max(0, Math.min(100, s / a * 100)) };
+}
+const budAll = back => statMemo('bud|' + !!back, () => budgets().map(b => budUse(b, back)).sort((x, y) => y.spent / y.b.a - x.spent / x.b.a || x.b.n.localeCompare(y.b.n)));
+const budLeft = u => u.over ? fmt(-u.left) + ' over' : fmt(u.left) + ' left';
+const budKeys = rep => budgets().map(b => (rep ? BUD_REP : BUD) + b.id);
+function budCard(u, rep) {
+  const b = u.b, id = esc(b.id), cats = budCats(b), row = (k, v, cls = '') => `<div class="pl-r"><span>${k}</span><span class="${cls}">${v}</span></div>`;
+  const sum = `<span class="bud-bar" aria-hidden="true"><i style="width:${u.w}%"></i></span><span><span class="bud-sp">${fmt(u.spent)}</span> of ${fmt(b.a)}</span><span>${BUD_EVERY[b.f]}${rep ? ` · ${u.pct} used` : ''} · <span class="bud-left">${budLeft(u)}</span></span>`;
+  const body = `${row('Budget', fmt(b.a))}${row('Spent', fmt(u.spent))}${row(u.over ? 'Over by' : 'Remaining', fmt(Math.abs(u.left)), u.over ? 'neg' : '')}${row('Period', `${fmtD(u.from)} to ${fmtD(u.to)}`)}${row('Tracks', cats.length ? cats.map(x => esc(budCatText(x))).join('<br>') : '<span class="neg">Its categories were deleted. Edit it to choose others.</span>')}
+   <div class="row"><button class="btn sm" data-act="budsee" data-id="${id}"${rep && UI.budBack ? ' data-back="1"' : ''} aria-label="See expenses in ${esc(b.n)}">${ic('list', 18)}See expenses</button>${rep ? '' : `<button class="btn sm" data-act="budedit" data-id="${id}" aria-label="Edit ${esc(b.n)}">${ic('edit', 18)}Edit</button><button class="btn sm danger" data-act="buddel" data-id="${id}" aria-label="Delete ${esc(b.n)}">${ic('del', 18)}Delete</button>`}</div>`;
+  return foldCard((rep ? BUD_REP : BUD) + b.id, '', esc(b.n), sum, `<div class="pl-w"><div class="pl-in">${body}</div></div>`, 'plan-card bud-card' + (u.over ? ' over' : u.near ? ' near' : ''), [], '', '',
+    rep ? `<span class="bud-tag${u.over ? ' no' : ''}">${ic(u.over ? 'close' : 'check', 15)}${u.over ? 'Exceeded' : 'Within Budget'}</span>` : `<span class="bud-pct">${u.pct}</span>`);
+}
+function vBudget() {
+  const l = budAll();
+  return `<div class="sec"><h2>${plural(l.length, 'budget')}</h2><button class="btn sm pri" data-act="budnew">${ic('plus', 18)}Budget</button></div>
+  ${l.length > 1 ? `<div class="pad pl-top"><span class="mut">The most used come first.</span><button type="button" class="link" data-act="planall">${planAllLabel()}</button></div>` : ''}
+  ${l.map(u => budCard(u)).join('') || '<div class="empty">No budgets yet.<br>Set a weekly, monthly or yearly limit for the categories you choose.</div>'}`;
+}
+// Stats → Budget Report: the current period of each budget, or the one before.
+function sBudget() {
+  const back = !!UI.budBack, l = budAll(back), no = l.filter(u => u.over).length, btn = (k, t) => `<button type="button" class="${back === !!k ? 'on' : ''}" data-act="budback" data-k="${k}" aria-pressed="${back === !!k}">${t}</button>`;
+  if (!l.length) return `<div class="sec"><h2>Budget Report</h2></div><div class="empty">No budgets yet.<br><button type="button" class="link" style="margin-top:12px" data-act="goplan" data-t="bud">Add one in Planned</button></div>`;
+  return `<div class="sec"><h2>Budget Report</h2></div><div class="pad subtabs"><div class="seg" role="group" aria-label="Period">${btn('', 'This period')}${btn('1', 'Period before')}</div></div>
+  <div class="pad pl-top" style="margin-top:8px"><span class="mut">${l.length - no} within budget, ${no} exceeded</span>${l.length > 1 ? `<button type="button" class="link" data-act="planall">${planAllLabel()}</button>` : ''}</div>
+  ${l.map(u => budCard(u, true)).join('')}`;
+}
+// Home: budgets at 90% or more of their amount in the current period.
+function budBanner() {
+  const l = budgets().length ? budAll().filter(u => u.near) : []; if (!l.length) return '';
+  return `<button type="button" class="expbanner budwarn" data-act="goplan" data-t="bud"><h4>${ic('bell', 22)}${l.length === 1 ? '1 budget needs' : l.length + ' budgets need'} attention</h4>${l.slice(0, 5).map(u => `<span><b>${esc(u.b.n)}</b>: ${u.pct} used, ${budLeft(u)} ${BUD_THIS[u.b.f]}</span>`).join('')}<span><u>${l.length > 5 ? `See all ${l.length}` : 'See budgets'}</u></span></button>`;
+}
+ACT.budnew = () => budForm();
+ACT.budedit = t => budForm(t.dataset.id);
+ACT.budback = t => { UI.budBack = !!t.dataset.k; render(); };
+ACT.buddel = t => {
+  const b = budgets().find(x => x.id === t.dataset.id), k = BUD + t.dataset.id, was = DB.settings[k], who = devicePrefKey('planTab'); if (!b) return render();
+  del('Settings', k); render();
+  toast(`“${chCut(b.n)}” deleted. Your records stay.`, () => { if (who === devicePrefKey('planTab') && !DB.settings[k]) { setSetting(k, was); render(); } });
+};
+// The expenses a budget counted, newest first. A split payment is one line, and an item of a longer transaction stands alone.
+ACT.budsee = t => {
+  const id = t.dataset.id, back = !!t.dataset.back; let max = 100, was = '';
+  const d = sheet('', '<div id="bud-l"></div>', '<button class="btn pri" data-act="lclose">Done</button>');
+  d.budDraw = force => {
+    const b = budgets().find(x => x.id === id); if (!b) return closeLayer(d);
+    const now = [ver, today(), MASK.on].join('|'); if (now === was && !force) return; was = now;
+    const u = budUse(b, back), by = new Map(DB.records.map(r => [r.id, r])), nth = new Map(), rows = new Map();
+    u.list.forEach(r => {
+      const rec = by.get(r._rec || r.id) || r, what = JSON.stringify([r.item, r.categoryId, r.subCategoryId]), n = (nth.get(rec.id + what) || 0) + 1; nth.set(rec.id + what, n);
+      const key = picsKey(rec) + what + n, x = rows.get(key); if (x) x.a += num(r.amount); else rows.set(key, { r, rec, a: num(r.amount) });
+    });
+    const l = [...rows.values()];
+    $('.sh-h h3', d).textContent = b.n + ': expenses';
+    $('#bud-l', d).innerHTML = `<small class="mut">${fmtD(u.from)} to ${fmtD(u.to)} · ${plural(l.length, 'expense')}</small>` + (l.length ? l.slice(0, max).map(x => {
+      const its = itemsOf(x.rec), many = its.length > 1, s = subById(x.r.subCategoryId);
+      return `<button type="button" class="budrow" data-act="recopen" data-id="${esc(x.rec.id)}"${many ? ` data-x="${its.findIndex(i => (i.n || x.rec.item) === x.r.item)}"` : ''}><span><b>${esc(x.r.item || catName(x.r))}</b><small>${[fmtD(x.r.date), many ? 'item in ' + esc(x.rec.item) : esc(x.rec.payee || '')].filter(Boolean).join(' · ')}</small><small>${esc(catName(x.r))}${s ? ' › ' + esc(s.name) : ''}</small></span><b>${fmt(x.a)}</b></button>`;
+    }).join('') + (l.length > max ? `<button type="button" class="btn full" style="margin-top:12px" id="bud-more">Show more (${l.length - max} left)</button>` : '') + `<div class="budtot"><span>Total spent</span><span>${fmt(u.spent)}</span></div>` : '<div class="empty">No expenses counted in this period.</div>');
+    const m = $('#bud-more', d); if (m) m.onclick = () => { max += 100; d.budDraw(true); };
+  };
+  d.budDraw();
+};
+function budForm(id) {
+  const b = id ? budgets().find(x => x.id === id) : null; if (id && !b) { render(); return toast('This budget is no longer available'); }
+  const has = new Set(b ? b.c : []), cats = userCats('expense'), n = cats.reduce((s, c) => s + 1 + subsOf(c.id).length, 0), long = n > MS_FIND;
+  const box = (v, l, q, cls = '') => `<label class="${cls}" data-q="${esc(q)}"><input type="checkbox" value="${esc(v)}" ${has.has(v) ? 'checked' : ''}><span>${esc(l)}</span></label>`;
+  const d = sheet(b ? 'Edit budget' : 'New budget', fld('Budget name', `<input type="text" id="bu-n" maxlength="60" value="${esc(b ? b.n : '')}" placeholder="e.g. Groceries" autocomplete="off">`, 1)
+    + `<div class="two">${fld('Timeline', `<select id="bu-f">${Object.entries(BUD_EVERY).map(([k, l]) => `<option value="${k}" ${(b ? b.f : 'm') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}${fld('Budget amount', `<input type="number" id="bu-a" inputmode="decimal" step="any" min="0" value="${b ? b.a.toFixed(2) : ''}" placeholder="0.00">`, 1)}</div><p class="mut" id="bu-w" style="margin:-4px 0 14px;font-size:calc(14px*var(--fz,1))"></p>
+    <div class="fld"><span id="bu-l">What to track <i>*</i></span>${long ? msFind('id="bu-q"', '', 'Type to filter') : ''}<div class="budtree${long ? ' long' : ''}" role="group" aria-labelledby="bu-l">${box('*', 'All spending', 'All spending')}${cats.map(c => { const s = subsOf(c.id); return box('c:' + c.id, c.name, [c.name, ...s.map(x => x.name)].join(' '), 'cat') + s.map(x => box('s:' + x.id, x.name, c.name + ' ' + x.name, 'sub')).join(''); }).join('')}<div class="msnone" role="status" hidden>No matching categories</div></div></div><div class="rulebox" id="bu-x" role="status"></div>`,
+    `<button class="btn" data-act="lclose">Cancel</button><button class="btn pri" id="bu-ok">Save budget</button>`);
+  const tree = $('.budtree', d), labels = [...tree.querySelectorAll('label')], input = l => $('input', l), amt = $('#bu-a', d), who = devicePrefKey('planTab');
+  // A ticked category covers its sub categories, so those can't be ticked as well.
+  const draft = () => {
+    const all = input(labels[0]).checked; let on = false; const c = all ? ['*'] : [];
+    labels.slice(1).forEach(l => { const i = input(l), sub = l.classList.contains('sub'); i.disabled = all || (sub && on); if (!sub) on = i.checked; if (i.checked && !i.disabled) c.push(i.value); });
+    return { f: $('#bu-f', d).value, a: r2(num(amt.value)), c };
+  };
+  const show = () => {
+    const x = draft(), [from, to] = budSpan(x.f);
+    $('#bu-w', d).textContent = `Now: ${fmtD(from)} to ${fmtD(to)}`;
+    $('#bu-x', d).textContent = x.c.length ? `Already spent in this period: ${fmt(budUse({ ...x, a: 1 }).spent)}` : 'Choose what this budget should track.';
+  };
+  d.addEventListener('input', e => { if (e.target.id === 'bu-q') { msNarrow(tree, labels, e.target.value, l => l.dataset.q); $('.sclear', d).hidden = !e.target.value; tree.scrollTop = 0; } else show(); });
+  amt.addEventListener('change', () => { const a = r2(num(amt.value)); if (a > 0) amt.value = a.toFixed(2); });
+  $('#bu-ok', d).onclick = () => {
+    const x = draft(), name = $('#bu-n', d).value.trim();
+    if (!name) return toast('Enter a budget name'); if (!(x.a > 0)) return toast('Enter an amount above zero'); if (!x.c.length) return toast('Choose at least one category');
+    if (who !== devicePrefKey('planTab')) return closeLayer(d);
+    setSetting(BUD + (b ? b.id : uid()), JSON.stringify({ n: name, f: x.f, a: x.a, c: x.c, at: b ? b.at : new Date().toISOString() }));
+    d.saved = true; closeLayer(d); render(); toast('Budget saved');
+  };
+  show();
 }
 const instWhen = d => { const n = daysBetween(today(), d); return n < 0 ? `${-n} day${n === -1 ? '' : 's'} overdue` : !n ? 'today' : `in ${n} day${n === 1 ? '' : 's'}`; };
 const instLine = (p, l, pay) => `<div class="in-l"><div>${esc(l.x.n)}<small>${l.r.i + 1} of ${l.x.n_} · ${accTag(l.x.acc)}</small></div><div class="in-r">${fmt(l.r.a)}${pay && l.can ? `<button type="button" class="link" data-act="instpay" data-id="${esc(p.id)}" data-d="${l.r.due}" data-i="${esc(l.x.id)}" aria-label="Mark ${esc(l.x.n)} as paid">Mark as paid</button>` : ''}</div></div>`;
@@ -8433,9 +8572,9 @@ ACT.stshare = async t => {
 
 function vStats() {
   const tiles = STAT_TABS.map(([k, l, i]) => `<button class="stab ${UI.stat === k ? 'on' : ''}" data-act="statsel" data-s="${k}" aria-pressed="${UI.stat === k}">${ic(i, 20)}<span>${esc(l)}</span></button>`).join('');
-  const fn = { tips: sTips, balance: sBalance, outlook: sOutlook, cashflow: sCashflow, spending: sSpending, credit: sCredit, reports: sReports, assets: sAssets, breakdown: sBreakdown }[UI.stat], P = UI.periods.stats;
-  const wrong = P.mode === 'custom' && P.from && P.to && P.from > P.to && UI.stat !== 'outlook';
-  return `<div class="stabs" id="stabs" role="group" aria-label="Statistics">${tiles}</div>${periodUI('stats', UI.stat === 'outlook')}<div style="height:12px"></div>${wrong ? empty('The From date is after the To date.') : fn()}`;
+  const fn = { tips: sTips, balance: sBalance, outlook: sOutlook, cashflow: sCashflow, spending: sSpending, budget: sBudget, credit: sCredit, reports: sReports, assets: sAssets, breakdown: sBreakdown }[UI.stat], P = UI.periods.stats;
+  const bud = UI.stat === 'budget', wrong = P.mode === 'custom' && P.from && P.to && P.from > P.to && UI.stat !== 'outlook' && !bud;
+  return `<div class="stabs" id="stabs" role="group" aria-label="Statistics">${tiles}</div>${bud ? '' : periodUI('stats', UI.stat === 'outlook')}<div style="height:12px"></div>${wrong ? empty('The From date is after the To date.') : fn()}`;
 }
 ACT.statsel = t => go('stats', { stat: t.dataset.s });
 // The row of Stats tabs is drawn again with the screen, so it goes back to where it was, then shows the open tab in full.
@@ -8864,6 +9003,7 @@ accountSheet = gate(accountSheet, id => id);
 planSheet = gate(planSheet, id => id);
 planConfirm = gate(planConfirm);
 instForm = gate(instForm, id => id);
+budForm = gate(budForm, id => id);
 instPay = gate(instPay);
 instOff = gate(instOff);
 debtSheet = gate(debtSheet, id => id);
