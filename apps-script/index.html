@@ -922,10 +922,10 @@ html.scroll-lock body{position:fixed;left:0;right:0;width:100%;overflow:hidden}
 .in-ck{padding:4px 0 12px;margin-bottom:8px;border-bottom:1px solid var(--line)}.in-ck .chk{padding-bottom:8px}.in-ck .chk>div{flex:1;min-width:0;overflow-wrap:anywhere}.in-ck .rulebox{margin:10px 0 0}.in-sum{padding:4px 0 14px;font-size:calc(18px*var(--fz,1))}.in-p{margin:0 0 12px;line-height:1.45}
 .pl-top{display:flex;align-items:center;gap:12px;margin:-4px 0 12px;font-size:calc(14px*var(--fz,1))}.pl-top>span{flex:1;min-width:0}.pl-top .link{flex:none;min-height:44px;padding:0 4px;font-size:calc(15px*var(--fz,1));font-weight:600;text-decoration:none}
 /* Home cards that move by the dots */
-#hcards{position:relative}.hcard-h{display:flex;align-items:center;margin:0 0 6px -12px}.hcard-h h3{flex:1;min-width:0;margin:0}.hcard-h .hbtn{flex:none}
+#hcards,#rulelist{position:relative}.hcard-h{display:flex;align-items:center;margin:0 0 6px -12px}.hcard-h h3{flex:1;min-width:0;margin:0}.hcard-h .hbtn{flex:none}
 .grip{flex:none;display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mut);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.hcard.lift{position:relative;z-index:5;border-color:var(--blue2);box-shadow:0 0 0 1px var(--blue2),0 16px 36px -6px rgba(15,23,42,.45)}.hcard.lift .grip{color:var(--blue);cursor:grabbing}
-#hcards.dragging,#hcards.dragging *{user-select:none;-webkit-user-select:none}
+:is(.hcard,.rule-card).lift{position:relative;z-index:5;border-color:var(--blue2);box-shadow:0 0 0 1px var(--blue2),0 16px 36px -6px rgba(15,23,42,.45)}:is(.hcard,.rule-card).lift .grip{color:var(--blue);cursor:grabbing}
+.dragging,.dragging *{user-select:none;-webkit-user-select:none}
 @media(prefers-reduced-motion:reduce){.plan-card .fold-bd,.pl-w{transition:none}}
 .set-list{padding-top:2px}.set-top{display:flex;justify-content:flex-end;padding:0 16px}.set-top .link{background:none;border:0;min-height:44px;padding:0 4px;font-size:calc(15px*var(--fz,1));font-weight:600;text-decoration:none;cursor:pointer}
 .sv-opt{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}.sv-opt input{width:22px;height:22px;margin:1px 0 0;flex:none;accent-color:var(--blue2)}.sv-opt b{display:block;font-weight:500}.sv-opt small{display:block;margin-top:2px}.sv-opt.off{opacity:.6;cursor:default}
@@ -1023,6 +1023,9 @@ html[data-theme="dark"] .chipbox{border-color:#64748B}
 .keychips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.fld small.keyhint{display:block;margin-top:5px;color:var(--mut)}
 .rule-find{margin:12px 0 6px;padding:1px 6px 1px 14px;box-shadow:none}#view #ru-q{border:0;background:none;box-shadow:none;min-height:44px;padding:8px 0;font-size:calc(16px*var(--fz,1))}.rule-find:focus-within{border-color:var(--blue2)}
 #view .rule-card{margin:8px 0 0;padding:0;border:1px solid var(--line);border-radius:16px}.rule-card .fold-hd{min-height:52px}.rule-card .fold-hd .mid b,.rule-card .fold-hd .mid small{white-space:normal;overflow-wrap:anywhere}.rule-card .mid small:empty,.rule-card .tag[hidden]{display:none}.rule-card.off .mid b{color:var(--mut)}#view .rule-card .tag{flex:none;margin:0;background:var(--card2);color:var(--mut);border:1px solid var(--line)}
+.rule-top{display:flex;align-items:center}.rule-top .grip{width:38px;height:48px}.rule-top .grip:disabled{opacity:.3;cursor:default;touch-action:auto}.rule-top .fold-hd{flex:1;min-width:0;padding:10px 2px 10px 0;gap:8px}.rule-no{display:inline-block;min-width:1.5em;color:var(--mut);font-variant-numeric:tabular-nums}
+.rule-pin{flex:none;display:grid;place-items:center;width:44px;height:48px;padding:0;border:0;border-radius:14px;background:none;color:var(--mut);cursor:pointer}.rule-pin svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}.rule-pin[aria-pressed="true"]{color:var(--blue)}.rule-pin[aria-pressed="true"] svg{fill:currentColor}#view .rule-card.locked{border-color:var(--blue2)}#view .rule-card.lift{border-color:var(--blue2);background:var(--card);box-shadow:0 0 0 1px var(--blue2),0 16px 36px -6px rgba(15,23,42,.45)}
+.rule-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}.rule-tools .btn{flex:none}
 .rule-card .fold-bd>small{display:block;line-height:1.5;overflow-wrap:anywhere}.rule-card .chk{padding:10px 0}.rule-card .row{flex-wrap:wrap}.rule-card .row .btn{flex:none}
 .runrow{align-items:flex-start;border-bottom:1px solid var(--line);padding:10px 0}.runrow>div{min-width:0;overflow-wrap:anywhere}.rlrow{display:flex;gap:12px;align-items:center}.rlrow>div{flex:1}.rlrow small{display:block;margin-top:2px}.rlrow .btn{flex:none}#rr-more[hidden],#rl-all[hidden]{display:none}
 #toast.act{pointer-events:auto;width:max-content;display:flex;align-items:center;gap:14px;text-align:left}#toast button{color:#93C5FD;font-weight:700;min-height:32px;padding:0 4px;flex:none}
@@ -2068,7 +2071,7 @@ function renderAfterSync() {
 
 function newPeriod(mode = 'month') { const n = new Date(); return { mode, r: '1Y', year: n.getFullYear(), month: n.getMonth(), from: '', to: '' }; }
 const ACT = {}, CHG = {};
-let HDRAG = null; // the Home card being moved, see homeOrder()
+let HDRAG = null; // the Home card or automatic rule being moved, see homeOrder() and orderRules()
 const newUI = () => ({
   view: 'home', stat: 'balance', selAcc: null, statsOpen: false,
   periods: { stats: newPeriod('r'), rec: newPeriod('all'), rcp: newPeriod('all') }, rcp: { q: '', limit: 60 },
@@ -2851,16 +2854,19 @@ const homeGrip = k => `<button type="button" class="grip" aria-label="Move ${HOM
 const homeShown = () => [...document.querySelectorAll('#hcards>.hcard')].map(c => c.dataset.card);
 const homeSave = () => { const o = homeShown(); if (o.length && o.join() !== homeOrder().join()) LS.set(devicePrefKey('homeCards'), o); };
 const homeSlide = (el, from) => { if (from && !matchMedia('(prefers-reduced-motion:reduce)').matches) el.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' }); };
+// The next card in that direction that may move: locked rules keep their place, so the others go around them.
+const dragNext = (card, dir) => { let n = card; do n = dir < 0 ? n.previousElementSibling : n.nextElementSibling; while (n?.classList.contains('locked')); return n; };
 function homeHop(card, dir) {
-  const n = dir < 0 ? card.previousElementSibling : card.nextElementSibling; if (!n) return false;
-  const y = n.offsetTop; if (dir < 0) card.after(n); else card.before(n);
-  homeSlide(n, y - n.offsetTop); return true;
+  const n = dragNext(card, dir); if (!n) return false;
+  const mid = []; for (let e = dir < 0 ? n.nextElementSibling : card.nextElementSibling; e !== (dir < 0 ? card : n); e = e.nextElementSibling) mid.push(e);
+  const all = [n, ...mid], y = all.map(e => e.offsetTop); if (dir < 0) card.after(...mid, n); else card.before(n, ...mid);
+  all.forEach((e, i) => homeSlide(e, y[i] - e.offsetTop)); ruleNumbers(card.parentNode); return true;
 }
 // Puts the held card under the finger, and swaps it with a neighbour once it covers half of it.
 function homeDragMove() {
   const { card: c, box } = HDRAG, want = HDRAG.y - box.getBoundingClientRect().top - HDRAG.grab;
-  for (let i = 0; i < Object.keys(HOME_CARDS).length; i++) {
-    const p = c.previousElementSibling, n = c.nextElementSibling;
+  for (let i = 0; i < box.children.length; i++) {
+    const p = dragNext(c, -1), n = dragNext(c, 1);
     if (n && want + c.offsetHeight > n.offsetTop + n.offsetHeight / 2) homeHop(c, 1);
     else if (p && want < p.offsetTop + p.offsetHeight / 2) homeHop(c, -1);
     else break;
@@ -2880,17 +2886,17 @@ function homeDragEnd(keep, redraw = true) {
   if (!HDRAG) return;
   const d = HDRAG; HDRAG = null; cancelAnimationFrame(d.raf); document.documentElement.style.overflowAnchor = '';
   if (d.card.isConnected) {
-    if (!keep) d.was.forEach(k => d.box.append($(`[data-card="${k}"]`, d.box)));
+    if (!keep) { const at = new Map([...d.box.children].map(e => [e.dataset.card, e])); d.was.forEach(k => d.box.append(at.get(k))); ruleNumbers(d.box); }
     d.card.classList.remove('lift'); d.box.classList.remove('dragging'); d.card.style.transform = '';
-    if (keep) { homeSave(); homeSlide(d.card, d.dy); if (!d.moved) toast('Drag the dots to move this card'); }
+    if (keep) { if (d.rule) ruleDrop(d.card, d.was); else homeSave(); homeSlide(d.card, d.dy); if (!d.moved) toast(`Drag the dots to move this ${d.rule ? 'rule' : 'card'}`); }
   }
   if (d.redraw && redraw) setTimeout(render, 200);
 }
 document.addEventListener('pointerdown', e => {
-  const g = e.target.closest?.('.grip'); if (!g || HDRAG || e.button || !e.isPrimary) return;
-  const card = g.closest('.hcard');
+  const g = e.target.closest?.('.grip'); if (!g || g.disabled || HDRAG || e.button || !e.isPrimary) return;
+  const card = g.closest('.hcard,.rule-card'), box = card.parentNode;
   document.documentElement.style.overflowAnchor = 'none';
-  HDRAG = { id: e.pointerId, card, box: $('#hcards'), y: e.clientY, y0: e.clientY, grab: e.clientY - card.getBoundingClientRect().top, dy: 0, was: homeShown(), moved: false, redraw: false, raf: 0 };
+  HDRAG = { id: e.pointerId, card, box, rule: box.id === 'rulelist', y: e.clientY, y0: e.clientY, grab: e.clientY - card.getBoundingClientRect().top, dy: 0, was: [...box.children].map(c => c.dataset.card), moved: false, redraw: false, raf: 0 };
   card.classList.add('lift'); HDRAG.box.classList.add('dragging'); homeDragScroll();
 });
 document.addEventListener('pointermove', e => {
@@ -2906,7 +2912,8 @@ document.addEventListener('contextmenu', e => { if (e.target.closest?.('.grip'))
 document.addEventListener('keydown', e => {
   if (HDRAG) { if (e.key === 'Escape') { e.preventDefault(); homeDragEnd(false); } return; }
   const g = e.target.closest?.('.grip'), d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0; if (!g || !d) return;
-  e.preventDefault(); if (homeHop(g.closest('.hcard'), d)) { homeSave(); g.scrollIntoView({ block: 'center' }); toast('Card moved ' + (d < 0 ? 'up' : 'down')); }
+  e.preventDefault(); const card = g.closest('.hcard,.rule-card'), was = [...card.parentNode.children].map(c => c.dataset.card);
+  if (homeHop(card, d)) { if (card.matches('.rule-card')) { ruleDrop(card, was); g.scrollIntoView({ block: 'nearest' }); return; } homeSave(); g.scrollIntoView({ block: 'center' }); toast('Card moved ' + (d < 0 ? 'up' : 'down')); }
 });
 function plannedMini(p) {
   const d = daysBetween(today(), p.nextDue), over = d < 0, now = d === 0;
@@ -3972,7 +3979,8 @@ ACT.recmore = () => { UI.rec.limit += 100; $('#rlist').innerHTML = recBody(); };
  * Each rule is a Settings row "rule:<id>" whose value is JSON, so it syncs through every connection:
  *   { k: keyword, or ks: [keywords] with m: 'all' (a keyword is the whole item name) | 'part' (it is in the name as a word of its own: "tea" is not in "Steakhouse"),
  *     ruleName: the name typed for the rule, left out when blank (ruleTitle), ren: new name or '', mode: 'word' (only the keyword) | 'all' (the whole name),
- *     c: category id or '', s: sub category id or '', p: payee or '', t: note or '', on, o: place in the list, createdAt }
+ *     c: category id or '', s: sub category id or '', p: payee or '', t: note or '', on, o and priorityOrder: place in the list (version 114
+ *     and older know only o, and drop the other when they save a rule), isLocked: it keeps its place, createdAt }
  * A rule matches when one of its keywords does, in any letter case. One keyword with 'part' is saved as k, as it always was.
  * Anything else has ks and no k, because version 112 and older skip a rule without k; they would read "coffee" as part of a name. The highest matching rule with a new name
  * renames the item, and the highest one with a category of the record's type sets it. Payee and note belong to the whole
@@ -4006,12 +4014,12 @@ function rulesList() {
     if (!key.startsWith(RULE_PREFIX) || !v) continue;
     try {
       const x = JSON.parse(v), ks = ruleKeys(Array.isArray(x.ks) ? x.ks : [x.k]), m = x.m === 'all' ? 'all' : 'part'; if (!ks.length) continue;
-      out.push({ id: key.slice(RULE_PREFIX.length), ks, m, k: ruleLabel(ks), ruleName: String(x.ruleName || '').replace(/\s+/g, ' ').trim(), ren: String(x.ren || '').trim(), mode: m === 'all' || x.mode === 'all' ? 'all' : 'word', c: String(x.c || ''), s: String(x.s || ''), p: String(x.p || '').trim(), t: String(x.t || '').trim(), on: x.on !== false, o: num(x.o), createdAt: x.createdAt || '', rx: ruleRx(ks, m) });
+      out.push({ id: key.slice(RULE_PREFIX.length), ks, m, k: ruleLabel(ks), ruleName: String(x.ruleName || '').replace(/\s+/g, ' ').trim(), ren: String(x.ren || '').trim(), mode: m === 'all' || x.mode === 'all' ? 'all' : 'word', c: String(x.c || ''), s: String(x.s || ''), p: String(x.p || '').trim(), t: String(x.t || '').trim(), on: x.on !== false, o: num(x.priorityOrder ?? x.o), lock: x.isLocked === true, createdAt: x.createdAt || '', rx: ruleRx(ks, m) });
     } catch (e) { }
   }
   _rules = out.sort((a, b) => a.o - b.o || String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id)); _rulesVer = ver; return _rules;
 }
-const saveRule = ({ id, rx, k, ks, m, ruleName, ...x }) => setSetting(RULE_PREFIX + id, JSON.stringify({ ...(m === 'all' || ks.length > 1 ? { ks, m } : { k: ks[0] }), ...(ruleName && { ruleName }), ...x }));
+const saveRule = ({ id, rx, k, ks, m, ruleName, lock, ...x }) => setSetting(RULE_PREFIX + id, JSON.stringify({ ...(m === 'all' || ks.length > 1 ? { ks, m } : { k: ks[0] }), ...(ruleName && { ruleName }), ...x, priorityOrder: x.o, isLocked: !!lock }));
 // The payee (p) and note (t) the rules set on a record with these item names: { p, t, by }. An undefined one stays as it is.
 function ruleExtra(names, rules, now) {
   const o = { by: [] }, same = (a, b) => String(a || '').trim() === b;
@@ -4085,22 +4093,53 @@ ACT.ruleskip = () => { if (!F || !g('f-rule')) return; F.noRules = !F.noRules; r
 const planRules = p => p.type === 'expense' ? ruleRecord('expense', { item: p.name, categoryId: p.categoryId, subCategoryId: p.subCategoryId, payee: p.payee, note: p.note }) : null;
 const chatRules = R => R.type === 'transfer' ? null : ruleRecord(R.type, { item: R.items || R.type === 'income' ? '' : chPriced(R).item, categoryId: R.categoryId, subCategoryId: R.subCategoryId, payee: R.payee, note: R.note }, R.items);
 // ----- Settings → Automatic Rules
-// Listed A to Z. Which rule wins is a separate order (o), shown as the priority, so a new name never changes what the rules do.
+// In the order they run: the highest one that matches an item wins.
 function rulesShown() {
   const q = msNorm(UI.ruleQ || ''), has = r => !q || [ruleTitle(r), ...r.ks, r.ren, r.c ? catPath(r.c, r.s) : '', r.p, r.t].some(x => msNorm(x).includes(q));
-  return rulesList().filter(has).sort((a, b) => ruleTitle(a).localeCompare(ruleTitle(b), undefined, { sensitivity: 'base', numeric: true }) || a.ks.join().localeCompare(b.ks.join()) || a.o - b.o);
+  return rulesList().filter(has);
 }
+// Saves this order, given as rule ids. A rule that isn't among them, such as one just added on another device, goes last.
+function orderRules(ids) {
+  const at = new Map(ids.map((id, i) => [id, i])), l = rulesList().slice().sort((a, b) => (at.get(a.id) ?? 1e9) - (at.get(b.id) ?? 1e9));
+  batchOps(() => l.forEach((r, o) => { if (r.o !== o) saveRule({ ...r, o }); }));
+}
+const ruleNumbers = box => { if (box.id === 'rulelist') [...box.children].forEach((e, i) => { $('.rule-no', e).textContent = i + 1; }); };
+// Saves a new order, redraws the list unless it shows that order already, and offers Undo.
+function reorderRules(ids, text, drawn) {
+  const was = rulesList().map(r => r.id), who = devicePrefKey('rules'); if (ids.join() === was.join()) return false;
+  orderRules(ids); if (!drawn) drawRules();
+  toast(text, () => { if (who !== devicePrefKey('rules')) return; orderRules(was); drawRules(); }); return true;
+}
+function ruleDrop(card, was) {
+  const ids = [...card.parentNode.children].map(e => e.dataset.card), r = rulesList().find(x => x.id === card.dataset.card);
+  if (r && ids.join() !== was.join()) reorderRules(ids, `${chCut(ruleTitle(r))} is now number ${ids.indexOf(r.id) + 1}`, true);
+}
+// A to Z: locked rules keep their number, and the others fill the free places.
+ACT.rulesort = () => {
+  const l = rulesList(), free = l.filter(r => !r.lock).sort((a, b) => ruleTitle(a).localeCompare(ruleTitle(b), undefined, { sensitivity: 'base', numeric: true }) || a.ks.join().localeCompare(b.ks.join()));
+  if (!reorderRules(l.map(r => r.lock ? r.id : free.shift().id), l.some(r => r.lock) ? 'Sorted A–Z around the locked rules' : 'Sorted A–Z')) toast('Already in A–Z order');
+};
+ACT.rulelock = t => {
+  const r = rulesList().find(x => x.id === t.dataset.id); if (!r) return; const lock = !r.lock, el = t.closest('.rule-card'); saveRule({ ...r, lock });
+  t.setAttribute('aria-pressed', String(lock)); el.classList.toggle('locked', lock); $('.grip', el).disabled = lock || !!(UI.ruleQ || '').trim();
+  toast(`${chCut(ruleTitle(r))} is ${lock ? 'locked at number ' + (rulesList().findIndex(x => x.id === r.id) + 1) : 'unlocked'}`);
+};
 function ruleCard(r) {
   const c = catById(r.c), all = rulesList(), n = all.findIndex(x => x.id === r.id) + 1, id = `data-id="${esc(r.id)}"`, name = esc(ruleTitle(r));
-  const does = [`Matches ${r.m === 'all' ? 'the whole item name' : 'a separate word in the item name'}`, r.ren && `${r.mode === 'all' ? 'Rename the whole item to' : 'Replace it with'} “${esc(r.ren)}”`, r.c && (c ? 'Category: ' + esc(catPath(r.c, r.s)) : '<span class="neg">Its category was deleted</span>'), r.p && 'Payee: ' + esc(r.p), r.t && 'Note: ' + esc(chCut(r.t)), all.length > 1 && `Priority ${n} of ${all.length}`].filter(Boolean).join('<br>');
+  const does = [`Matches ${r.m === 'all' ? 'the whole item name' : 'a separate word in the item name'}`, r.ren && `${r.mode === 'all' ? 'Rename the whole item to' : 'Replace it with'} “${esc(r.ren)}”`, r.c && (c ? 'Category: ' + esc(catPath(r.c, r.s)) : '<span class="neg">Its category was deleted</span>'), r.p && 'Payee: ' + esc(r.p), r.t && 'Note: ' + esc(chCut(r.t))].filter(Boolean).join('<br>');
   const body = `<div class="keychips">${r.ks.map(k => `<span class="keychip">${esc(k)}</span>`).join('')}</div><small>${does}</small>
     <label class="chk"><input type="checkbox" role="switch" data-chg="ruletog" ${id} ${r.on ? 'checked' : ''} aria-label="Rule ${name} is on"><div><b>Rule is on</b></div></label>
-    <div class="row"><button class="btn sm" data-act="ruleedit" ${id}>Edit</button>${n > 1 ? `<button class="btn sm" data-act="ruleup" ${id}>Raise priority</button>` : ''}<button class="btn sm danger" data-act="ruledel" ${id}>Delete</button></div>`;
-  return foldCard(RULE_CARD + r.id, '', name, r.ruleName || r.ren ? '' : esc(chCut(r.ks.join(', '))), body, 'rule-card' + (r.on ? '' : ' off'), [], '', '', `<span class="tag" ${r.on ? 'hidden' : ''}>Off</span>`);
+    <div class="row"><button class="btn sm" data-act="ruleedit" ${id}>Edit</button><button class="btn sm danger" data-act="ruledel" ${id}>Delete</button></div>`;
+  const open = openCards().has(RULE_CARD + r.id), still = r.lock || !!(UI.ruleQ || '').trim();
+  return `<div class="card fold-card rule-card${r.on ? '' : ' off'}${r.lock ? ' locked' : ''}${open ? ' open' : ''}" data-card="${esc(r.id)}"><div class="rule-top">
+   <button type="button" class="grip" aria-label="Move ${name}. Drag, or press the up or down arrow." ${still ? 'disabled' : ''}>${ic('grip', 24)}</button>
+   <button type="button" class="fold-hd" data-act="cardfold" data-k="${esc(RULE_CARD + r.id)}" aria-expanded="${open}"><span class="mid"><b><span class="rule-no">${n}</span>${name}</b><small>${r.ruleName || r.ren ? '' : esc(chCut(r.ks.join(', ')))}</small></span><span class="tag" ${r.on ? 'hidden' : ''}>Off</span><span class="fold-arr">${ic('down', 24)}</span></button>
+   <button type="button" class="rule-pin" data-act="rulelock" ${id} aria-pressed="${r.lock}" aria-label="Lock ${name} in its place" title="Lock in place">${ic('pin', 22)}</button></div>
+   <div class="fold-bd">${body}</div></div>`;
 }
 function rulesBody() {
   const l = rulesShown(), n = rulesList().length;
-  return `<small role="status">${(UI.ruleQ || '').trim() ? `${l.length} of ${plural(n, 'rule', 'rules')}` : plural(n, 'rule', 'rules')}</small>${l.map(ruleCard).join('') || '<div class="empty" style="padding:18px">No rule matches your search.</div>'}`;
+  return `<div class="rule-tools"><small role="status">${(UI.ruleQ || '').trim() ? `${l.length} of ${plural(n, 'rule', 'rules')}. Clear the search to move them.` : plural(n, 'rule', 'rules')}</small>${n > 1 ? '<button type="button" class="btn sm" data-act="rulesort">Auto-Sort A–Z</button>' : ''}</div><div id="rulelist">${l.map(ruleCard).join('')}</div>${l.length ? '' : '<div class="empty" style="padding:18px">No rule matches your search.</div>'}`;
 }
 const drawRules = () => { const el = $('#rulebody'); if (el) el.innerHTML = rulesBody(); };
 document.addEventListener('input', e => { if (e.target.id === 'ru-q') { UI.ruleQ = e.target.value; drawRules(); } });
@@ -4112,20 +4151,15 @@ document.addEventListener('keydown', e => {
 function rulesSection() {
   const n = rulesList().length, q = UI.ruleQ || '';
   return `<div class="row set-act"><button class="btn sm pri" data-act="rulenew">${ic('plus', 18)}Rule</button></div>
-  <div class="card" style="margin-top:0"><small>When an item name matches one of a rule’s keywords, the app renames it or sets its category, payee or note. Capital letters don’t matter. If two rules match the same item, the one with the higher priority wins. 1 is the highest.</small>${hasConnection() ? `<label class="chk" style="padding:12px 0 4px"><input type="checkbox" role="switch" data-chg="rulesync" ${ruleSyncOn() ? 'checked' : ''}><div><b>Run rules at every sync</b><small>Also updates older records that match. When off, rules run only as you save a record.</small></div></label>` : ''}${n ? `<div class="searchbar rule-find">${ic('search', 22, 'mut')}<input id="ru-q" type="text" enterkeyhint="search" placeholder="Search rules…" aria-label="Search by rule name, keyword, new name, category, payee or note" value="${esc(q)}" autocomplete="off">${sclearBtn(q)}</div><div id="rulebody">${rulesBody()}</div>` : '<div class="empty" style="padding:18px">No rules yet.</div>'}${n ? '<button class="btn full" style="margin-top:12px" data-act="rulerun">Run on existing records</button>' : ''}${n || LS.get(devicePrefKey('rulelog'), []).length ? '<button class="btn full" style="margin-top:10px" data-act="rulelast">Last automatic changes</button>' : ''}</div>`;
+  <div class="card" style="margin-top:0"><small>When an item name matches one of a rule’s keywords, the app renames it or sets its category, payee or note. Capital letters don’t matter. Rules run from top to bottom, so if two match the same item, the higher one wins. Drag the dots to move a rule, or tap its pin to lock it in place.</small>${hasConnection() ? `<label class="chk" style="padding:12px 0 4px"><input type="checkbox" role="switch" data-chg="rulesync" ${ruleSyncOn() ? 'checked' : ''}><div><b>Run rules at every sync</b><small>Also updates older records that match. When off, rules run only as you save a record.</small></div></label>` : ''}${n ? `<div class="searchbar rule-find">${ic('search', 22, 'mut')}<input id="ru-q" type="text" enterkeyhint="search" placeholder="Search rules…" aria-label="Search by rule name, keyword, new name, category, payee or note" value="${esc(q)}" autocomplete="off">${sclearBtn(q)}</div><div id="rulebody">${rulesBody()}</div>` : '<div class="empty" style="padding:18px">No rules yet.</div>'}${n ? '<button class="btn full" style="margin-top:12px" data-act="rulerun">Run on existing records</button>' : ''}${n || LS.get(devicePrefKey('rulelog'), []).length ? '<button class="btn full" style="margin-top:10px" data-act="rulelast">Last automatic changes</button>' : ''}</div>`;
 }
 ACT.rulenew = () => ruleSheet();
 ACT.ruleedit = t => ruleSheet(t.dataset.id);
 CHG.ruletog = t => { const r = rulesList().find(x => x.id === t.dataset.id); if (!r) return; saveRule({ ...r, on: t.checked }); const el = t.closest('.rule-card'); if (el) { el.classList.toggle('off', !t.checked); $('.fold-hd .tag', el).hidden = t.checked; } };
-ACT.ruleup = t => {
-  const l = rulesList().slice(), i = l.findIndex(x => x.id === t.dataset.id); if (i < 1) return;
-  [l[i - 1], l[i]] = [l[i], l[i - 1]]; batchOps(() => l.forEach((r, o) => { if (r.o !== o) saveRule({ ...r, o }); })); drawRules();
-  const el = [...document.querySelectorAll('#rulebody [data-act="ruleup"], #rulebody [data-act="ruleedit"]')].filter(x => x.dataset.id === t.dataset.id).pop(); if (el) el.focus();
-};
 ACT.ruledel = t => {
   const r = rulesList().find(x => x.id === t.dataset.id), who = devicePrefKey('rules'); if (!r) return;
-  del('Settings', RULE_PREFIX + r.id); render();
-  toast('Rule deleted. Records keep their changes.', () => { if (who !== devicePrefKey('rules')) return; saveRule(r); render(); });
+  const was = rulesList().map(x => x.id); del('Settings', RULE_PREFIX + r.id); render();
+  toast('Rule deleted. Records keep their changes.', () => { if (who !== devicePrefKey('rules')) return; saveRule(r); orderRules(was); render(); });
 };
 function ruleSheet(id) {
   const r = id ? rulesList().find(x => x.id === id) : null; if (id && !r) return toast('This rule is no longer available');
@@ -4184,7 +4218,7 @@ function ruleSheet(id) {
     if (ren && mode === 'word' && ruleFits(rx, ren)) return toast('The new name can’t contain a keyword, or it would be added again at every save');
     const now = r && rulesList().find(x => x.id === r.id);
     const id = r ? r.id : uid(), ruleName = v('name').replace(/\s+/g, ' ');
-    saveRule({ id, ks, m, ruleName, ren, mode, c, s: c ? v('s') : '', p, t, on: now ? now.on : true, o: now ? now.o : Math.max(-1, ...rulesList().map(x => x.o)) + 1, createdAt: r ? r.createdAt : new Date().toISOString() });
+    saveRule({ id, ks, m, ruleName, ren, mode, c, s: c ? v('s') : '', p, t, on: now ? now.on : true, lock: !!now?.lock, o: now ? now.o : Math.max(-1, ...rulesList().map(x => x.o)) + 1, createdAt: r ? r.createdAt : new Date().toISOString() });
     // A new rule opens, and a search that would hide the saved one ends.
     if (!r) LS.set(openCardsKey(), [...openCards(), RULE_CARD + id]); if (!rulesShown().some(x => x.id === id)) UI.ruleQ = '';
     closeLayer(d); render(); toast(now && !now.on ? 'Rule saved. It is turned off.' : hasConnection() && ruleSyncOn() ? 'Rule saved. It also runs at every sync.' : 'Rule saved. It runs on records you save from now on.');
