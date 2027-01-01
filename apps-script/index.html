@@ -5251,7 +5251,7 @@ ACT.pldel = t => { const p = DB.planned.find(x => x.id === t.dataset.id); confir
  * makes it unpaid again, also from an older app version. Payments have rows of their own, so paying on one device and editing
  * the plan on another never undo each other, and record ids are fixed, so two offline devices can't add the same one twice. */
 const INST_PLAN = 'ipl:', INST_ITEM = 'ipi:', INST_PAID = 'ipp:', INST_REF = 'ins:';
-const INST_EVERY = { m: 'Every month', q: 'Every 3 months', w: 'Every week', b: 'Every 2 weeks' }, INST_MAX = 120;
+const INST_EVERY = { m: 'Every month', q: 'Every 3 months', w: 'Every week', b: 'Every 2 weeks' }, INST_RATE = { m: 'a month', q: 'every 3 months', w: 'a week', b: 'every 2 weeks' }, INST_MAX = 120;
 const instStep = (st, n, ev) => ev === 'w' || ev === 'b' ? addDays(st, n * (ev === 'w' ? 7 : 14)) : addMonths(st, n * (ev === 'q' ? 3 : 1), parseD(st).getDate());
 const instMoney = x => ({ u: num(x.u), disc: num(x.d) > 0 ? { v: num(x.d), t: x.dt } : null, tax: num(x.x) > 0 ? { v: num(x.x), t: x.xt } : null });
 const isoDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
@@ -5427,7 +5427,7 @@ function instForm(id) {
     if (!ready(x)) return 'Enter the price, number of installments and due date.';
     const w = instWork(shape(x, liveOf(x))), s = w.rows.filter(r => !r.done); if (!s.length || s[s.length - 1].a < .01) return 'Nothing is left to pay with these numbers.';
     const a = s[0].a, b = s[s.length - 1].a, c = s.filter(r => r.a === a).length;
-    return `<b>${fmtRaw(a)}</b> ${{ m: 'a month', q: 'every 3 months', w: 'a week', b: 'every 2 weeks' }[x.ev]}<br>${a === b ? `${s.length} payment${s.length > 1 ? 's' : ''}` : `${c} of ${fmtRaw(a)}, then ${s.length - c} of ${fmtRaw(b)}`} · ${fmtRaw(w.left)} ${w.done ? 'left' : 'in all'}<br>Last payment ${fmtD(s[s.length - 1].due)}`;
+    return `<b>${fmtRaw(a)}</b> ${INST_RATE[x.ev]}<br>${a === b ? `${s.length} payment${s.length > 1 ? 's' : ''}` : `${c} of ${fmtRaw(a)}, then ${s.length - c} of ${fmtRaw(b)}`} · ${fmtRaw(w.left)} ${w.done ? 'left' : 'in all'}<br>Last payment ${fmtD(s[s.length - 1].due)}`;
   };
   const upd = () => {
     L.forEach(x => { const e = $(`[data-calc="${x.id}"]`, box); if (e) e.innerHTML = calc(x); });
