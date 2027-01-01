@@ -331,6 +331,8 @@ A change is released in two places:
 
 Then check that GitHub Pages and `/exec` both serve the new code.
 
+**Never write two opening braces in a row, or an opening brace followed by a percent sign, in index.html** (or any file GitHub Pages builds, this one included). The page builder (Jekyll) reads them as its own template code: the build fails and Pages keeps serving the old version. In a template string, put the object in a constant first, as `INST_RATE` does. Local tests don't show this, so search for both before committing; if Pages stays on the old code, look at the "pages build and deployment" run under Actions.
+
 ## Update with clasp
 
 This is the fallback route, used only when the owner agrees (see Release workflow).
