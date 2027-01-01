@@ -1027,7 +1027,9 @@ html[data-theme="dark"] .chipbox{border-color:#64748B}
 .rule-pin{flex:none;display:grid;place-items:center;width:44px;height:48px;padding:0;border:0;border-radius:14px;background:none;color:var(--mut);cursor:pointer}.rule-pin svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}.rule-pin[aria-pressed="true"]{color:var(--blue)}.rule-pin[aria-pressed="true"] svg{fill:currentColor}#view .rule-card.locked{border-color:var(--blue2)}#view .rule-card.lift{border-color:var(--blue2);background:var(--card);box-shadow:0 0 0 1px var(--blue2),0 16px 36px -6px rgba(15,23,42,.45)}
 .rule-tools{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px}.rule-tools .btn{flex:none}
 .rule-card .fold-bd>small{display:block;line-height:1.5;overflow-wrap:anywhere}.rule-card .chk{padding:10px 0}.rule-card .row{flex-wrap:wrap}.rule-card .row .btn{flex:none}
-.runrow{align-items:flex-start;border-bottom:1px solid var(--line);padding:10px 0}.runrow>div{min-width:0;overflow-wrap:anywhere}.rlrow{display:flex;gap:12px;align-items:center}.rlrow>div{flex:1}.rlrow small{display:block;margin-top:2px}.rlrow .btn{flex:none}#rr-more[hidden],#rl-all[hidden]{display:none}
+.runrow{align-items:flex-start;border-bottom:1px solid var(--line);padding:10px 0}.runrow>div{min-width:0;overflow-wrap:anywhere}.rlrow{display:flex;gap:12px;align-items:center}.rlrow>div{flex:1}.rlrow small{display:block;margin-top:2px}.rlrow .btn{flex:none}#rr-more[hidden],#rl-all[hidden],.sh-all[hidden],#rr-ok[hidden]{display:none}
+.runrow small{display:block;margin-top:2px}.sh-all{flex:none;margin:0 2px 0 8px;white-space:nowrap}.rl2{display:flex;gap:8px;margin-top:10px}.rl2 .btn{flex:1}.rl-pill{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:8px;border-radius:10px;background:#E11D48;color:#fff;font-size:calc(12px*var(--fz,1));font-weight:700}
+#view .rule-ex{margin:10px 0 0;padding:0;border:1px solid var(--line);border-radius:16px}.rule-ex .fold-hd .mid small{white-space:normal}.rule-ex .runrow:last-child{border-bottom:0}.nt-row{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:54px;margin:0 0 10px;text-align:left}
 #toast.act{pointer-events:auto;width:max-content;display:flex;align-items:center;gap:14px;text-align:left}#toast button{color:#93C5FD;font-weight:700;min-height:32px;padding:0 4px;flex:none}
 
 /* Stats tiles */
@@ -2306,11 +2308,11 @@ function renderSyncBtn() {
   if (pill) { pill.className = 'sync-pill ' + status.cls; pill.textContent = status.text; pill.title = b.title; }
 }
 function renderHeader() {
-  const n = dueCount();
+  const due = dueCount(), news = ruleLog().length, n = due + news;
   $('#hdr').innerHTML = `<span class="hlogo">${ic('coins', 24)}</span><div class="htitle"><h1>${TITLES[UI.view]}</h1><span id="syncpill" class="sync-pill" role="status" aria-live="polite"></span></div>
    <button class="hbtn" id="maskbtn" data-act="maskToggle" title="${MASK.on ? 'Amounts are hidden. Tap to show (PIN needed)' : 'Amounts are shown. Tap to hide'}" aria-label="${MASK.on ? 'Show amounts' : 'Hide amounts'}" style="${MASK.on ? '' : 'color:var(--blue)'}">${ic(MASK.on ? 'eyeoff' : 'eye', 26)}</button>
    <button class="hbtn" id="syncbtn" data-act="syncnow"></button>
-   <button class="hbtn" data-act="go" data-v="planned" aria-label="Planned payments">${ic('bell', 28)}${n ? `<span class="badge">${n}</span>` : ''}</button>${managedMode && managedSession ? `
+   <button class="hbtn" data-act="bell" aria-label="Notifications${due ? `, ${plural(due, 'payment')} due` : ''}${news ? `, ${plural(news, 'automatic change')} to confirm` : ''}">${ic('bell', 28)}${n ? `<span class="badge">${n}</span>` : ''}</button>${managedMode && managedSession ? `
    <button class="hbtn logout" data-act="logout" title="Log out to switch accounts" aria-label="Log out">${ic('logout', 24)}</button>` : ''}`;
   renderSyncBtn();
   // The floating + shows only on Home and Records. It asks whether to add Income, an Expense or a Transfer.
@@ -4151,7 +4153,7 @@ document.addEventListener('keydown', e => {
 function rulesSection() {
   const n = rulesList().length, q = UI.ruleQ || '';
   return `<div class="row set-act"><button class="btn sm pri" data-act="rulenew">${ic('plus', 18)}Rule</button></div>
-  <div class="card" style="margin-top:0"><small>When an item name matches one of a rule’s keywords, the app renames it or sets its category, payee or note. Capital letters don’t matter. Rules run from top to bottom, so if two match the same item, the higher one wins. Drag the dots to move a rule, or tap its pin to lock it in place.</small>${hasConnection() ? `<label class="chk" style="padding:12px 0 4px"><input type="checkbox" role="switch" data-chg="rulesync" ${ruleSyncOn() ? 'checked' : ''}><div><b>Run rules at every sync</b><small>Also updates older records that match. When off, rules run only as you save a record.</small></div></label>` : ''}${n ? `<div class="searchbar rule-find">${ic('search', 22, 'mut')}<input id="ru-q" type="text" enterkeyhint="search" placeholder="Search rules…" aria-label="Search by rule name, keyword, new name, category, payee or note" value="${esc(q)}" autocomplete="off">${sclearBtn(q)}</div><div id="rulebody">${rulesBody()}</div>` : '<div class="empty" style="padding:18px">No rules yet.</div>'}${n ? '<button class="btn full" style="margin-top:12px" data-act="rulerun">Run on existing records</button>' : ''}${n || LS.get(devicePrefKey('rulelog'), []).length ? '<button class="btn full" style="margin-top:10px" data-act="rulelast">Last automatic changes</button>' : ''}</div>`;
+  <div class="card" style="margin-top:0"><small>When an item name matches one of a rule’s keywords, the app renames it or sets its category, payee or note. Capital letters don’t matter. Rules run from top to bottom, so if two match the same item, the higher one wins. Drag the dots to move a rule, or tap its pin to lock it in place.</small>${hasConnection() ? `<label class="chk" style="padding:12px 0 4px"><input type="checkbox" role="switch" data-chg="rulesync" ${ruleSyncOn() ? 'checked' : ''}><div><b>Run rules at every sync</b><small>Also updates older records that match. When off, rules run only as you save a record.</small></div></label>` : ''}${n ? `<div class="searchbar rule-find">${ic('search', 22, 'mut')}<input id="ru-q" type="text" enterkeyhint="search" placeholder="Search rules…" aria-label="Search by rule name, keyword, new name, category, payee or note" value="${esc(q)}" autocomplete="off">${sclearBtn(q)}</div><div id="rulebody">${rulesBody()}</div>` : '<div class="empty" style="padding:18px">No rules yet.</div>'}${n ? '<button class="btn full" style="margin-top:12px" data-act="rulerun">Run on existing records</button>' : ''}${n || ruleLog().length ? `<button class="btn full" style="margin-top:10px" data-act="rulelast">Last automatic changes${ruleLog().length ? `<span class="rl-pill">${ruleLog().length}</span>` : ''}</button>` : ''}${n || exempts().length ? exemptCard() : ''}</div>`;
 }
 ACT.rulenew = () => ruleSheet();
 ACT.ruleedit = t => ruleSheet(t.dataset.id);
@@ -4240,13 +4242,6 @@ function setKept(key, names) {
 const keepOf = x => x.i === RULE_REC ? '*payee' : x.i < 0 ? '*' : keepName(x.from.n);
 const isKept = (names, x) => names.has('*') || names.has(keepOf(x));
 const markKept = (r, l) => { const s = keptNames(r); l.forEach(x => s.add(keepOf(x))); setKept(keepKey(r), s); };
-// A whole record that was kept keeps its other items when only some of them are chosen again.
-function clearKept(r, l) {
-  const s = keptNames(r); if (!s.size) return;
-  if (s.delete('*')) { itemsOf(r).forEach(x => s.add(keepName(x.n))); s.add('*payee'); }
-  l.forEach(x => s.delete(keepOf(x))); if (l.some(x => x.i === -1)) s.clear();
-  setKept(keepKey(r), s);
-}
 // After the form saves: remembers Skip for this record, and forgets it when the rules were used.
 function keepSaved(rec) {
   const old = F.edit ? keepKey({ id: F.id }) : '', names = F.noRules ? (F.edit ? keptNames({ id: F.id }) : new Set()) : new Set();
@@ -4277,6 +4272,92 @@ function ruleHitsOf(r, rules = rulesList()) {
   }
   return out;
 }
+// What the rules changed and nobody confirmed yet: a Settings row "rlog:<record id>:<item>:<hash of the change>" each, so every
+// device has the same list and the same count on the bell. Confirming or putting back a change deletes its row.
+const RULE_LOG = 'rlog:', RULE_LOG_MAX = 200;
+const logKey = x => { let h = 5381; for (const c of JSON.stringify([x.from, x.to])) h = (h * 33 ^ c.codePointAt(0)) >>> 0; return `${RULE_LOG}${x.id}:${x.i}:${h.toString(36)}`; };
+let _rlog = null, _rlogVer = -1;
+function ruleLog() {
+  if (_rlogVer === ver && _rlog) return _rlog;
+  const out = []; let ids = null;
+  for (const [key, v] of Object.entries(DB.settings || {})) {
+    if (!key.startsWith(RULE_LOG) || !v) continue;
+    try { const x = JSON.parse(v); ids = ids || new Set(DB.records.map(r => r.id)); if (x.from && x.to && ids.has(x.id)) out.push({ ...x, key }); } catch (e) { }
+  }
+  _rlog = out.sort((a, b) => String(b.at).localeCompare(String(a.at)) || num(a.n) - num(b.n)); _rlogVer = ver; return _rlog;
+}
+// Adds changes to the list, which keeps the newest, and drops the rows of records that are gone.
+function addRuleLog(list) {
+  batchOps(() => {
+    list.forEach((x, n) => setSetting(logKey(x), JSON.stringify({ ...x, n })));
+    const keep = new Set(ruleLog().slice(0, RULE_LOG_MAX).map(x => x.key));
+    Object.keys(DB.settings).forEach(k => { if (k.startsWith(RULE_LOG) && !keep.has(k)) del('Settings', k); });
+  });
+}
+// Version 115 and older kept this list on the device.
+function moveRuleLog() {
+  const k = devicePrefKey('rulelog'), l = LS.get(k, null); if (!l) return;
+  if (Array.isArray(l) && l.length) addRuleLog(l.filter(x => x && x.id && x.from && x.to));
+  LS.del(k);
+}
+// Runs fn, which changes only the rules' own fields of these records and their lists, and offers Undo. A record that changed
+// again in the meantime is left alone. after redraws the list that is open.
+function ruleStep(recs, fn, text, after) {
+  const who = devicePrefKey('rules'), F5 = ['item', 'categoryId', 'subCategoryId', 'payee', 'note'], set = () => DB.settings || {};
+  const look = () => {
+    const m = new Map(), byId = new Map(DB.records.map(r => [r.id, r]));
+    new Set(recs.map(r => r.id)).forEach(id => { const r = byId.get(id); if (!r) return; splitPartsOf(r).forEach(p => m.set('R' + p.id, [id, JSON.stringify(F5.map(f => p[f] || ''))])); [itemsKey(r), keepKey(r)].forEach(k => m.set('S' + k, [id, set()[k] || ''])); });
+    Object.keys(set()).forEach(k => { if (k.startsWith(RULE_LOG)) m.set('S' + k, [k.split(':')[1], set()[k]]); });
+    return m;
+  };
+  const was = look(); fn(); const then = look(), val = (m, k) => m.get(k)?.[1] || ''; render(); after();
+  toast(typeof text === 'function' ? text() : text, () => {
+    if (who !== devicePrefKey('rules')) return;
+    const now = look(), keys = [...new Set([...was.keys(), ...then.keys()])].filter(k => val(was, k) !== val(then, k)), group = k => (was.get(k) || then.get(k))[0];
+    const moved = new Set(keys.filter(k => val(now, k) !== val(then, k)).map(group));
+    batchOps(() => keys.filter(k => !moved.has(group(k))).forEach(k => {
+      const id = k.slice(1), v = val(was, k); if (k[0] === 'S') return v ? setSetting(id, v) : del('Settings', id);
+      const r = DB.records.find(x => x.id === id); if (r && v) { const a = JSON.parse(v); up('Records', { ...r, ...Object.fromEntries(F5.map((f, i) => [f, a[i]])) }); }
+    }));
+    render(); after(); toast(moved.size ? `Undone, except ${moved.size} changed since` : 'Undone');
+  });
+}
+// The items the rules leave alone, from the "norule:" rows: [{ key, name, label, r }], newest record first.
+let _ex = null, _exVer = -1;
+function exempts() {
+  if (_exVer === ver && _ex) return _ex;
+  const rows = Object.keys(DB.settings || {}).filter(k => k.startsWith(KEEP_PREFIX) && DB.settings[k]), out = [];
+  if (rows.length) {
+    const want = new Set(rows), recs = DB.records.filter(r => !isSplitTail(r) && want.has(keepKey(r)));
+    sortRecs(recs).forEach(r => {
+      const names = keptNames(r), its = itemsOf(r), many = its.length > 1, title = String(r.item || '').trim() || catPath(r.categoryId, r.subCategoryId);
+      (names.has('*') ? ['*'] : [...names]).forEach(name => out.push({ key: keepKey(r), name, r, label: name === '*' ? (many ? 'All items of ' + title : title) : name === '*payee' ? 'Payee and note of ' + title : its.find(x => keepName(x.n) === name)?.n || (keepName(title) === name ? title : name) }));
+    });
+  }
+  _ex = out; _exVer = ver; return out;
+}
+const EX_CARD = 'exempt';
+function exemptCard() {
+  const l = exempts(), max = UI.exMax || 100;
+  return foldCard(EX_CARD, '', 'Exemption list', l.length ? `${plural(l.length, 'item')} the rules leave alone` : 'No exempt items', l.length ? l.slice(0, max).map((x, i) => `<div class="runrow rlrow"><div>${esc(x.label)}<small>${[x.r.payee, fmtD(x.r.date)].filter(Boolean).map(esc).join(' · ')}</small></div><button type="button" class="btn sm" data-act="unexempt" data-key="${esc(x.key)}" data-name="${esc(x.name)}" aria-label="Remove ${esc(x.label)} from the exemption list">Remove</button></div>`).join('') + (l.length > max ? `<button type="button" class="btn full" style="margin-top:12px" data-act="exmore">Show more (${l.length - max} left)</button>` : '') : '<small>Items you exempt or put back are listed here. Each one counts for its own transaction only.</small>', 'rule-ex');
+}
+ACT.exmore = () => { UI.exMax = (UI.exMax || 100) + 100; render(); };
+ACT.unexempt = t => {
+  const x = exempts().find(e => e.key === t.dataset.key && e.name === t.dataset.name); if (!x) return render();
+  ruleStep([x.r], () => {
+    const s = keptNames(x.r); if (x.name === '*') s.clear(); else s.delete(x.name); setKept(x.key, s);
+    // So the next sync may change it again, also when it did before in this visit.
+    const mine = JSON.stringify([x.r.id]).slice(0, -1) + ','; [...RULE_RUN.done].forEach(k => { if (k.startsWith(mine)) RULE_RUN.done.delete(k); });
+  }, `Rules can change “${chCut(x.label)}” again`, () => { });
+};
+// The bell: payments that are due and changes to confirm.
+ACT.bell = () => {
+  const due = dueCount(), news = ruleLog().length; if (!news) return go('planned'); if (!due) return ACT.rulelast();
+  const d = sheet('Notifications', `<button type="button" class="btn nt-row" id="nt-due">Planned payments due<span class="rl-pill">${due}</span></button><button type="button" class="btn nt-row" id="nt-news">Automatic changes to confirm<span class="rl-pill">${news}</span></button>`);
+  $('#nt-due', d).onclick = () => { closeLayer(d); go('planned'); }; $('#nt-news', d).onclick = () => { closeLayer(d); ACT.rulelast(); };
+};
+// A button at the top right of a sheet, before its ×.
+function sheetAll(d, label) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm sh-all'; b.textContent = label; $('.sh-h h3', d).after(b); return b; }
 // Everything the rules would change now, newest first: one entry per item, with the record it is in.
 function ruleHits() {
   const rules = rulesList(); if (!rules.some(r => r.on)) return [];
@@ -4286,34 +4367,37 @@ const ruleHitKey = x => JSON.stringify([x.r.id, x.i, x.from, [x.to.n, x.to.c, x.
 const ruleLine = (x, r) => `<div>${esc(x.from.n)}${x.to.n !== x.from.n ? ` → <b>${esc(x.to.n)}</b>` : ''}${x.to.c !== x.from.c || x.to.s !== x.from.s ? `<small>${esc(catPath(x.from.c, x.from.s))} → ${esc(catPath(x.to.c, x.to.s))}</small>` : ''}${extraSaid(x.from, x.to).map(y => `<small>${y}</small>`).join('')}<small>${[r.payee, fmtD(r.date)].filter(Boolean).map(esc).join(' · ')}</small></div>`;
 ACT.rulerun = () => {
   if (!rulesList().some(r => r.on)) return toast('Turn on a rule first');
-  const hits = ruleHits();
-  if (!hits.length) { sheet('Run on existing records', '<p>Nothing to change. No existing record matches a rule that is on.</p>', '<button class="btn pri" data-act="lclose">OK</button>'); return; }
+  const hits = ruleHits().filter(x => !x.kept), ex = exempts().length;
+  if (!hits.length) { sheet('Run on existing records', `<p>Nothing to change. No ${ex ? 'other ' : 'existing '}record matches a rule that is on.${ex ? ' Exempt items are skipped.' : ''}</p>`, '<button class="btn pri" data-act="lclose">OK</button>'); return; }
   ruleRunSheet(hits);
 };
-// The list of matching records with a switch each. first is the one-time question before the rules run at every sync.
+// The list of matching records, each with Exempt, which is saved at once. first is the one-time question before the rules run at every sync.
 function ruleRunSheet(hits, first) {
-  const n = hits.length, no = new Set(hits.flatMap((x, i) => x.kept ? [i] : [])), were = no.size, who = devicePrefKey('rules'); let shown = 0;
-  const d = sheet(first ? 'Run your rules on older records?' : 'Run on existing records', `<p style="margin:0 0 6px">${n} item${n > 1 ? 's match' : ' matches'}. Turn off any you want to leave as is. Amounts and balances don’t change.${first ? ' After this, your rules run by themselves at every sync.' : were ? ' The ones that start turned off are the ones you kept before.' : ''}</p><button type="button" class="btn sm" id="rr-all">Turn all off</button><div id="rr-list"></div><button type="button" class="btn full" id="rr-more" style="margin-top:12px">Show more</button>`,
-    `<button class="btn" data-act="lclose">${first ? 'Not now' : 'Cancel'}</button><button class="btn pri" id="rr-ok"></button>`);
-  const count = () => { $('#rr-ok', d).textContent = no.size === n ? 'Keep all as is' : `Update ${n - no.size}`; $('#rr-all', d).textContent = no.size ? 'Turn all on' : 'Turn all off'; };
-  const more = () => {
-    $('#rr-list', d).insertAdjacentHTML('beforeend', hits.slice(shown, shown + 100).map((x, i) => `<label class="chk runrow"><input type="checkbox" data-n="${shown + i}" ${no.has(shown + i) ? '' : 'checked'}>${ruleLine(x, x.r)}</label>`).join(''));
-    shown = Math.min(n, shown + 100); $('#rr-more', d).hidden = shown >= n; $('#rr-more', d).textContent = `Show more (${n - shown} left)`;
+  const who = devicePrefKey('rules'); let max = 100;
+  const d = sheet(first ? 'Run your rules on older records?' : 'Run on existing records', '<p id="rr-say" style="margin:0 0 6px"></p><div id="rr-list"></div><button type="button" class="btn full" id="rr-more" style="margin-top:12px"></button>',
+    `<button class="btn" data-act="lclose" id="rr-no">${first ? 'Not now' : 'Cancel'}</button><button class="btn pri" id="rr-ok"></button>`), all = sheetAll(d, 'Exempt All');
+  const draw = () => {
+    const n = hits.length, ok = $('#rr-ok', d);
+    $('#rr-say', d).textContent = n ? `${n === 1 ? '1 item matches' : n + ' items match'}. Exempt the ones your rules should leave alone. Amounts and balances don’t change.${first ? ' After this, your rules run by themselves at every sync.' : ''}` : 'Nothing left to change. You can find exempt items under Settings, Automatic Rules, Exemption list.';
+    $('#rr-list', d).innerHTML = hits.slice(0, max).map((x, i) => `<div class="runrow rlrow">${ruleLine(x, x.r)}<button type="button" class="btn sm" data-n="${i}" aria-label="Exempt ${esc(x.from.n)}">Exempt</button></div>`).join('');
+    ok.textContent = n ? 'Update ' + n : 'Done'; ok.hidden = !n && !first; all.hidden = n < 2; if (!first) $('#rr-no', d).textContent = n ? 'Cancel' : 'Done';
+    $('#rr-more', d).hidden = n <= max; $('#rr-more', d).textContent = `Show more (${n - max} left)`;
   };
-  $('#rr-list', d).onchange = e => { const i = +e.target.dataset.n; e.target.checked ? no.delete(i) : no.add(i); count(); };
-  $('#rr-all', d).onclick = () => { if (no.size) no.clear(); else hits.forEach((x, i) => no.add(i)); $('#rr-list', d).querySelectorAll('input').forEach(b => { b.checked = !no.size; }); count(); };
-  $('#rr-more', d).onclick = more; more(); count();
-  $('#rr-ok', d).onclick = () => { closeLayer(d); if (who === devicePrefKey('rules')) runRules(hits.filter((x, i) => !no.has(i)), hits.filter((x, i) => no.has(i))); };
+  const exempt = l => {
+    const was = hits, again = () => { if (d.isConnected) draw(); }; if (who !== devicePrefKey('rules')) return;
+    const ids = new Set(l.map(x => x.r.id)), fresh = () => { const done = new Set(), rules = rulesList(); hits = was.flatMap(x => { if (!ids.has(x.r.id)) return [x]; if (done.has(x.r.id)) return []; done.add(x.r.id); const r = DB.records.find(y => y.id === x.r.id); return r ? ruleHitsOf(r, rules).filter(y => !y.kept) : []; }); };
+    ruleStep(l.map(x => x.r), () => batchOps(() => l.forEach(x => { const r = DB.records.find(y => y.id === x.r.id); if (r) markKept(r, [x]); })), l.length > 1 ? plural(l.length, 'item') + ' exempted' : `Exempted “${chCut(l[0].from.n)}”`, () => { fresh(); again(); });
+  };
+  $('#rr-list', d).onclick = e => { const b = e.target.closest('button[data-n]'); if (b) exempt([hits[+b.dataset.n]]); };
+  all.onclick = () => exempt(hits.slice());
+  $('#rr-more', d).onclick = () => { max += 100; draw(); }; draw();
+  $('#rr-ok', d).onclick = () => { closeLayer(d); if (who === devicePrefKey('rules')) runRules(hits); };
   return d;
 }
-// The person's answer to the list: applies the chosen changes and remembers the ones to leave alone.
-function runRules(chosen, keep = []) {
+// Applies the changes in the list. After the first time, the rules also run at every sync.
+function runRules(chosen) {
   const who = devicePrefKey('rules'); let log = [];
-  batchOps(() => {
-    keep.forEach(x => { if (!x.kept) { const r = DB.records.find(y => y.id === x.r.id); if (r) markKept(r, [x]); } });
-    log = applyHits(chosen);
-    if ((DB.settings || {}).ruleSeen !== '1') setSetting('ruleSeen', '1');
-  });
+  batchOps(() => { log = applyHits(chosen); if ((DB.settings || {}).ruleSeen !== '1') setSetting('ruleSeen', '1'); });
   render(); if (!log.length) return toast(chosen.length ? 'Nothing needed changing' : 'Kept as is');
   toast(`${log.length} item${log.length > 1 ? 's' : ''} updated`, () => { if (who === devicePrefKey('rules')) ruleUndone(rulesBack(log)); });
 }
@@ -4328,14 +4412,13 @@ function applyHits(chosen) {
   const side = (v, x) => ({ n: v.n, c: v.c, s: v.s, ...(x.from.p !== x.to.p && { p: v.p }), ...(x.from.t !== x.to.t && { t: v.t }) });
   batchOps(() => by.forEach(l => {
     const r = l[0].r, its = itemsOf(r);
-    if (l.some(x => x.kept)) clearKept(r, l);
     l.forEach(x => log.push({ id: r.id, i: x.i, from: side(x.from, x), to: side(x.to, x), ...(x.i < 0 ? {} : { raw: { c: its[x.i].c, s: its[x.i].s } }), at }));
     const one = l.find(x => x.i === -1), rec = l.find(x => x.i === RULE_REC);
     if (one) putRule(r, one.to);
     else if (l.some(x => x.i >= 0)) putItems(r, its, its.map((x, i) => { const h = l.find(y => y.i === i); return !h ? x : { ...x, n: h.to.n, ...(h.to.c !== h.from.c || h.to.s !== h.from.s ? { c: h.to.c, s: h.to.s } : {}) }; }));
     if (rec) putExtra(r, rec.to);
   }));
-  if (log.length) { const old = LS.get(devicePrefKey('rulelog'), []); LS.set(devicePrefKey('rulelog'), log.concat(Array.isArray(old) ? old : []).slice(0, Math.max(200, Math.min(1000, log.length)))); }
+  if (log.length) addRuleLog(log);
   return log;
 }
 const extraOf = v => ({ ...(v.p !== undefined && { payee: v.p }), ...(v.t !== undefined && { note: v.t }) });
@@ -4349,7 +4432,7 @@ function putItems(r, its, next) {
 }
 // Puts changes back and keeps those items from being changed again. Returns how many had changed since and were left alone.
 function rulesBack(list) {
-  let left = 0; const gone = new Set(list.map(x => JSON.stringify(x)));
+  let left = 0;
   batchOps(() => list.forEach(x => {
     const r = DB.records.find(y => y.id === x.id), its = r ? itemsOf(r) : [], same = (n, c, s) => n === x.to.n && (c || '') === x.to.c && (s || '') === x.to.s;
     const sameX = r && (x.to.p === undefined || (r.payee || '') === x.to.p) && (x.to.t === undefined || (r.note || '') === x.to.t);
@@ -4360,23 +4443,30 @@ function rulesBack(list) {
     if (i < 0) { left++; return; }
     putItems(r, its, its.map((y, k) => k === i ? { ...y, ...(x.raw || {}), n: x.from.n } : y)); markKept(r, [x]);
   }));
-  LS.set(devicePrefKey('rulelog'), LS.get(devicePrefKey('rulelog'), []).filter(x => !gone.has(JSON.stringify(x))));
+  confirmRules(list);
   return left;
 }
-// Settings → Last automatic changes, also opened from the message after a sync.
+// Takes changes off the list. The records stay as they are.
+const confirmRules = list => batchOps(() => list.forEach(x => { const k = logKey(x); if ((DB.settings || {})[k]) del('Settings', k); }));
+// Settings → Last automatic changes, also opened from the bell and the message after a sync.
 ACT.rulelast = () => {
-  const d = sheet('Last automatic changes', '<div id="rl-body"></div>', '<button class="btn" id="rl-all">Put all back</button><button class="btn pri" data-act="lclose">Done</button>'), who = devicePrefKey('rulelog'); let shown = 100;
+  moveRuleLog(); const who = devicePrefKey('rules'); let max = 100;
+  const d = sheet('Last automatic changes', '<div id="rl-body"></div>', '<button class="btn" id="rl-all">Put all back</button><button class="btn pri" data-act="lclose">Done</button>'), all = sheetAll(d, 'Confirm All');
   const draw = () => {
-    const l = LS.get(who, []), byId = new Map(DB.records.map(r => [r.id, r])), on = l.filter(x => byId.has(x.id));
-    $('#rl-body', d).innerHTML = on.length ? `<p style="margin:0 0 6px">Put back anything the rules should have left alone. They won’t change it again.</p>${on.slice(0, shown).map(x => `<div class="runrow rlrow">${ruleLine(x, byId.get(x.id))}<button type="button" class="btn sm" data-n="${l.indexOf(x)}" aria-label="Put back ${esc(x.from.n)}">Put back</button></div>`).join('')}${on.length > shown ? `<button type="button" class="btn full" data-more="1" style="margin-top:12px">Show more (${on.length - shown} left)</button>` : ''}` : '<p>Nothing to show. Changes your rules make on this device are listed here.</p>';
-    $('#rl-all', d).hidden = !on.length;
-    $('#rl-body', d).onclick = e => {
-      const b = e.target.closest('button'); if (!b || who !== devicePrefKey('rulelog')) return;
-      if (b.dataset.more) { shown += 100; return draw(); }
-      ruleUndone(rulesBack([l[+b.dataset.n]])); draw();
-    };
-    $('#rl-all', d).onclick = () => confirmDlg(`Put back all ${on.length} change${on.length > 1 ? 's' : ''}?`, 'Put all back', () => { if (who !== devicePrefKey('rulelog')) return; ruleUndone(rulesBack(on)); draw(); }, false);
+    if (!d.isConnected) return; const l = ruleLog(), byId = new Map(DB.records.map(r => [r.id, r]));
+    $('#rl-body', d).innerHTML = l.length ? `<p style="margin:0 0 6px">Confirm the changes that look right. Put back anything the rules should have left alone, and they won’t change it again.</p>${l.slice(0, max).map(x => `<div class="runrow">${ruleLine(x, byId.get(x.id))}<div class="rl2"><button type="button" class="btn sm" data-back="${esc(x.key)}" aria-label="Put back ${esc(x.from.n)}">Put back</button><button type="button" class="btn sm pri" data-ok="${esc(x.key)}" aria-label="Confirm ${esc(x.to.n)}">Confirm</button></div></div>`).join('')}${l.length > max ? `<button type="button" class="btn full" data-more="1" style="margin-top:12px">Show more (${l.length - max} left)</button>` : ''}` : '<p>Nothing to confirm. Changes your rules make are listed here.</p>';
+    $('#rl-all', d).hidden = all.hidden = !l.length;
   };
+  const ok = l => ruleStep([], () => confirmRules(l), l.length > 1 ? plural(l.length, 'change') + ' confirmed' : 'Change confirmed', draw);
+  const back = l => { let left = 0; ruleStep(l, () => { left = rulesBack(l); }, () => left ? `Put back, except ${left} changed since` : l.length > 1 ? plural(l.length, 'item') + ' put back and exempted' : `Put back and exempted “${chCut(l[0].from.n)}”`, draw); };
+  $('#rl-body', d).onclick = e => {
+    const b = e.target.closest('button'); if (!b || who !== devicePrefKey('rules')) return;
+    if (b.dataset.more) { max += 100; return draw(); }
+    const x = ruleLog().find(y => y.key === (b.dataset.ok || b.dataset.back)); if (!x) return draw();
+    b.dataset.ok ? ok([x]) : back([x]);
+  };
+  all.onclick = () => { if (who === devicePrefKey('rules') && ruleLog().length) ok(ruleLog()); };
+  $('#rl-all', d).onclick = () => { const l = ruleLog(); confirmDlg(`Put back ${l.length > 1 ? `all ${l.length} changes` : 'this change'}?`, 'Put back', () => { if (who === devicePrefKey('rules')) back(l); }, false); };
   draw();
 };
 CHG.rulesync = t => { setSetting('ruleSync', t.checked ? 'on' : 'off'); toast(t.checked ? 'Rules will run at every sync' : 'Rules will run only when you save a record'); };
@@ -4384,6 +4474,7 @@ CHG.rulesync = t => { setSetting('ruleSync', t.checked ? 'on' : 'off'); toast(t.
 const RULE_RUN = { ver: -1, done: new Set(), news: 0, later: '' };
 const ruleBusy = () => BG_SYNC || LAYERS.length > 0 || RSEL.on;
 function syncRules() {
+  if (!BG_SYNC) moveRuleLog();
   if (RULE_RUN.ver === ver || ruleBusy() || !ruleSyncOn() || (DB.settings || {}).ruleSeen !== '1') return;
   // The same change is made once per visit, so two devices can never keep changing it back and forth.
   const hits = ruleHits().filter(x => !x.kept && !RULE_RUN.done.has(ruleHitKey(x)));
@@ -4396,7 +4487,7 @@ function ruleNews() {
   const n = RULE_RUN.news, who = devicePrefKey('rules');
   if (n) { RULE_RUN.news = 0; toast(`Rules updated ${n} item${n > 1 ? 's' : ''}`, () => { if (who === devicePrefKey('rules')) ACT.rulelast(); }, 'View'); return; }
   if (ruleBusy() || !ruleSyncOn() || (DB.settings || {}).ruleSeen === '1' || RULE_RUN.later === who || document.visibilityState !== 'visible' || document.activeElement?.matches('#view input, #view select, #view textarea')) return;
-  const hits = ruleHits(); if (hits.length) { RULE_RUN.later = who; ruleRunSheet(hits, true); }
+  const hits = ruleHits().filter(x => !x.kept); if (hits.length) { RULE_RUN.later = who; ruleRunSheet(hits, true); }
 }
 
 /* ---------- Reminders ----------
@@ -4661,7 +4752,7 @@ function foldCard(key, lead, title, summary, body, cls = '', srcs = [], name = '
 const PLAN_CARD = 'plan:', planKeys = () => DB.planned.filter(p => p.active).map(p => PLAN_CARD + p.id);
 // Opens or closes cards in place and remembers it, leaving out cards that are gone.
 function foldCards(keys, on) {
-  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id), ...planKeys(), ...instKeys(), ...ruleCards()]);
+  const live = new Set([...reminders().map(r => REM_PREFIX + r.id), ...notesList().map(n => NOTE_PREFIX + n.id), ...planKeys(), ...instKeys(), ...ruleCards(), EX_CARD]);
   const set = new Set([...openCards()].filter(k => live.has(k)));
   keys.forEach(k => on ? set.add(k) : set.delete(k)); LS.set(openCardsKey(), [...set]);
   foldStill();
