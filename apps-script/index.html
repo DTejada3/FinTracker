@@ -5255,15 +5255,17 @@ const INST_EVERY = { m: 'Every month', q: 'Every 3 months', w: 'Every week', b: 
 const instStep = (st, n, ev) => ev === 'w' || ev === 'b' ? addDays(st, n * (ev === 'w' ? 7 : 14)) : addMonths(st, n * (ev === 'q' ? 3 : 1), parseD(st).getDate());
 const instMoney = x => ({ u: num(x.u), disc: num(x.d) > 0 ? { v: num(x.d), t: x.dt } : null, tax: num(x.x) > 0 ? { v: num(x.x), t: x.xt } : null });
 const isoDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
-// Works out an item's installments. Paid ones keep their amounts and the rest is divided over what is left; centavos that don't
-// divide go to the first ones, one each, so they always add up to the price.
+// Works out an item's installments. Paid ones keep their amounts and the rest is divided over what is left, each
+// rounded down to the centavo; the last one takes what doesn't divide, as lenders do, so they always add up to the price.
+// The amount already being paid is kept while it still fits, so paying one installment never changes the next.
 function instWork(x) {
   const c = v => Math.round(v * 100), paid = x.paid || new Map();
   x.sums = planSums(instMoney(x)); x.total = x.sums.total;
   const top = Math.max(-1, ...paid.keys()), n = Math.max(Math.round(num(x.k)), top + 1), open = n - paid.size;
-  const face = [...paid.values()].reduce((t, p) => t + c(p.a), 0), left = Math.max(0, c(x.total) - face), each = open > 0 ? Math.floor(left / open) : 0, more = open > 0 ? left % open : 0;
+  const face = [...paid.values()].reduce((t, p) => t + c(p.a), 0), left = Math.max(0, c(x.total) - face), fits = a => left - a * open >= 0 && left - a * open < n;
+  const each = open > 0 ? [...paid].sort((a, b) => b[0] - a[0]).map(([, p]) => c(p.a)).find(fits) ?? Math.floor(left / open) : 0, last = left - each * (open - 1);
   let k = 0;
-  x.rows = Array.from({ length: n }, (_, i) => { const p = paid.get(i), due = p && isoDate(p.due) ? p.due : x.was_due?.get(i) || instStep(x.st, i - x.fr, x.ev); return p ? { i, a: num(p.a), due, done: true } : { i, a: (each + (k++ < more ? 1 : 0)) / 100, due, done: false }; });
+  x.rows = Array.from({ length: n }, (_, i) => { const p = paid.get(i), due = p && isoDate(p.due) ? p.due : x.was_due?.get(i) || instStep(x.st, i - x.fr, x.ev); return p ? { i, a: num(p.a), due, done: true } : { i, a: (++k === open ? last : each) / 100, due, done: false }; });
   x.n_ = n; x.done = paid.size; x.next = x.off ? null : x.rows.find(r => !r.done) || null;
   x.left = x.off ? 0 : left / 100; x.spent = r2(face / 100 + (x.off ? x.off.a : 0));
   return x;
@@ -5425,7 +5427,7 @@ function instForm(id) {
   const ready = x => planSums(instMoney(x)).total > 0 && Number.isInteger(num(x.k)) && num(x.k) >= 1 && num(x.k) <= INST_MAX && isoDate(x.due);
   const calc = x => {
     if (!ready(x)) return 'Enter the price, number of installments and due date.';
-    const w = instWork(shape(x, liveOf(x))), s = w.rows.filter(r => !r.done); if (!s.length || s[s.length - 1].a < .01) return 'Nothing is left to pay with these numbers.';
+    const w = instWork(shape(x, liveOf(x))), s = w.rows.filter(r => !r.done); if (!s.length || s[0].a < .01) return 'Nothing is left to pay with these numbers.';
     const a = s[0].a, b = s[s.length - 1].a, c = s.filter(r => r.a === a).length;
     return `<b>${fmtRaw(a)}</b> ${INST_RATE[x.ev]}<br>${a === b ? `${s.length} payment${s.length > 1 ? 's' : ''}` : `${c} of ${fmtRaw(a)}, then ${s.length - c} of ${fmtRaw(b)}`} · ${fmtRaw(w.left)} ${w.done ? 'left' : 'in all'}<br>Last payment ${fmtD(s[s.length - 1].due)}`;
   };
@@ -5454,8 +5456,8 @@ function instForm(id) {
     const w = String(x.n).trim(), m = instMoney(x), s = planSums(m), k = num(x.k); if (!w) return 'Enter a name for each item';
     const say = t => `${w}: ${t}`; if (!(m.u > 0)) return say('enter the price'); const sb = sumsBad(s, { v: x.d, t: x.dt }, { v: x.x, t: x.xt }); if (sb) return say(sb.charAt(0).toLowerCase() + sb.slice(1));
     if (!accById(x.acc)) return say('select an account'); if (!catById(x.c)) return say('select a category'); if (!Number.isInteger(k) || k < 1 || k > INST_MAX) return say(`enter 1 to ${INST_MAX} installments`); if (!isoDate(x.due)) return say('pick the due date');
-    const i = instWork(shape(x, live)), open = i.rows.filter(r => !r.done); if (i.done && (k < i.n_ || !open.length || open[open.length - 1].a < .01)) return say(`${i.done} ${i.done > 1 ? 'are' : 'is'} already paid (${fmtRaw(i.spent)}), so leave something for the rest`);
-    return open[open.length - 1].a < .01 ? say(`the price is too small for ${k} installments`) : '';
+    const i = instWork(shape(x, live)), open = i.rows.filter(r => !r.done); if (i.done && (k < i.n_ || !open.length || open[0].a < .01)) return say(`${i.done} ${i.done > 1 ? 'are' : 'is'} already paid (${fmtRaw(i.spent)}), so leave something for the rest`);
+    return open[0].a < .01 ? say(`the price is too small for ${k} installments`) : '';
   };
   $('#ip-save', d).onclick = () => {
     const name = $('#ip-name', d).value.trim(), payee = $('#ip-payee', d).value.trim(); if (!name) return toast('Enter a name for the plan');
